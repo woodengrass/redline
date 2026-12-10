@@ -37,7 +37,10 @@ const TYPE_LABEL: Record<Note['type'], string> = { comment: 'Comment', sketch: '
 export function headingFor(n: Note): string {
   const parts: string[] = [TYPE_LABEL[n.type] ?? n.type];
   const t = n.target;
-  if (n.targets || n.regions || n.drawings) parts.push(`${n.targets?.length ?? 0} elements, ${n.regions?.length ?? 0} regions, ${n.drawings?.length ?? 0} drawings`);
+  if (n.targets || n.regions || n.drawings) {
+    const count = (items: unknown[] = [], name: string) => `${items.length} ${name}${items.length === 1 ? '' : 's'}`;
+    parts.push([count(n.targets, 'element'), count(n.regions, 'region'), count(n.drawings, 'drawing')].join(', '));
+  }
   else if (n.whole || !t) parts.push('whole page');
   else {
     parts.push(`\`${t.tag ?? 'element'}\`` + (t.text ? ` “${clip(t.text, 50)}”` : ''));
@@ -54,7 +57,7 @@ export function headingFor(n: Note): string {
 function anchorJson(n: Note): string {
   const meta: Record<string, unknown> = { id: n.id };
   for (const [k, v] of Object.entries(n)) {
-    if (MARKDOWN_OWNED.has(k) || v === undefined || v === '' || v === null) continue;
+    if (MARKDOWN_OWNED.has(k) || v === undefined || v === null) continue;
     meta[k] = v;
   }
   // "--" would end the HTML comment early. U+2028/2029 end a line for ANCHOR_RE's `.`, which
@@ -67,13 +70,21 @@ function diffBlock(n: Note): string {
   return '```diff\n' + lines(n.from ?? '', '- ') + '\n' + lines(n.to ?? '', '+ ') + '\n```\n';
 }
 
+// A quoted instruction or checklist heading is still instruction text. Escape only
+// lines the reader could mistake for note structure, and significant boundary blanks.
+function reserved(line: string) {
+  return !line || line.startsWith('\\') || line.startsWith('>') || line.startsWith('```diff') ||
+    HEAD_RE.test(line) || ANCHOR_RE.test(line) || ASSET_RE.test(line);
+}
+
 export function serializeNote(n: Note): string {
   let md = `${headingFor(n)}\n<!-- redline ${anchorJson(n)} -->\n\n`;
   if (n.type === 'text') md += diffBlock(n) + '\n';
-  if (n.body.trim()) md += n.body.trim() + '\n\n';
+  if (n.body) md += n.body.split('\n').map((line, i, all) =>
+    reserved(line) && (line || i === 0 || i === all.length - 1) ? '\\' + line : line).join('\n') + '\n\n';
   if (n.screenshot) md += `![screenshot](${n.screenshot})\n\n`;
   if (n.sketch) md += `![sketch](${n.sketch})\n\n`;
-  if (n.reply.trim()) md += n.reply.trim().split('\n').map(l => '> ' + l).join('\n') + '\n\n';
+  if (n.reply) md += n.reply.split('\n').map(l => '> ' + l).join('\n') + '\n\n';
   return md;
 }
 
@@ -94,8 +105,9 @@ export function parsePage(md: string): Note[] {
 
   const flush = () => {
     if (!cur) return;
-    cur.body = body.join('\n').trim();
-    cur.reply = reply.join('\n').trim();
+    cur.body = body.join('\n').replace(/^\n+|\n+$/g, '').split('\n').map(line =>
+      line.startsWith('\\') && reserved(line.slice(1)) ? line.slice(1) : line).join('\n');
+    cur.reply = reply.join('\n');
     if (cur.id) notes.push(cur);
     cur = null; body = []; reply = [];
   };
