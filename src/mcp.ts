@@ -58,7 +58,7 @@ const TOOLS = [
   },
 ];
 
-const INSTRUCTIONS = 'Redline holds UI feedback on the running app. In a live session wait for a submitted batch before applying changes. Use get_note for details '
+const INSTRUCTIONS = 'Redline holds UI feedback on the running app. In a live session wait for a submitted batch before applying changes. Use list_notes to browse saved items and get_note for details '
   + '(look at the screenshot), make the change in the code following the repo\'s conventions, then update_note with done=true and a '
   + 'one-line reply. Keep to what the note asks; apply notes on the same element oldest first. Text notes show the current and wanted text.';
 
