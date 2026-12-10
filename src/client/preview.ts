@@ -16,12 +16,6 @@ function apply(el: HTMLElement, property: EditProperty, value: string) {
     el.textContent = value;
     return () => el.replaceChildren(...nodes);
   }
-  if (property === 'siblingIndex') {
-    const parent = el.parentElement!, next = el.nextSibling;
-    const siblings = [...parent.children].filter(n => n !== el);
-    parent.insertBefore(el, siblings[Number(value)] ?? null);
-    return () => { if (el.parentElement === parent) parent.insertBefore(el, next?.parentNode === parent ? next : null); };
-  }
   const previous = el.style.getPropertyValue(property), priority = el.style.getPropertyPriority(property);
   el.style.setProperty(property, value, 'important');
   return () => el.style.setProperty(property, previous, priority);
@@ -31,16 +25,19 @@ export function livePreview(ctx: Ctx) {
   type Layer = { wanted: string; observed: string; restore(): void };
   const applied = new Map<HTMLElement, Map<EditProperty, Layer>>();
   const located = new Map<string, HTMLElement>();
+  const orders = new Map<Element, { original: Element[]; preview: Element[] }>();
   let pending: Note | undefined;
   let page = ctx.page;
   function reconcile() {
     if (page !== ctx.page) { located.clear(); page = ctx.page; }
     const wanted = new Map<HTMLElement, Map<EditProperty, string>>();
+    const orderEdits = new Map<Element, Map<Element, number>[]>();
     const notes = ctx.pageNotes();
     if (pending && !notes.some(n => n.id === pending!.id)) notes.push(pending);
     const keys = new Set<string>();
     for (const n of notes) {
       if (n.done || n.previewFinished) continue;
+      const group = new Map<Element, Map<Element, number>>();
       for (const change of n.changes ?? []) {
         const target = n.targets?.[change.target];
         if (!target) continue;
@@ -52,11 +49,40 @@ export function livePreview(ctx: Ctx) {
           if (!(match instanceof HTMLElement)) continue;
           el = match; located.set(key, el);
         }
+        if (change.property === 'siblingIndex' && el.parentElement) {
+          const parent = el.parentElement;
+          if (!group.has(parent)) group.set(parent, new Map());
+          group.get(parent)!.set(el, Number(change.after));
+          continue;
+        }
         if (!wanted.has(el)) wanted.set(el, new Map());
         wanted.get(el)!.set(change.property, change.after);
       }
+      for (const [parent, edits] of group) {
+        if (!orderEdits.has(parent)) orderEdits.set(parent, []);
+        orderEdits.get(parent)!.push(edits);
+      }
+    }
+    for (const parent of new Set([...orders.keys(), ...orderEdits.keys()])) {
+      const actual = [...parent.children], last = orders.get(parent);
+      const original = last && actual.length === last.preview.length && actual.every((el, i) => el === last.preview[i])
+        ? last.original : actual;
+      let result = original;
+      for (const edits of orderEdits.get(parent) ?? []) {
+        result = result.filter(el => !edits.has(el));
+        for (const [el, index] of [...edits].sort((a, b) => a[1] - b[1])) result.splice(index, 0, el);
+      }
+      if (parent.isConnected) result.forEach((el, i) => {
+        if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] ?? null);
+      });
+      if (orderEdits.has(parent)) orders.set(parent, { original, preview: result }); else orders.delete(parent);
     }
     for (const key of located.keys()) if (!keys.has(key)) located.delete(key);
+    for (const [el, props] of wanted) {
+      const geometry = props.has('translate') || props.has('width') || props.has('height');
+      if (geometry && !props.has('display') && (getComputedStyle(el).display === 'inline' || applied.get(el)?.get('display')?.wanted === 'inline-block'))
+        props.set('display', 'inline-block');
+    }
     for (const [el, layers] of applied) {
       for (const [property, layer] of layers) {
         const actual = currentValue(el, property);

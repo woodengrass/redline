@@ -1,4 +1,4 @@
-import type { Note, NewNoteRequest, NotesResponse, Target } from '../shared/types.ts';
+import type { Note, NewNoteRequest, NoteUpdateRequest, NotesResponse, Target } from '../shared/types.ts';
 import { API_BASE } from '../shared/types.ts';
 import type { OverlayConfig } from './options.ts';
 
@@ -10,7 +10,7 @@ export interface RedlineTransport {
   /** All notes; `null` when nothing changed since `version` (an ETag). Throw when unreachable. */
   load(version?: string): Promise<NotesResponse | null>;
   create(req: NewNoteRequest): Promise<StoredNote>;
-  update(id: string, patch: Partial<Note>): Promise<unknown>;
+  update(id: string, patch: NoteUpdateRequest): Promise<unknown>;
   remove(id: string): Promise<unknown>;
   /** The URL an image line in a note (`assets/<id>.png`) is shown from. */
   assetUrl(rel: string): string;

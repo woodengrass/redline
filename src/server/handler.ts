@@ -6,11 +6,17 @@ import { appOf, normaliseSource } from './root.ts';
 import { liveHub } from './live.ts';
 import { reviewSession } from './review.ts';
 import { openBrowser, openProxy } from './proxy.ts';
-import type { NewNoteRequest } from '../shared/types.ts';
+import type { NewNoteRequest, Target } from '../shared/types.ts';
 
 export async function openReview(address: string, root: string, cwd: string, connected = false) {
   const store = createStore({ root });
   const review = reviewSession(), live = liveHub(), app = appOf(root, cwd);
+  function normaliseTargets(targets: (Target | undefined)[]) {
+    for (const target of targets) {
+      const source = target?.source;
+      if (source?.file) source.file = normaliseSource(source.file, root, cwd);
+    }
+  }
   const proxy = await openProxy(address, async (req, res) => {
     const url = new URL(req.url!, 'http://localhost');
     const route = url.pathname.slice('/__redline'.length);
@@ -33,7 +39,11 @@ export async function openReview(address: string, root: string, cwd: string, con
       if (req.headers['x-redline'] !== '1') return json(res, 403, { error: 'missing x-redline header' });
       const body = JSON.parse(await readBody(req) || '{}');
       const id = /^\/notes\/([a-z0-9]+)$/.exec(route)?.[1];
-      if (id && req.method === 'PATCH') { const n = await store.update(id, cleanPatch(body)); return json(res, n ? 200 : 404, n); }
+      if (id && req.method === 'PATCH') {
+        const patch = cleanPatch(body);
+        normaliseTargets(patch.targets ?? []);
+        const n = await store.update(id, patch); return json(res, n ? 200 : 404, n);
+      }
       if (id && req.method === 'DELETE') return json(res, await store.remove(id) ? 200 : 404, {});
       if (req.method === 'POST') {
         switch (route) {
@@ -43,10 +53,7 @@ export async function openReview(address: string, root: string, cwd: string, con
             const page = new URL(data.note.url);
             data.note.url = new URL(address).origin + page.pathname + page.search + page.hash;
             data.note.app = app || undefined;
-            for (const target of [data.note.target, ...(data.note.targets ?? [])]) {
-              const source = target?.source;
-              if (source?.file) source.file = normaliseSource(source.file, root, cwd);
-            }
+            normaliseTargets([data.note.target, ...(data.note.targets ?? [])]);
             await mkdir(store.base, { recursive: true });
             await writeFile(path.join(store.base, '.gitignore'), '*\n', { flag: 'wx' }).catch(e => { if (e.code !== 'EEXIST') throw e; });
             return json(res, 201, await store.create(data));

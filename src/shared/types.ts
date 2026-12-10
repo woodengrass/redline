@@ -99,6 +99,8 @@ export interface NewNoteRequest {
   sketch?: string;          // raw SVG
 }
 
+export type NoteUpdateRequest = Partial<Note> & { afterValues?: string[]; screenshotData?: string };
+
 export interface NotesResponse {
   version: string;
   root: string;             // folder (relative to project root) holding the notes

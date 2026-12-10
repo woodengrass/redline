@@ -30,6 +30,8 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .edit-menu input, .edit-menu select { min-width:0; max-width:165px; font:inherit; }
 .edit-menu input[type=color] { width:25px; height:20px; vertical-align:middle; padding:0; }
 .edit-menu label { font-size:11px; }
+.revise-edit label { display:block; margin:5px 0; }
+.revise-edit input[type=number] { width:75px; }
 .resize-handle { position:fixed; pointer-events:auto; width:14px; height:14px; background:var(--ink); border:2px solid white; cursor:nwse-resize; touch-action:none; }
 .launcher {
   /* where: the launcherPosition option sets these (place.ts); a dragged launcher is placed inline instead */

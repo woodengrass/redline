@@ -4,8 +4,8 @@
 // - Bubble-phase listeners on document/window: cut at the host.
 // - Capture-phase listeners on document (Headless UI, Radix Escape): cut at window, where we
 //   are registered first. Events our own UI needs are re-dispatched inside the shadow root as
-//   non-composed copies, which never leave it. `click` is never copied: a dispatched click
-//   runs activation behaviour again (a checkbox would toggle twice); bubble-cutting it is enough.
+//   non-composed copies, which never leave it. Never copy clicks on native form fields:
+//   a dispatched click runs activation behaviour again (a checkbox would toggle twice).
 // - Focus leaving the app for the overlay (blur/focusout/pointerout with relatedTarget = host)
 //   is hidden from the app, as is the blur when opening the overlay or pressing on a
 //   non-focusable part of it.

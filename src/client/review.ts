@@ -26,7 +26,7 @@ export function reviewControls(ctx: Ctx) {
       submit.title = data.connected ? 'Send all open notes from this app' : 'Ask the agent to open a review to submit a batch.';
       form.style.display = data.question ? '' : 'none';
       if (question.textContent !== data.question) { question.textContent = data.question; input.value = ''; }
-      if (data.revision > Number(sessionStorage.getItem('redline:revision'))) {
+      if (!ctx.busy && data.revision > Number(sessionStorage.getItem('redline:revision'))) {
         sessionStorage.setItem('redline:revision', String(data.revision)); location.reload();
       }
     } catch { status.textContent = 'not connected'; }

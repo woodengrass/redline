@@ -2,7 +2,7 @@
 // keys). Each part is a function `(ctx) => { its actions }`; mount() assigns them all onto ctx,
 // so a part calls another through ctx and never imports it.
 
-import type { Note, NoteType } from '../shared/types.ts';
+import type { Note, NoteType, NoteUpdateRequest } from '../shared/types.ts';
 import type { Life, Store } from './dom.ts';
 import type { Shield } from './shield.ts';
 import type { Mark } from './capture.ts';
@@ -74,7 +74,7 @@ export interface Ctx {
   numberOf(n: Note): number;
   openCount(): number;
   /** Store calls from the UI (v4): emit noteUpdated/noteRemoved/messageSent or error, toast on failure, then reload. True when it worked. */
-  updateNote(id: string, patch: Partial<Note>): Promise<boolean>;
+  updateNote(id: string, patch: NoteUpdateRequest): Promise<boolean>;
   removeNote(id: string): Promise<boolean>;
   sendMessage(id: string, body: string): Promise<boolean>;
   /** Reports a failed store call: the `error` event (and the console). */

@@ -32,7 +32,7 @@ export function fileBackend(root: string, dir = '.redline'): Backend {
 const TOOLS = [
   {
     name: 'list_notes',
-    description: 'List Redline UI feedback notes (comments, text changes, sketches the reviewer pinned on the running app). Start here; open notes are the work to do.',
+    description: 'List Redline comments, compound annotations, text suggestions and live edits. Apply the snapshot delivered by wait_for_batch.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -44,7 +44,7 @@ const TOOLS = [
   },
   {
     name: 'get_note',
-    description: 'One note in full: where the element is in source (target.source file:line, components), selector/test id/text to find it, the instruction or text diff, the reply, and the screenshot (the target outlined in red; sketches drawn on top).',
+    description: 'Read a full note: source and DOM locators for its targets, instruction, ordered before/after changes, region coordinates, drawing geometry, reply and attached screenshot.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
   },
   {
@@ -58,7 +58,7 @@ const TOOLS = [
   },
 ];
 
-const INSTRUCTIONS = 'Redline holds UI feedback a reviewer pinned on the running app. list_notes, then get_note for each open one '
+const INSTRUCTIONS = 'Redline holds UI feedback on the running app. In a live session wait for a submitted batch before applying changes. Use get_note for details '
   + '(look at the screenshot), make the change in the code following the repo\'s conventions, then update_note with done=true and a '
   + 'one-line reply. Keep to what the note asks; apply notes on the same element oldest first. Text notes show the current and wanted text.';
 
@@ -164,7 +164,7 @@ function tool(name: string, description: string, field?: string) {
 export async function runMcp(opts: { root: string; cwd: string; version?: string; input?: Readable; output?: Writable }) {
   let session: Awaited<ReturnType<typeof openReview>> | undefined;
   let opening = false;
-  let previewIds: string[] = [];
+  let submitted: Note[] = [];
   const content = (value: unknown): Content[] => [{ type: 'text', text: JSON.stringify(value) }];
   const extra: ExtraTools = {
     tools: [tool('open_review', 'Open the local dev server with Redline in the browser.', 'url'),
@@ -189,14 +189,14 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
         case 'close_review': session.close(); session = undefined; return content({ closed: true });
         case 'wait_for_batch': {
           const batch = await session.review.listen();
-          if ('notes' in batch) previewIds = batch.notes.filter(n => n.type === 'edit').map(n => n.id);
+          if ('notes' in batch) submitted = batch.notes;
           return content(batch);
         }
         case 'ask_user': return content(await session.review.ask(field('question')));
         case 'report_progress': case 'finish_batch': {
           const message = field('message');
           if (name === 'finish_batch' && session.review.status().state === 'working') {
-            for (const id of previewIds) await session.store.update(id, { previewFinished: true });
+            await session.store.finishPreviews(submitted);
           }
           session.review.report(message, name === 'finish_batch'); return content(session.review.status());
         }

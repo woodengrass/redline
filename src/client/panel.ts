@@ -1,7 +1,7 @@
 // The notes panel: filters, note cards, and the footer (agent prompt,
 // tab capture).
 
-import type { Note } from '../shared/types.ts';
+import type { Change, Note } from '../shared/types.ts';
 import type { NoteType } from '../shared/types.ts';
 import { isStale, relativeAge, STALE_DAYS } from '../shared/age.ts';
 import { clip } from './anchor.ts';
@@ -11,6 +11,34 @@ import type { Ctx, Part } from './context.ts';
 import type { StoredNote } from './transport.ts';
 
 const TYPE_ICON: Record<NoteType, string> = { comment: '💬', text: 'T', sketch: '✎', edit: '↔' };
+
+function editValue(form: HTMLElement, c: Change, name: string): () => string {
+  const number = (label: string, value: string) => {
+    const field = h('input', { type: 'number', step: 'any', required: true, value: parseFloat(value) || 0 });
+    form.append(h('label', {}, `${name} ${label} `, field));
+    return field;
+  };
+  if (c.property === 'translate') {
+    const [x, y] = c.after.split(' ');
+    const left = number('Horizontal (px)', x), top = number('Vertical (px)', y);
+    return () => `${left.value}px ${top.value}px`;
+  }
+  if (c.property === 'width' || c.property === 'height' || c.property === 'siblingIndex') {
+    const order = c.property === 'siblingIndex';
+    const field = number(order ? 'Position (from 0)' : `${c.property} (px)`, c.after);
+    field.min = order ? '0' : '1';
+    if (order) field.step = '1';
+    return () => field.value + (order ? '' : 'px');
+  }
+  if (c.property === 'display') {
+    const field = h('input', { type: 'checkbox', checked: c.after === 'none' });
+    form.append(h('label', {}, field, ` Remove ${name || 'element'}`));
+    return () => field.checked ? 'none' : c.before;
+  }
+  const field = h('input', { type: c.property === 'text' ? 'text' : 'color', value: c.after });
+  form.append(h('label', {}, `${name} ${c.property === 'background-color' ? 'Background' : c.property} `, field));
+  return () => field.value;
+}
 
 export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
   const { el, state, config, transport, t } = ctx;
@@ -67,7 +95,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
       h('span', { class: 'num', title: n.type }, String(ctx.numberOf(n))),
       h('span', { class: 'loc', title: tg?.selector ?? '' }, `${TYPE_ICON[n.type]}  ${loc}`),
       h('span', { class: 'acts' },
-        here && n.type === 'comment' && n.targets ? h('button', { title: 'Edit selection and drawings', onclick: () => ctx.editSelection(n) }, '⌖') : null,
+        here && n.type === 'comment' ? h('button', { title: 'Edit selection and drawings', onclick: () => ctx.editSelection(n) }, '⌖') : null,
         h('button', { title: here ? t('showOnPage') : t('openPage'), onclick: () => goTo(n, here) }, here ? '◎' : '↗'),
         h('button', { title: n.done ? t('reopen') : t('markDone'), onclick: () => patch(n.id, { done: !n.done }) }, n.done ? '↺' : '✓'),
         h('button', { title: t('edit'), onclick: () => editCard(c(), n) }, '✎'),
@@ -136,6 +164,18 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
     const old = c.querySelector('.body');
     if (old) old.replaceWith(ta); else c.querySelector('.top')!.after(ta);
     ta.focus();
+    if (n.changes && !n.previewFinished) {
+      const form = h('form', { class: 'revise-edit' });
+      const fields = n.changes.map(change => editValue(form, change, n.targets?.[change.target]?.name || ''));
+      form.append(h('button', { class: 'btn', type: 'submit' }, 'Save changes'),
+        h('button', { class: 'btn', type: 'button', onclick: () => renderPanel(true) }, 'Cancel'));
+      form.onsubmit = async e => {
+        e.preventDefault();
+        if (await ctx.updateNote(n.id, { body: ta.value.trim(), afterValues: fields.map(value => value()) })) renderPanel(true);
+      };
+      ta.after(form);
+      return;
+    }
     ta.addEventListener('keydown', e => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) patch(n.id, { body: ta.value.trim() });
       if (e.key === 'Escape') renderPanel(true);
@@ -215,7 +255,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
     panel.style.display = shown ? '' : 'none';
     if (!shown) return;
     const active = ctx.shadow.activeElement;
-    if (!force && panel.contains(active) && active?.tagName === 'TEXTAREA') return; // don't clobber an edit
+    if (!force && panel.contains(active) && (active?.tagName === 'TEXTAREA' || active?.closest('.revise-edit'))) return;
     panel.replaceChildren(
       h('header', {}, h('h2', {}, t('notes')), h('button', { title: t('closePanel'), onclick: () => togglePanel(false) }, '✕')),
       filters(),

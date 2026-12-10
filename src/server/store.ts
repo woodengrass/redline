@@ -14,7 +14,7 @@ export interface StoreOptions {
   dir?: string;     // folder for notes, relative to root (default .redline)
 }
 
-export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to' | 'targets' | 'regions' | 'drawings' | 'previewFinished'>> & { message?: NoteMessage };
+export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to' | 'targets' | 'regions' | 'drawings' | 'scroll' | 'viewport'>> & { message?: NoteMessage; afterValues?: string[]; screenshotData?: string };
 
 /** Keep only the fields a patch may carry, with the right types (the API takes them from the page). */
 export function cleanPatch(p: unknown): NotePatch {
@@ -29,6 +29,10 @@ export function cleanPatch(p: unknown): NotePatch {
   if (Array.isArray(src.targets)) out.targets = src.targets;
   if (Array.isArray(src.regions)) out.regions = src.regions;
   if (Array.isArray(src.drawings)) out.drawings = src.drawings;
+  if (Array.isArray(src.afterValues) && src.afterValues.every(v => typeof v === 'string')) out.afterValues = src.afterValues;
+  if (typeof src.screenshotData === 'string') out.screenshotData = src.screenshotData;
+  if (Array.isArray(src.scroll) && src.scroll.length === 2 && src.scroll.every(Number.isFinite)) out.scroll = [src.scroll[0], src.scroll[1]];
+  if (Array.isArray(src.viewport) && src.viewport.length === 3 && src.viewport.every(Number.isFinite)) out.viewport = [src.viewport[0], src.viewport[1], src.viewport[2]];
   return out;
 }
 
@@ -113,6 +117,13 @@ export function createStore(opts: StoreOptions) {
     }
   }
 
+  async function saveScreenshot(n: Note, data?: string) {
+    if (!data?.startsWith('data:image/png;base64,')) return;
+    await fs.mkdir(assetsDir, { recursive: true });
+    await fs.writeFile(path.join(assetsDir, `${n.id}.png`), Buffer.from(data.slice(22), 'base64'));
+    n.screenshot = `../assets/${n.id}.png`;
+  }
+
   const store = {
     dir: dirRel,
     base,
@@ -132,15 +143,27 @@ export function createStore(opts: StoreOptions) {
       return out;
     },
 
+    finishPreviews(submitted: Note[]) {
+      const edits = new Map(submitted.filter(n => n.type === 'edit').map(n => [n.id, n]));
+      return serial(async () => {
+        for (const file of new Set([...edits.values()].map(n => pageFile(n.page, n.app)))) {
+          const notes = await readFile(file);
+          let changed = false;
+          for (const n of notes) {
+            const snapshot = edits.get(n.id);
+            if (!snapshot || n.previewFinished || JSON.stringify(snapshot.changes) !== JSON.stringify(n.changes)) continue;
+            n.previewFinished = true; changed = true;
+          }
+          if (changed) await writeFile(file, notes);
+        }
+      });
+    },
+
     create(req: NewNoteRequest): Promise<Note & { file: string }> {
       return serial(async () => {
         const id = validId(req.note.id) ? req.note.id : newId();
         const note: Note = { ...req.note, id, at: stamp(), body: req.note.body ?? '', reply: '', done: false };
-        if (req.screenshot?.startsWith('data:image/png;base64,')) {
-          await fs.mkdir(assetsDir, { recursive: true });
-          await fs.writeFile(path.join(assetsDir, `${id}.png`), Buffer.from(req.screenshot.slice(22), 'base64'));
-          note.screenshot = `../assets/${id}.png`;
-        }
+        await saveScreenshot(note, req.screenshot);
         if (req.sketch?.trimStart().startsWith('<svg')) {
           await fs.mkdir(assetsDir, { recursive: true });
           await fs.writeFile(path.join(assetsDir, `${id}.svg`), req.sketch);
@@ -164,11 +187,16 @@ export function createStore(opts: StoreOptions) {
         if (typeof patch.reply === 'string') n.reply = patch.reply;
         if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
         if (typeof patch.done === 'boolean') n.done = patch.done;
-        if (patch.previewFinished) n.previewFinished = true;
+        if (patch.afterValues && n.changes?.length === patch.afterValues.length) {
+          n.changes.forEach((c, i) => { c.after = patch.afterValues![i]; });
+        }
         if (n.type === 'comment') {
-          if (patch.targets) { n.targets = patch.targets; n.target = patch.targets[0]; }
+          if (patch.targets) { n.targets = patch.targets; n.target = patch.targets[0]; delete n.whole; }
           if (patch.regions) n.regions = patch.regions;
           if (patch.drawings) n.drawings = patch.drawings;
+          if (patch.scroll) n.scroll = patch.scroll;
+          if (patch.viewport) n.viewport = patch.viewport;
+          await saveScreenshot(n, patch.screenshotData);
         }
         if (patch.message) n.messages = [...(Array.isArray(n.messages) ? n.messages : []), withTime(patch.message)];
         await writeFile(hit.file, hit.notes);
