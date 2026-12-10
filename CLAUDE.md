@@ -19,23 +19,25 @@ Read [GOALS.md](GOALS.md) for scope. Redline is a local visual review tool. The 
 
 Keep docs current in the same change as behavior: update STATE and the relevant user-facing pages, record new choices in DECISIONS, and non-obvious failures and guards in LEARNINGS. Date touched docs. Markdown changes also update `src/server/format.ts`, the skill and format tests.
 
-## Commands
+## Project Commands
 
 ```sh
-npm ci                      # use Node 24 for development and tests
+npm ci                      # use the Node version in .nvmrc for development and tests
 npm run build               # dist/cli.js and the self-contained dist/client.js
 npm run dev                 # rebuild on source changes
 npm run typecheck
 npm test                    # unit tests and documentation checks
 npm run check:docs
 npm run test:e2e            # rebuild and test Chrome through the proxy
-npm run check               # typecheck, unit, docs, e2e
+npm run check               # full check: typecheck, unit, docs, build, e2e
 node dist/cli.js open http://localhost:5173
 node dist/cli.js mcp [project-directory]
 npm run smoke -- <proxy-url> '<selector>'
 ```
 
 E2e uses an unmodified static page, Vite React and SvelteKit (ports 5199–5201). `PW_PORT_OFFSET` moves the upstream ports. `PW_CHROMIUM=1` uses Playwright's bundled browser. Proxies use ephemeral ports. The tag workflow publishes only the core npm package.
+
+CI runs `npm run check` on every pull request and push to `main`. Wait for the `check` job with `gh pr checks <number> --repo woodengrass/redline --watch --fail-fast`. After changing a CI action reference, regenerate the lockfile with `gh actions-lock .github/workflows/ci.yml`.
 
 ## Architecture and invariants
 
