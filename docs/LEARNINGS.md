@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -18,3 +18,6 @@ Last updated: 2026-12-10
 
 ## L50 — The editor can cover its first target or move its own handle out of reach
 The React fixture's first heading lay under the empty selection menu. After moving a full-width heading to the right, its bottom-right resize handle was outside the viewport. Park the empty menu by the toolbar and clamp the handle to the viewport. `review.spec.ts` drags and resizes a full-width heading through the proxy.
+
+## L53 — A cancelled MCP call can still consume the next submission
+Ignoring `notifications/cancelled` left the old call waiting; it could take the next batch or answer even though the client was no longer listening. Release the waiter on cancellation, keep the queued data separate, and consume the result and write its reply in the same turn. The stdio tests in `mcp.test.ts` exercise replacement waits, data arriving between calls and cancellation during delivery.

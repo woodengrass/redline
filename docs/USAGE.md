@@ -1,6 +1,6 @@
 # Review the running app
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 1. Ask the connected agent to open a local app URL. Use the browser tab opened on the proxy address.
 2. Open the toolbar with the launcher or **Alt+Shift+R**. Press **C**, hover, then click to comment. Alt+click picks a parent; Shift+click picks the whole page. Type the instruction and Ctrl/Cmd+Enter to save.
@@ -31,13 +31,15 @@ Changes appear on the real page immediately but do not write source. Each gestur
 | Tool | Result |
 |---|---|
 | `open_review({url})` | Starts the proxy and opens the browser. Returns the browser URL. |
-| `wait_for_batch({})` | Waits for submission or returns a retry instruction. One outstanding wait per review. |
+| `wait_for_batch({})` | Waits for the reviewer to submit a batch. One outstanding wait per review; other tools can still be called. |
 | `report_progress({message})` | Shows progress on the page. |
-| `ask_user({question})` | Displays a question; returns `{answer}`. After timeout repeat the same question; answers received between calls are kept. |
+| `ask_user({question})` | Displays a question and waits for `{answer}`. |
 | `finish_batch({message})` | Shows the result, reloads the page once. |
 | `close_review({})` | Stop the review proxy. Saved notes remain. Disconnecting stdio also closes the proxy. |
 | `list_notes`, `get_note`, `update_note` | List markdown notes, read a note with its screenshot, or set its reply and done flag. Work without an open proxy too. |
 | `note_dom`, `page_console`, `check_page` | Inspect the target or console in an open tab, or request a page and report its status and tab errors. |
+
+Leave the wait open while reviewing. If it ends without a result, call `wait_for_batch` again or repeat the same `ask_user` question. Cancelling frees the wait immediately. A batch or answer received between calls stays queued as long as the review proxy is open.
 
 `wait_for_batch` returns MCP `structuredContent` and the same JSON in a text content block. Shape: `{ "version": 1, "id": "<batch UUID>", "notes": [...] }`. Each item has its own `id`, `type`, `page`, `url`, `body`, optional `target`, `from`/`to`, screenshot/sketch paths and markdown file. Missing runtime info means unavailable. Clients should ignore unknown fields and support future note types.
 

@@ -6,6 +6,7 @@ import { headingFor, serializeNote } from './server/format.ts';
 import { createStore, type NotePatch } from './server/store.ts';
 import { openReview } from './server/handler.ts';
 import { LIVE_TOOLS, liveTools } from './server/mcp-tools.ts';
+import type { ReviewWait } from './server/review.ts';
 
 type StoredNote = Note & { file?: string };
 
@@ -117,10 +118,10 @@ const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 export type JsonRpcMessage = { jsonrpc?: string; id?: number | string | null; method?: string; params?: Record<string, unknown> };
 
-/**
- * One JSON-RPC message in, its response out (null for notifications). Shared by the stdio
- * server below and the dev server's HTTP endpoint (POST /__redline/mcp, handler.ts).
- */
+const jsonContent = (value: unknown): Content[] => [{ type: 'text', text: JSON.stringify(value) }];
+const toolFailure = (err: unknown) => ({ content: [{ type: 'text', text: `Error: ${(err as Error).message}` }], isError: true });
+
+/** One JSON-RPC message in, its response out (null for notifications). */
 export async function handleMcpMessage(msg: JsonRpcMessage, opts: { backend: () => Promise<Backend>; version?: string; extra?: ExtraTools }): Promise<object | null> {
   const isCall = msg.id !== undefined;
   const reply = (result: unknown) => isCall ? { jsonrpc: '2.0', id: msg.id, result } : null;
@@ -142,11 +143,11 @@ export async function handleMcpMessage(msg: JsonRpcMessage, opts: { backend: () 
       try {
         const args = (msg.params?.arguments as Record<string, unknown>) ?? {};
         const extra = TOOLS.some(t => t.name === name) ? undefined : await opts.extra?.call(name, args);
-        if (extra && ['open_review', 'wait_for_batch', 'ask_user'].includes(name) && extra[0]?.type === 'text') return reply({ structuredContent: JSON.parse(extra[0].text), content: extra });
+        if (name === 'open_review' && extra?.[0]?.type === 'text') return reply({ structuredContent: JSON.parse(extra[0].text), content: extra });
         return reply({ content: extra ?? await callTool(await opts.backend(), name, args) });
       } catch (err) {
         // Tool failures go back as results, so the agent can read and recover.
-        return reply({ content: [{ type: 'text', text: `Error: ${(err as Error).message}` }], isError: true });
+        return reply(toolFailure(err));
       }
     }
     default:
@@ -161,44 +162,42 @@ function tool(name: string, description: string, field?: string) {
   return { name, description, inputSchema: { type: 'object', properties: field ? { [field]: { type: 'string' } } : {}, required: field ? [field] : [] } };
 }
 
+function field(args: Record<string, unknown>, key: string) {
+  const value = args[key];
+  if (typeof value !== 'string' || !value.trim()) throw new Error(`Missing ${key}`);
+  return value;
+}
+
 export async function runMcp(opts: { root: string; cwd: string; version?: string; input?: Readable; output?: Writable }) {
   let session: Awaited<ReturnType<typeof openReview>> | undefined;
   let opening = false;
   let submitted: Note[] = [];
-  const content = (value: unknown): Content[] => [{ type: 'text', text: JSON.stringify(value) }];
   const extra: ExtraTools = {
     tools: [tool('open_review', 'Open the local dev server with Redline in the browser.', 'url'),
-      tool('wait_for_batch', 'Receive submitted notes. Apply each instruction across its targets, regions and drawings. For changes, use targets[change.target] and implement before → after in source: text, deletion, movement, size, colour or sibling order. On timeout call again.'),
+      tool('wait_for_batch', 'Wait for the reviewer to submit notes. Apply each instruction across its targets, regions and drawings. For changes, use targets[change.target] and implement before → after in source: text, deletion, movement, size, colour or sibling order. Retry only if this call ends without a batch.'),
       tool('report_progress', 'Display a progress message on the page.', 'message'),
-      tool('ask_user', 'Show a question and wait for the answer. On timeout repeat the same question.', 'question'),
+      tool('ask_user', 'Show a question and wait for the answer. If this call ends without an answer, retry with the same question.', 'question'),
       tool('finish_batch', 'Show the final result and refresh the page.', 'message'),
       tool('close_review', 'Stop the proxy and keep the saved notes.'), ...LIVE_TOOLS],
     instructions: 'After open_review call wait_for_batch. Work on the submitted notes, ask_user for clarification, update_note for each completed note, then finish_batch.',
     async call(name, args) {
-      function field(key: string) { const v = args[key]; if (typeof v !== 'string' || !v.trim()) throw new Error(`Missing ${key}`); return v; }
       if (name === 'open_review') {
         if (opening) throw new Error('A review is opening.');
         opening = true;
         try {
-          const next = await openReview(field('url'), opts.root, opts.cwd, true);
-          session?.close(); session = next; return content({ url: next.url });
+          const next = await openReview(field(args, 'url'), opts.root, opts.cwd, true);
+          session?.close(); session = next; return jsonContent({ url: next.url });
         } finally { opening = false; }
       }
       if (!session) throw new Error('Call open_review first.');
       switch (name) {
-        case 'close_review': session.close(); session = undefined; return content({ closed: true });
-        case 'wait_for_batch': {
-          const batch = await session.review.listen();
-          if ('notes' in batch) submitted = batch.notes;
-          return content(batch);
-        }
-        case 'ask_user': return content(await session.review.ask(field('question')));
+        case 'close_review': session.close(); session = undefined; return jsonContent({ closed: true });
         case 'report_progress': case 'finish_batch': {
-          const message = field('message');
+          const message = field(args, 'message');
           if (name === 'finish_batch' && session.review.status().state === 'working') {
             await session.store.finishPreviews(submitted);
           }
-          session.review.report(message, name === 'finish_batch'); return content(session.review.status());
+          session.review.report(message, name === 'finish_batch'); return jsonContent(session.review.status());
         }
         default: return liveTools({ ...session, notes: session.store.list }).call(name, args);
       }
@@ -206,15 +205,68 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
   };
   const rl = createInterface({ input: opts.input ?? process.stdin, crlfDelay: Infinity });
   const out = opts.output ?? process.stdout;
-  const send = (value: unknown) => out.write(JSON.stringify(value) + '\n');
+  const send = (value: unknown) => { if (out.writable) out.write(JSON.stringify(value) + '\n'); };
   const pending = new Set<Promise<void>>();
+  const waits = new Map<number | string, AbortController>();
+  const disconnect = () => rl.close();
+  out.on('close', disconnect).on('error', disconnect);
   const files = fileBackend(opts.root);
+  async function serveWait(id: number | string, name: 'wait_for_batch' | 'ask_user', params: JsonRpcMessage['params']) {
+    const controller = new AbortController();
+    waits.set(id, controller);
+    const respond = (result: unknown) => {
+      if (!controller.signal.aborted) send({ jsonrpc: '2.0', id, result });
+    };
+    // Consume the queued result and write its reply in the same turn so a
+    // cancellation cannot suppress the reply after the result was consumed.
+    const reply = (value: unknown) => respond({ structuredContent: value, content: jsonContent(value) });
+    const request: ReviewWait = { signal: controller.signal };
+    const progressToken = (params?._meta as { progressToken?: unknown })?.progressToken;
+    if (typeof progressToken === 'number' || typeof progressToken === 'string') {
+      request.progress = progress => send({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken, progress } });
+    }
+    try {
+      if (!session) throw new Error('Call open_review first.');
+      if (name === 'wait_for_batch') {
+        await session.review.listen(request, batch => {
+          if ('notes' in batch) submitted = batch.notes;
+          reply(batch);
+        });
+      } else {
+        const args = (params?.arguments as Record<string, unknown>) ?? {};
+        await session.review.ask(field(args, 'question'), request, reply);
+      }
+    } catch (err) {
+      respond(toolFailure(err));
+    } finally {
+      waits.delete(id);
+    }
+  }
   try {
     for await (const line of rl) {
-      let msg;
+      let msg: JsonRpcMessage;
       try { msg = JSON.parse(line); } catch { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }); continue; }
-      const task = handleMcpMessage(msg, { backend: async () => session ? { ...files, list: session.store.list, update: session.store.update } : files, extra, version: opts.version }).then(r => { if (r) send(r); });
-      pending.add(task); void task.finally(() => pending.delete(task));
+      if (msg.method === 'notifications/cancelled' && msg.id === undefined) {
+        const id = msg.params?.requestId;
+        if (typeof id === 'number' || typeof id === 'string') waits.get(id)?.abort();
+        continue;
+      }
+      const id = msg.id;
+      const name = msg.params?.name;
+      const task = id != null && msg.method === 'tools/call' && (name === 'wait_for_batch' || name === 'ask_user')
+        ? serveWait(id, name, msg.params)
+        : handleMcpMessage(msg, {
+          backend: async () => session ? { ...files, list: session.store.list, update: session.store.update } : files,
+          extra, version: opts.version,
+        }).then(r => { if (r) send(r); });
+      pending.add(task);
+      void task.finally(() => pending.delete(task));
     }
-  } finally { session?.close(); await Promise.all(pending); session?.close(); }
+  } finally {
+    for (const controller of waits.values()) controller.abort();
+    session?.close();
+    await Promise.all(pending);
+    session?.close();
+    out.off('close', disconnect).off('error', disconnect);
+  }
 }

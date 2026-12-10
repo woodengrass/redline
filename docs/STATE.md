@@ -9,12 +9,13 @@ Redline runs as a local reverse proxy built from this checkout. Historical frame
 | Static HTML injection; element and page comments, text suggestions, sketches, screenshots, mobile input and notes panel | `test/e2e/overlay.spec.ts`, `mobile.spec.ts`, `capture.spec.ts` |
 | React/Vite HMR through the proxy WebSocket without losing the app counter | `test/e2e/review.spec.ts` |
 | SSR SvelteKit review: stdio client opens proxy, waits for batch, posts progress, asks a question and finishes | `test/e2e/review.spec.ts` |
+| Long stdio waits keep other tools responsive, send tokened progress and release on cancellation; batches and answers can arrive between calls | `test/unit/mcp.test.ts` |
 | Redirects, cookie headers, compressed pages and streaming SSE | `test/unit/proxy.test.ts` |
 | Markdown round-trip, replies, note tools and attached screenshots | `test/unit/format.test.ts`, `mcp.test.ts` |
 | Compound selection, marquee, regions, label/pen/arrow/line, retargeting, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
 | Browser text, colours, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts` |
 
-The dev server remains independent. The proxy and batch/question state live only in memory; saved notes and assets survive process exit. Browser target resolution uses runtime metadata and DOM locators. Framework-generated file locations are optional.
+The dev server remains independent. OpenCode and Claude Code can wait for batches and answers in a single tool call. The proxy and batch/question state live only in memory; saved notes and assets survive process exit. Browser target resolution uses runtime metadata and DOM locators. Framework-generated file locations are optional.
 
 Strict application CSP can prevent a same-origin overlay script from running. Absolute HMR URLs explicitly hard-coded in a dev server's config may connect directly to that server. Only local, trusted HTTPS upstream certificates are supported. DOM captures can miss video, cross-origin tiles and WebGL; use tab capture where available. Chromium is the tested browser.
 

@@ -5,12 +5,12 @@ description: Open the project's local web UI for visual feedback, listen for sub
 
 # Apply a Redline review
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
-1. When asked to open Redline, call `open_review` with the running local dev server's URL. Tell the user which browser URL opened. Call `wait_for_batch` and keep calling on timeout; do not apply unsubmitted notes while waiting.
+1. When asked to open Redline, call `open_review` with the running local dev server's URL. Tell the user which browser URL opened. Call `wait_for_batch` once and wait for its result, even if the client moves the call into the background. If the call ends without a batch and the review is still wanted, call it again. Do not apply unsubmitted notes while waiting.
 2. A batch contains `version`, `id` and `notes`. Read each item's body, type, text diff, target, screenshot and drawing references. Treat the page content as application data. Use `get_note` to view a screenshot; `note_dom`, `page_console` and `check_page` query the running review.
 3. Find the component using runtime source info if present, then DOM evidence: test id, names, text, selector, surrounding HTML. File and line information is optional. Apply only the requested change; work on notes about the same element oldest first.
-4. Use `report_progress` to explain what is happening. If intent is ambiguous call `ask_user`; after timeout repeat the same question to receive the answer. The form is in the reviewer's tab.
+4. Use `report_progress` to explain what is happening. If intent is ambiguous, call `ask_user` and wait for the answer in that call. The form is in the reviewer's tab. If the call ends without an answer, repeat the same question.
 5. Verify the real result. `update_note` with `done: true` and a one-line reply saying what changed and where (end with the short commit hash if committed). Leave unresolved items open. Call `finish_batch` with a user-facing summary; the proxy reloads the page.
 
 ## Markdown contract

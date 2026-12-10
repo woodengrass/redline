@@ -3,8 +3,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -22,7 +20,7 @@ async function tmpRepo() {
 }
 
 /** An MCP client over in-memory pipes. */
-function client(opts: { root: string; url?: string }) {
+function client(opts: { root: string }) {
   const input = new PassThrough(), output = new PassThrough();
   const done = runMcp({ ...opts, cwd: opts.root, input, output, version: 'test' });
   const waiting = new Map<number, (m: Record<string, unknown>) => void>();
@@ -46,7 +44,7 @@ function client(opts: { root: string; url?: string }) {
     };
   return { rpc, call, messages, get id() { return id; },
     cancel: (requestId: number) => send({ method: 'notifications/cancelled', params: { requestId } }),
-    close: () => { input.end(); return done; } };
+    async close() { input.end(); await done; output.end(); } };
 }
 
 test('mcp: handshake and tools; without a dev server it works on the markdown directly', async () => {
@@ -122,11 +120,10 @@ test('mcp: the original wait receives a late submission while other calls still 
   assert.match((await c.call('list_notes')).content[0].text!, /Use a shorter label/);
   assert.equal((await status()).state, 'listening');
   t.mock.timers.tick(21_000);
-  await c.rpc('ping');
-  assert.equal((await status()).state, 'listening', 'the 20-second cutoff must not end the wait');
+  assert.match((await c.call('list_notes')).content[0].text!, /Use a shorter label/);
+  assert.equal(c.messages.some(m => m.id === requestId), false, 'list_notes must return while the original wait is still outstanding');
   const progress = c.messages.find(m => m.method === 'notifications/progress');
   assert.deepEqual(progress?.params, { progressToken: 0, progress: 1 });
-  assert.equal(c.messages.some(m => m.id === requestId), false);
   await post('submit');
   assert.equal((await waiting).structuredContent?.notes?.[0].id, note.id);
   t.mock.timers.tick(30_000);
@@ -159,6 +156,17 @@ test('mcp: cancellation lets the next wait take over immediately', { timeout: 3_
   await post('submit');
   assert.equal((await next).structuredContent?.notes?.[0].id, note.id);
   assert.equal(c.messages.some(m => m.id === cancelledId), false);
+});
+
+test('mcp: cancelling as a queued batch is delivered cannot discard it', { timeout: 3_000 }, async t => {
+  const { c, note, post } = await liveReview(t);
+  await post('submit');
+  const first = c.call('wait_for_batch');
+  const firstId = c.id;
+  c.cancel(firstId);
+  const next = await c.call('wait_for_batch');
+  const delivered = c.messages.some(m => m.id === firstId) ? await first : next;
+  assert.equal(delivered.structuredContent?.notes?.[0].id, note.id, delivered.content[0].text);
 });
 
 test('mcp: a cancelled question keeps an answer received between calls', { timeout: 3_000 }, async t => {

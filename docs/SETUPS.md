@@ -17,6 +17,8 @@ Run `npm ci && npm run build` in the Redline checkout, then replace `/absolute/p
 }
 ```
 
+No timeout setup is needed. OpenCode's [default MCP execution limit](https://opencode.ai/docs/mcp-servers/#timeouts) is 12 hours.
+
 **Claude Code** — user-scope registration:
 
 ```sh
@@ -29,6 +31,8 @@ Equivalent MCP configuration (merge the server entry, for example in a Claude Co
 { "mcpServers": { "redline": { "type": "stdio", "command": "node", "args": ["/absolute/path/to/redline/dist/cli.js", "mcp"] } } }
 ```
 
-**Codex**: `codex mcp add redline -- node /absolute/path/to/redline/dist/cli.js mcp`. Other clients use the same stdio command.
+According to the [Claude Code MCP reference](https://code.claude.com/docs/en/mcp#time-limits-on-mcp-tool-calls), stdio calls time out after 30 minutes without a response or progress, and progress resets that idle timer. Redline sends progress when the client provides a progress token. A per-server `timeout` in milliseconds in `.mcp.json` caps the whole call even with progress; without it, Claude Code uses `MCP_TOOL_TIMEOUT` (about 28 hours if unset). If your client is running without progress, launch Claude Code with `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0` to disable its idle limit.
+
+In interactive Claude Code, long MCP calls in the main conversation [move to a background task](https://code.claude.com/docs/en/mcp#automatic-backgrounding-of-long-tool-calls) after about two minutes, and the result arrives when the call finishes. To stay idle during review, tell Claude to wait for that result.
 
 Ask your existing agent to open Redline on the app URL and wait for feedback. It calls `open_review` and `wait_for_batch`. Redline does not start an agent, manage a model or require a terminal inside the page.

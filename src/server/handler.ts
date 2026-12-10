@@ -10,7 +10,7 @@ import type { NewNoteRequest, Target } from '../shared/types.ts';
 
 export async function openReview(address: string, root: string, cwd: string, connected = false) {
   const store = createStore({ root });
-  const review = reviewSession(), live = liveHub(), app = appOf(root, cwd);
+  const review = reviewSession(connected), live = liveHub(), app = appOf(root, cwd);
   function normaliseTargets(targets: (Target | undefined)[]) {
     for (const target of targets) {
       const source = target?.source;
