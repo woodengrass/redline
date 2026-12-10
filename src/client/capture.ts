@@ -71,6 +71,22 @@ async function grabTab(host: HTMLElement): Promise<HTMLCanvasElement> {
 
 const SHIFT = 'data-redline-shift';
 
+// These are the inline CSS properties modern-screenshot scans for image URLs.
+const IMAGE_PROPERTIES = ['background-image', 'border-image-source', '-webkit-border-image', '-webkit-mask-image', 'list-style-image'];
+
+function keepInlineSvgUrls(style: CSSStyleDeclaration) {
+  for (const property of IMAGE_PROPERTIES) {
+    const value = style.getPropertyValue(property);
+    // The capture library's URL matcher stops at quotes inside the data URL
+    // and can mistake an SVG's internal url(%23id) for a separate image.
+    const encoded = value.replace(/url\("(data:image\/svg\+xml[;,](?:\\.|[^"\\])*)"\)/gi, (_, url: string) => {
+      const quoted = url.replace(/\\.|'/g, char => char === "'" ? '%27' : char === '\\"' ? '%22' : char);
+      return `url("${quoted}")`;
+    });
+    if (encoded !== value) style.setProperty(property, encoded, style.getPropertyPriority(property));
+  }
+}
+
 /**
  * Wholly below the viewport, so never in the shot: left out of the clone, which on a long page saves
  * most of the cloning, style copying and image fetching. Only below (removing content above or beside
@@ -113,6 +129,7 @@ async function renderDom(host: HTMLElement): Promise<HTMLCanvasElement> {
       style: { overflow: 'hidden' },
       onCloneEachNode: (n: Node) => {
         if (!(n instanceof Element)) return;
+        if (n instanceof HTMLElement) keepInlineSvgUrls(n.style);
         const s = n.getAttribute(SHIFT);
         if (!s) return;
         const [dx, dy] = s.split(',').map(Number);
