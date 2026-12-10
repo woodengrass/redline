@@ -1,6 +1,6 @@
 # Redline contributor guide
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 Read [GOALS.md](GOALS.md) for scope. Redline is a local visual review tool. The running agent opens a proxy and waits over stdio MCP. The app under review has no Redline dependency or configuration.
 
@@ -35,7 +35,7 @@ node dist/cli.js mcp [project-directory]
 npm run smoke -- <proxy-url> '<selector>'
 ```
 
-E2e uses an unmodified static page, Vite React and SvelteKit (ports 5199–5201). `PW_PORT_OFFSET` moves the upstream ports. `PW_CHROMIUM=1` uses Playwright's bundled browser. Proxies use ephemeral ports. The tag workflow publishes only the core npm package.
+E2e uses an unmodified static page, Vite React and SvelteKit (ports 5199–5201). `PW_PORT_OFFSET` moves the upstream ports. `PW_CHROMIUM=1` uses Playwright's bundled browser. Proxies use ephemeral ports.
 
 CI runs `npm run check` on every pull request and push to `main`. Wait for the `check` job with `gh pr checks <number> --repo woodengrass/redline --watch --fail-fast`. After changing a CI action reference, regenerate the lockfile with `gh actions-lock .github/workflows/ci.yml`.
 

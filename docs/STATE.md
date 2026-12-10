@@ -1,8 +1,8 @@
 # State
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
-Redline now runs as a local reverse proxy. This branch is not an npm release. Earlier npm packages and historical framework integrations describe a different launch model.
+Redline runs as a local reverse proxy built from this checkout. Historical framework integrations describe a different launch model.
 
 | Working flow | Coverage |
 |---|---|
