@@ -7,7 +7,7 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
-const CAPS = { 'CLAUDE.md': 120, 'README.md': 200, 'skill/SKILL.md': 120, 'docs/STATE.md': 150, 'docs/DECISIONS.md': 200, 'docs/LEARNINGS.md': 200 };
+const CAPS = { 'CLAUDE.md': 120, 'README.md': 200, 'skill/SKILL.md': 120, 'docs/STATE.md': 150, 'docs/OPTIONS.md': 150, 'docs/FRAMEWORKS.md': 150, 'docs/DECISIONS.md': 200, 'docs/LEARNINGS.md': 200 };
 const DEFAULT_DOC_CAP = 200;
 const errors = [];
 const read = f => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
