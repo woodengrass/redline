@@ -12,27 +12,18 @@
 //
 //   > Agent's one-line reply.
 
-import { STORE_OWNED, type Note } from '../shared/types.ts';
+import { type Note } from '../shared/types.ts';
 import { clip } from '../shared/text.ts';
 
-// Body, reply and done live in the markdown itself; what a remote store reports about a note
-// (resolved, seen, its link) belongs to that store and is never written here. `author` stays:
-// an online-mode store (D34) writes it into its JSON like any other field.
-const MARKDOWN_OWNED = new Set<string>(['body', 'reply', 'done', ...STORE_OWNED.filter(k => k !== 'author')]);
+const MARKDOWN_OWNED = new Set(['body', 'reply', 'done']);
 const ANCHOR_RE = /^<!--\s*redline\s+(\{.*\})\s*-->\s*$/;
 const HEAD_RE = /^###\s+\[([ xX])\]/;
 const ASSET_RE = /^!\[(screenshot|sketch)\]\(.*\)\s*$/;
 
 export const PAGE_PREAMBLE = `<!--
-  Written by the Redline overlay (dev only) for a coding agent. The full guide is the
-  redline skill, if this repo has it (\`npx redline init\`); this comment covers the basics.
-  Each note: a "### [ ]" heading naming the reviewer's label if any (Bug, UX, …), the
-  element and where it lives in source,
-  an anchor comment (JSON: url, selector, xpath, source file:line, component chain,
-  CMS content and property, host context (extra), viewport, app folder in a monorepo, …; paths are repo-relative), the instruction, optional screenshot/sketch images, and an optional
-  "> " reply. Screenshots mark the target with a red box.
-  To close a note: tick it ("### [x]") and add a one-line "> " reply saying what
-  changed. To ask back: leave it open and put the question in the reply.
+  Local UI feedback. Each unchecked note contains the instruction, DOM locators,
+  runtime source information when available, and optional screenshot and sketch paths.
+  Apply submitted notes, check the heading and add a one-line "> " reply. Ask via ask_user.
   Never edit or delete the <!-- redline … --> comment; never reorder notes.
 -->`;
 
@@ -42,7 +33,6 @@ const TYPE_LABEL: Record<Note['type'], string> = { comment: 'Comment', sketch: '
 
 export function headingFor(n: Note): string {
   const parts: string[] = [TYPE_LABEL[n.type] ?? n.type];
-  if (n.label) parts.unshift(clip(String(n.label), 30));
   const t = n.target;
   if (n.whole || !t) parts.push('whole page');
   else {

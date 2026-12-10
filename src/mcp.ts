@@ -1,9 +1,3 @@
-// `redline mcp`: an MCP server (stdio) that gives any agent the notes through tools (D22).
-// It talks to a running dev server's /__redline API, so it works with whatever store the
-// app uses; with no dev server up, it reads and writes the markdown in <root>/.redline.
-// JSON-RPC 2.0, one message per line; stdout carries only protocol, logs go to stderr.
-// The same tools are served over HTTP by the dev server itself (POST /__redline/mcp, D37).
-
 import type { Readable, Writable } from 'node:stream';
 import { createInterface } from 'node:readline';
 import type { Note } from './shared/types.ts';
@@ -11,7 +5,8 @@ import { API_BASE } from './shared/types.ts';
 import { relativeAge } from './shared/age.ts';
 import { headingFor, serializeNote } from './server/format.ts';
 import { createStore, type NotePatch } from './server/store.ts';
-import { readServers } from './server/registry.ts';
+import { openReview } from './server/handler.ts';
+import { LIVE_TOOLS, liveTools } from './server/mcp-tools.ts';
 
 type StoredNote = Note & { file?: string };
 
@@ -23,22 +18,6 @@ export interface Backend {
   asset(name: string): Promise<{ type: string; data: Buffer } | null>;
 }
 
-export function httpBackend(url: string, api = API_BASE): Backend {
-  const base = url.replace(/\/+$/, '') + api;
-  return {
-    label: `dev server ${url}`,
-    async list() { return (await (await fetch(`${base}/notes`, { cache: 'no-store' })).json()).notes; },
-    async update(id, patch) {
-      const r = await fetch(`${base}/notes/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-redline': '1' }, body: JSON.stringify(patch) });
-      return r.status === 404 ? null : r.ok ? r.json() : Promise.reject(new Error(`dev server: ${r.status} ${await r.text()}`));
-    },
-    async asset(name) {
-      const r = await fetch(`${base}/assets/${name}`);
-      return r.ok ? { type: r.headers.get('content-type') ?? 'image/png', data: Buffer.from(await r.arrayBuffer()) } : null;
-    },
-  };
-}
-
 export function fileBackend(root: string, dir = '.redline'): Backend {
   const store = createStore({ root, dir });
   return {
@@ -47,18 +26,6 @@ export function fileBackend(root: string, dir = '.redline'): Backend {
     update: (id, patch) => store.update(id, patch),
     async asset(name) { const a = await store.asset(name); return a ? { type: a.type, data: Buffer.from(a.data) } : null; },
   };
-}
-
-async function reachable(url: string, api = API_BASE): Promise<boolean> {
-  try { return (await fetch(url.replace(/\/+$/, '') + api + '/config', { signal: AbortSignal.timeout(1000) })).ok; } catch { return false; }
-}
-
-/** A live dev server from servers.json (or `url`), else the markdown files. */
-export async function pickBackend(opts: { root: string; dir?: string; url?: string }): Promise<Backend> {
-  const candidates = opts.url ? [{ url: opts.url, api: undefined }] : await readServers(opts.root, opts.dir);
-  for (const s of candidates) if (await reachable(s.url, s.api)) return httpBackend(s.url, s.api);
-  if (opts.url) throw new Error(`no Redline dev server at ${opts.url}`);
-  return fileBackend(opts.root, opts.dir);
 }
 
 /* ---------- tools ---------- */
@@ -176,6 +143,7 @@ export async function handleMcpMessage(msg: JsonRpcMessage, opts: { backend: () 
       try {
         const args = (msg.params?.arguments as Record<string, unknown>) ?? {};
         const extra = TOOLS.some(t => t.name === name) ? undefined : await opts.extra?.call(name, args);
+        if (extra && ['open_review', 'wait_for_batch', 'ask_user'].includes(name) && extra[0]?.type === 'text') return reply({ structuredContent: JSON.parse(extra[0].text), content: extra });
         return reply({ content: extra ?? await callTool(await opts.backend(), name, args) });
       } catch (err) {
         // Tool failures go back as results, so the agent can read and recover.
@@ -190,21 +158,51 @@ export async function handleMcpMessage(msg: JsonRpcMessage, opts: { backend: () 
 
 /* ---------- stdio ---------- */
 
-export interface McpOptions { root: string; dir?: string; url?: string; input?: Readable; output?: Writable; version?: string }
+function tool(name: string, description: string, field?: string) {
+  return { name, description, inputSchema: { type: 'object', properties: field ? { [field]: { type: 'string' } } : {}, required: field ? [field] : [] } };
+}
 
-/** Serve until the input closes. Picks the backend per call, so a dev server started later is used. */
-export function runMcp(opts: McpOptions): Promise<void> {
-  const out = opts.output ?? process.stdout;
-  const send = (msg: unknown) => out.write(JSON.stringify(msg) + '\n');
+export async function runMcp(opts: { root: string; cwd: string; version?: string; input?: Readable; output?: Writable }) {
+  let session: Awaited<ReturnType<typeof openReview>> | undefined;
+  let opening = false;
+  const content = (value: unknown): Content[] => [{ type: 'text', text: JSON.stringify(value) }];
+  const extra: ExtraTools = {
+    tools: [tool('open_review', 'Open the local dev server with Redline in the browser.', 'url'),
+      tool('wait_for_batch', 'Wait for the reviewer to submit open notes. On timeout call again.'),
+      tool('report_progress', 'Display a progress message on the page.', 'message'),
+      tool('ask_user', 'Show a question and wait for the answer. On timeout repeat the same question.', 'question'),
+      tool('finish_batch', 'Show the final result and refresh the page.', 'message'), ...LIVE_TOOLS],
+    instructions: 'After open_review call wait_for_batch. Work on the submitted notes, ask_user for clarification, update_note for each completed note, then finish_batch.',
+    async call(name, args) {
+      function field(key: string) { const v = args[key]; if (typeof v !== 'string' || !v.trim()) throw new Error(`Missing ${key}`); return v; }
+      if (name === 'open_review') {
+        if (opening) throw new Error('A review is opening.');
+        opening = true;
+        try {
+          const next = await openReview(field('url'), opts.root, opts.cwd);
+          session?.close(); session = next; return content({ url: next.url });
+        } finally { opening = false; }
+      }
+      if (!session) throw new Error('Call open_review first.');
+      switch (name) {
+        case 'wait_for_batch': return content(await session.review.listen());
+        case 'ask_user': return content(await session.review.ask(field('question')));
+        case 'report_progress': case 'finish_batch': session.review.report(field('message'), name === 'finish_batch'); return content(session.review.status());
+        default: return liveTools({ ...session, notes: session.store.list }).call(name, args);
+      }
+    },
+  };
   const rl = createInterface({ input: opts.input ?? process.stdin, crlfDelay: Infinity });
-  const pending: Promise<unknown>[] = [];
-  const backend = () => pickBackend(opts);
-
-  rl.on('line', line => {
-    if (!line.trim()) return;
-    let msg;
-    try { msg = JSON.parse(line); } catch { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }); return; }
-    pending.push(handleMcpMessage(msg, { backend, version: opts.version }).then(r => { if (r) send(r); }).catch(err => console.error('[redline mcp]', err)));
-  });
-  return new Promise(resolve => rl.on('close', () => { void Promise.all(pending).then(() => resolve()); }));
+  const out = opts.output ?? process.stdout;
+  const send = (value: unknown) => out.write(JSON.stringify(value) + '\n');
+  const pending = new Set<Promise<void>>();
+  const files = fileBackend(opts.root);
+  try {
+    for await (const line of rl) {
+      let msg;
+      try { msg = JSON.parse(line); } catch { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }); continue; }
+      const task = handleMcpMessage(msg, { backend: async () => session ? { ...files, list: session.store.list, update: session.store.update } : files, extra, version: opts.version }).then(r => { if (r) send(r); });
+      pending.add(task); void task.finally(() => pending.delete(task));
+    }
+  } finally { session?.close(); await Promise.all(pending); session?.close(); }
 }

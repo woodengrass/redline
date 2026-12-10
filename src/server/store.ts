@@ -15,61 +15,19 @@ export interface StoreOptions {
   dir?: string;     // folder for notes, relative to root (default .redline)
 }
 
-/**
- * `seen`: the author has seen the note resolved (remote stores, D42); the markdown store ignores it.
- * `status`: a product's own status (the overlay's `statuses`, D50); "" removes it.
- */
-/** A note change. `message` is not a field: it appends one message to the note's thread (D52). */
-export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to' | 'seen' | 'status'>> & {
-  message?: NoteMessage;
-  /** Replaces the note's `meta` (null removes it). Server side only (plugins, D70): `cleanPatch` never passes it from a page. */
-  meta?: Record<string, unknown> | null;
-};
+export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to'>> & { message?: NoteMessage };
 
 /** Keep only the fields a patch may carry, with the right types (the API takes them from the page). */
 export function cleanPatch(p: unknown): NotePatch {
   const src = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
   const out: NotePatch = {};
   for (const k of ['body', 'reply', 'to'] as const) if (typeof src[k] === 'string') out[k] = src[k] as string;
-  if (typeof src.status === 'string') out.status = src.status.trim().slice(0, 40);
   // A thread message: the body and a short kind word; the author is the server's to set (D52).
   const msg = src.message as Record<string, unknown> | undefined;
   const body = typeof msg?.body === 'string' ? msg.body.trim().slice(0, 4000) : '';
   if (body) out.message = { body, kind: typeof msg!.kind === 'string' && /^[\w-]{1,20}$/.test(msg!.kind) ? msg!.kind : 'reviewer' };
-  for (const k of ['done', 'seen'] as const) if (typeof src[k] === 'boolean') out[k] = src[k] as boolean;
+  if (typeof src.done === 'boolean') out.done = src.done;
   return out;
-}
-
-/**
- * Who a store call is for (D45): the request that caused it, so a store can act as the signed-in
- * reviewer (forward their session, read a header) instead of as the server. Absent where there is
- * no request (the change feed, `redline mcp` reading files).
- */
-export interface StoreContext { req: IncomingMessage }
-
-/**
- * Where notes are kept. The markdown store below is the default; pass your own as the
- * `store` option to keep notes elsewhere (D19). `file` on a note is optional: it is only
- * shown to the reviewer and named in the copied agent prompt.
- */
-export interface NoteStore {
-  /** Shown to the reviewer as where notes go (".redline", a URL, a CMS name). */
-  dir: string;
-  /** Changes whenever any note changes; the overlay polls with it as an ETag, so keep it cheap. */
-  version(ctx?: StoreContext): Promise<string>;
-  list(ctx?: StoreContext): Promise<(Note & { file?: string })[]>;
-  /** Assign `id` (keep a valid `req.note.id`) and `at`, keep the screenshot/sketch, return the note. */
-  create(req: NewNoteRequest, ctx?: StoreContext): Promise<Note & { file?: string }>;
-  update(id: string, patch: NotePatch, ctx?: StoreContext): Promise<Note | null>;
-  remove(id: string, ctx?: StoreContext): Promise<boolean>;
-  /** A note's screenshot (`<id>.png`) or sketch (`<id>.svg`) by file name, or null. */
-  asset(name: string, ctx?: StoreContext): Promise<{ type: string; data: Buffer | string } | null>;
-  /**
-   * Optional (D41): call `onChange` whenever a note changes, for as long as the subscription
-   * lasts; return the unsubscribe. With it the overlay hears about changes at once instead of
-   * on its next poll. Without it nothing changes: the overlay polls.
-   */
-  subscribe?(onChange: () => void): () => void;
 }
 
 /** Note ids are lowercase base36, 4–24 chars; custom stores should keep to it (the API routes on it). */
@@ -87,10 +45,6 @@ export const newId = () => Date.now().toString(36) + crypto.randomBytes(2).toStr
 export { stamp };
 
 /** The default store: markdown under <root>/.redline/ (D2). */
-const markdownStores = new WeakSet<object>();
-/** Whether a store is the markdown store (`createStore`), whose files the copied agent prompt can name (D47). */
-export const isMarkdownStore = (store: NoteStore): boolean => markdownStores.has(store);
-
 export function createStore(opts: StoreOptions) {
   const dirRel = opts.dir ?? '.redline';
   const base = path.resolve(opts.root, dirRel);
@@ -208,8 +162,6 @@ export function createStore(opts: StoreOptions) {
         if (typeof patch.reply === 'string') n.reply = patch.reply;
         if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
         if (typeof patch.done === 'boolean') n.done = patch.done;
-        if (typeof patch.status === 'string') n.status = patch.status || undefined;
-        if (patch.meta !== undefined) n.meta = patch.meta && Object.keys(patch.meta).length ? { ...patch.meta } : undefined;
         if (patch.message) n.messages = [...(Array.isArray(n.messages) ? n.messages : []), withTime(patch.message)];
         await writeFile(hit.file, hit.notes);
         await writeIndex();
@@ -237,8 +189,7 @@ export function createStore(opts: StoreOptions) {
       try { return { type: name.endsWith('.svg') ? 'image/svg+xml' : 'image/png', data: await fs.readFile(file) }; }
       catch { return null; }
     },
-  } satisfies NoteStore & Record<string, unknown>;
-  markdownStores.add(store);
+  };
   return store;
 }
 
