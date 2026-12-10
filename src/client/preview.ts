@@ -1,5 +1,5 @@
 import type { EditProperty, Note } from '../shared/types.ts';
-import { resolve } from './anchor.ts';
+import { canEditReactDom, resolve } from './anchor.ts';
 import type { Ctx } from './context.ts';
 
 export function currentValue(el: HTMLElement, property: EditProperty): string {
@@ -28,6 +28,11 @@ export function livePreview(ctx: Ctx) {
   const orders = new Map<Element, { original: Element[]; preview: Element[] }>();
   let pending: Note | undefined;
   let page = ctx.page;
+  // These Next.js boot markers are present in the HTML before the client scripts run.
+  const nextRoot = Array.isArray((window as Window & { __next_f?: unknown }).__next_f)
+    ? document.documentElement
+    : document.getElementById('__NEXT_DATA__') && document.getElementById('__next');
+  let hydrationCheck: number | undefined;
   function reconcile() {
     if (page !== ctx.page) { located.clear(); page = ctx.page; }
     const wanted = new Map<HTMLElement, Map<EditProperty, string>>();
@@ -35,6 +40,7 @@ export function livePreview(ctx: Ctx) {
     const notes = ctx.pageNotes();
     if (pending && !notes.some(n => n.id === pending!.id)) notes.push(pending);
     const keys = new Set<string>();
+    let awaitingHydration = false;
     for (const n of notes) {
       if (n.done || n.previewFinished) continue;
       const group = new Map<Element, Map<Element, number>>();
@@ -48,6 +54,10 @@ export function livePreview(ctx: Ctx) {
           const match = resolve(target);
           if (!(match instanceof HTMLElement)) continue;
           el = match; located.set(key, el);
+        }
+        if (nextRoot?.contains(el) && !canEditReactDom(el)) {
+          awaitingHydration = true;
+          continue;
         }
         if (change.property === 'siblingIndex' && el.parentElement) {
           const parent = el.parentElement;
@@ -101,9 +111,13 @@ export function livePreview(ctx: Ctx) {
         layers.set(property, { wanted: value, observed: currentValue(el, property), restore });
       }
     }
+    // Attaching React metadata need not cause a DOM mutation for the observer to see.
+    if (awaitingHydration && hydrationCheck === undefined) {
+      hydrationCheck = window.setTimeout(() => { hydrationCheck = undefined; reconcile(); }, 100);
+    }
   }
   const observer = new MutationObserver(reconcile);
   observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
-  ctx.life.add(() => observer.disconnect());
+  ctx.life.add(() => { observer.disconnect(); clearTimeout(hydrationCheck); });
   return { reconcile, pending(n?: Note) { pending = n; reconcile(); } };
 }

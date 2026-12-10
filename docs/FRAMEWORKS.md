@@ -1,6 +1,6 @@
 # Frameworks and targets
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 Run any local HTML-serving app normally. Give its URL to Redline. The proxy forwards normal requests and WebSocket upgrades, streams event feeds, decompresses HTML before injection, rewrites same-upstream redirects and forwards cookies. It does not transform source files or change the app's build.
 
@@ -16,3 +16,5 @@ Each element target has DOM evidence: selector, XPath, test id when present, tag
 | Plain HTML and other renderers | DOM locators; no source location required |
 
 Source metadata depends on framework version, mode and what the framework leaves on the DOM. Use the component names, test id and surrounding text to find the code when file or line is absent. Redline never needs a compiler plugin.
+
+On Next.js, pending live edits to server-rendered targets replay after React commits those targets. Comments and text suggestions do not mutate server-rendered content.

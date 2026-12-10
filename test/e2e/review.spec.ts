@@ -71,6 +71,41 @@ test('React refresh traverses the proxy websocket and preserves component state'
   });
 });
 
+test('live previews leave the server HTML intact until React hydrates their targets', async ({ page }) => {
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.react.url } });
+    const url = (opened.structuredContent as { url: string }).url;
+    await page.goto(new URL('/hydration.html', url).href);
+    await ui(page, '.launcher').click();
+    await page.keyboard.press('e');
+    const heading = page.locator('h1');
+    const bounds = (await heading.boundingBox())!;
+    await page.mouse.dblclick(bounds.x + 14, bounds.y + 8);
+    await page.getByLabel('Replacement text').fill('Pending preview');
+    await recorded(page, () => page.keyboard.press('Enter'));
+    await expect(heading).toHaveText('Pending preview');
+
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.message));
+    let startHydration!: () => void;
+    const hydration = new Promise<void>(resolve => { startHydration = resolve; });
+    await page.route('**/src/hydration.tsx', async route => {
+      await hydration;
+      await route.continue();
+    });
+    try {
+      await page.reload({ waitUntil: 'commit' });
+      await expect(ui(page, '.pin')).toBeVisible();
+      expect(await heading.textContent()).toBe('Server-rendered heading');
+    } finally {
+      startHydration();
+    }
+    await page.waitForLoadState();
+    await expect(heading).toHaveText('Pending preview');
+    expect(errors).toEqual([]);
+  });
+});
+
 test('React live edits survive refresh and reload, reach one batch and give way to the actual source', async ({ page }) => {
   await withClient(async client => {
     const call = (name: string, args = {}) => client.callTool({ name, arguments: args });

@@ -43,6 +43,21 @@ const pixels = (page: Page, note: SavedNote, [r, g, b]: number[], tol = 25) => p
 
 const PIN = [0xff, 0x2d, 0x55];
 
+test('an inline SVG background keeps its gradient without fetching the fragment', async ({ page }) => {
+  await openOverlay(page, f);
+  await page.evaluate(() => {
+    const tile = document.createElement('div');
+    tile.style.cssText = 'position:fixed;left:300px;top:300px;width:60px;height:40px';
+    tile.style.backgroundImage = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3ClinearGradient id='g'%3E%3Cstop stop-color='%2300c853'/%3E%3C/linearGradient%3E%3Crect width='100%25' height='100%25' fill='url(%23g)'/%3E%3C/svg%3E")`;
+    document.body.append(tile);
+  });
+  const fetched: string[] = [];
+  page.on('request', r => fetched.push(new URL(r.url()).pathname));
+  const note = await comment(page, page.getByTestId('agent-save'), 'Keep the inline SVG background');
+  expect(fetched).not.toContain('/%23g');
+  expect(await pixels(page, note, [0x00, 0xc8, 0x53])).toBeGreaterThan(1000);
+});
+
 test('a long page: content below the fold is left out of the render, a menu open in a portal is kept', async ({ page }) => {
   await openOverlay(page, f);
   await bigPage(page);

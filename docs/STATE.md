@@ -13,6 +13,8 @@ Redline runs as a local reverse proxy built from this checkout. Historical frame
 | Markdown round-trip, replies, note tools and attached screenshots | `test/unit/format.test.ts`, `mcp.test.ts` |
 | Compound selection, marquee, regions, label/pen/arrow/line, retargeting, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
 | Browser text, colours, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts` |
+| Pending Next.js edits replay after React hydration | Delayed React hydration in `test/e2e/review.spec.ts`; Chrome 158 on a Next.js 16 dev site |
+| DOM screenshots preserve inline SVG backgrounds without requesting their internal fragments | `test/e2e/capture.spec.ts`; Chrome 158 on a Next.js 16 dev site |
 
 The dev server remains independent. The proxy and batch/question state live only in memory; saved notes and assets survive process exit. Browser target resolution uses runtime metadata and DOM locators. Framework-generated file locations are optional.
 
