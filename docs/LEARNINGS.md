@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -18,3 +18,6 @@ Last updated: 2026-12-10
 
 ## L50 — The editor can cover its first target or move its own handle out of reach
 The React fixture's first heading lay under the empty selection menu. After moving a full-width heading to the right, its bottom-right resize handle was outside the viewport. Park the empty menu by the toolbar and clamp the handle to the viewport. `review.spec.ts` drags and resizes a full-width heading through the proxy.
+
+## L51 — A screenshot requested `/%23g`
+An inline SVG background contained quoted attributes and an internal `url(%23g)` reference. The DOM capture library stopped matching the outer data URL at an attribute quote and fetched the fragment as a relative image. Percent-encode the quotes in the cloned CSS image URLs before capture; the SVG still decodes to the same markup. `capture.spec.ts` checks that the saved screenshot keeps the gradient and makes no fragment request.
