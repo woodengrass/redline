@@ -15,3 +15,6 @@ Last updated: 2026-12-10
 - **Cause / fix:** the scroll handler (`reposition`) redraws the highlight for `draft.el`, still set while `saveDraft` awaits the screenshot and POST, and after saving nothing hid it again. `reposition` skips while `busy`; a successful save hides it. **Guard:** `overlay.spec.ts` "the highlight goes away after saving, even if the page scrolls while saving". It flaked on CI until it waited for the textarea's focus (set a tick after the click): earlier keys are mode keys, `s` opened sketch.
 ## L49 — Tab capture: another note's pin in the screenshot on a big or slow page
 - **Cause / fix:** the overlay was hidden, then a fixed ~170 ms wait; the stream runs at 5 fps and a slow page paints late, so the video still held an old frame. Now waits for a frame captured after the hide (`requestVideoFrameCallback`, max 800 ms). **Guard:** `capture.spec.ts` "tab capture" (Chrome `--auto-accept-this-tab-capture`; caught the old code 1 run in 3).
+
+## L50 — The editor can cover its first target or move its own handle out of reach
+The React fixture's first heading lay under the empty selection menu. After moving a full-width heading to the right, its bottom-right resize handle was outside the viewport. Park the empty menu by the toolbar and clamp the handle to the viewport. `review.spec.ts` drags and resizes a full-width heading through the proxy.

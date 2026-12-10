@@ -28,3 +28,9 @@ Remove framework integrations, .NET, the remote hub, embedding, customization an
 
 ## D75 — The existing coding session listens over stdio MCP
 An explicit page submission wakes a bounded wait with a versioned batch. Progress, questions, answers and completion go through that same session. The agent edits the source and finishes; the page reloads. No agent subprocess or model management. Supersedes D16/D22 setup, D37, D53–D59 and D66–D69 session management; retains D65's live-page queries.
+
+## D76 — Additive batch fields; one instruction can span elements and document space
+Keep version 1 and the primary `target` for existing notes and pins. Add `targets`, `regions`, `drawings` and per-target `changes`; no parallel draft file or source patches. Use document coordinates so scrolling during selection does not mix coordinate systems.
+
+## D77 — Replay intent, release only submitted previews
+The browser composes unfinished changes in markdown order over the page's own nodes and inline declarations. Re-resolve replaced nodes after DOM mutations; restore the underlying declaration or nodes when a preview is discarded. Finishing marks submitted differences as preview-finished before reloading; this is independent of checking the note or replying. An edit made after submission remains live. Edit mode stays active across a series of gestures; D15 still applies to the individual comment/text suggestion shortcuts.
