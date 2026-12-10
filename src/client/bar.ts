@@ -26,6 +26,7 @@ export const barPart: Part<'renderBar' | 'renderLauncher' | 'syncPanel' | 'panel
     el.bar.replaceChildren(
       brand,
       h('div', { class: 'sep' }),
+      btn('edit', 'Edit', 'E', 'Select, annotate or change the page'),
       btn('comment', t('comment'), 'C', t('commentHow')),
       btn('text', t('text'), 'T', t('textHow')),
       btn('sketch', t('sketch'), 'S', t('sketchHow')),

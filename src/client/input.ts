@@ -98,6 +98,7 @@ function onKey(ctx: Ctx, e: KeyboardEvent) {
   if (isTyping(e, ctx.shadow) || e.ctrlKey) return;
   const k = e.key.toLowerCase();
   if (k === 'escape') escape(ctx);
+  else if (k === 'e') ctx.setMode('edit');
   else if (k === 'c') ctx.setMode('comment');
   else if (k === 't') ctx.setMode('text');
   else if (k === 's' || k === 'k') ctx.setMode('sketch');

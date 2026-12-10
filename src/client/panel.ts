@@ -67,6 +67,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
       h('span', { class: 'num', title: n.type }, String(ctx.numberOf(n))),
       h('span', { class: 'loc', title: tg?.selector ?? '' }, `${TYPE_ICON[n.type]}  ${loc}`),
       h('span', { class: 'acts' },
+        here && n.type === 'comment' && n.targets ? h('button', { title: 'Edit selection and drawings', onclick: () => ctx.editSelection(n) }, '⌖') : null,
         h('button', { title: here ? t('showOnPage') : t('openPage'), onclick: () => goTo(n, here) }, here ? '◎' : '↗'),
         h('button', { title: n.done ? t('reopen') : t('markDone'), onclick: () => patch(n.id, { done: !n.done }) }, n.done ? '↺' : '✓'),
         h('button', { title: t('edit'), onclick: () => editCard(c(), n) }, '✎'),
@@ -115,6 +116,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
   function card(n: StoredNote, here: boolean): HTMLElement {
     const c: HTMLElement = h('div', { class: `card${n.done ? ' done' : ''}${ctx.focusId === n.id ? ' focus' : ''}`, 'data-id': n.id },
       cardTop(() => c, n, here),
+      ...(n.changes ?? []).map(c => h('div', { class: 'diff' }, `${n.targets?.[c.target]?.tag}: ${c.property} ${c.before} → ${c.after}`)),
       n.type === 'text' ? h('div', { class: 'diff', html: `<div class="del">${esc(n.from ?? '')}</div><div class="ins">${esc(n.to ?? '')}</div>` }) : null,
       n.body ? h('div', { class: 'body' }, n.body) : n.type === 'sketch' ? h('div', { class: 'body muted' }, t('seeSketch')) : null,
       n.screenshot ? shot(n.screenshot) : null,

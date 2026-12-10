@@ -22,6 +22,7 @@ import { textPart } from './text.ts';
 import { sketchPart } from './sketch-tools.ts';
 import { dragPart } from './drag.ts';
 import { installInput } from './input.ts';
+import { visualEditor } from './visual-editor.ts';
 
 const DEFAULTS: OverlayConfig = { hotkey: 'alt+shift+r', launcher: true, draggable: true, dir: '.redline' };
 
@@ -63,6 +64,7 @@ export async function mount() {
 
   Object.assign(ctx, core(ctx, keyNow));
   Object.assign(ctx, toastPart(ctx), barPart(ctx), pinsPart(ctx), panelPart(ctx), draftPart(ctx), textPart(ctx), sketchPart(ctx), dragPart(ctx));
+  Object.assign(ctx, visualEditor(ctx));
   installInput(ctx);
   startLoop(ctx);
 
@@ -187,6 +189,7 @@ function core(ctx: Ctx, keyNow: () => string) {
   function renderAll() {
     if (ctx.life.ended) return;
     ctx.renderLauncher(); ctx.renderBar(); ctx.renderPanel(); ctx.renderPins(); ctx.syncPanel();
+    ctx.syncEditor();
   }
 
   // Route changes (and setPageKey): a new page key means a new notes file and pin set.

@@ -58,6 +58,17 @@ export function shieldApp(host: HTMLElement, life = new Life(), shadow?: ShadowR
   for (const t of BUBBLE_CUT) life.on(host, t, e => e.stopPropagation());
   let pressedAt = 0;
   const ours = (e: Event) => e.composedPath().includes(host);
+  // The editing canvas is the hit target, including over disabled app controls. Deliver
+  // its gestures only inside the shadow tree, before document capture listeners run.
+  for (const t of ['pointermove', 'pointercancel', 'mousemove', 'touchmove', 'dblclick', 'contextmenu', 'input', 'beforeinput', 'change', 'click']) {
+    life.on(window, t, e => {
+      if (!ours(e) || !(e.composedPath()[0] instanceof Element)) return;
+      const target = e.composedPath()[0] as Element;
+      if (!target.closest('.edit-workspace')) return;
+      e.stopPropagation();
+      if (t !== 'click' || target.closest('button')) redispatch(e, host, shadow);
+    }, true);
+  }
   for (const t of [...CAPTURE_CUT, ...CAPTURE_COPY]) {
     life.on(window, t, e => {
       if (!ours(e) || copies.has(e)) return;

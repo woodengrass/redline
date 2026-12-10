@@ -2,11 +2,8 @@
 // viewport coordinates; the saved SVG has viewBox = viewport size, and the note
 // also records scroll + viewport so the drawing can be placed on the page.
 
-export type Shape = (
-  | { t: 'rect' | 'arrow'; x1: number; y1: number; x2: number; y2: number }
-  | { t: 'pen'; pts: [number, number][] }
-  | { t: 'text'; x: number; y: number; s: string }
-) & { c?: string };   // colour; default INK
+import type { Drawing } from '../shared/types.ts';
+export type Shape = Drawing & { c?: string };
 
 export type Tool = 'rect' | 'arrow' | 'pen' | 'text';
 
@@ -33,7 +30,7 @@ function arrowPath(x1: number, y1: number, x2: number, y2: number) {
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 export function shapeSvg(s: Shape): string {
-  const c = s.c ?? INK, halo = haloOf(c);
+  const c = COLORS.find(({ c }) => c === s.c)?.c ?? INK, halo = haloOf(c);
   if (s.t === 'text')
     return `<text x="${r1(s.x)}" y="${r1(s.y)}" font-family="system-ui,sans-serif" font-size="20" font-weight="600" fill="${c}" stroke="${halo}" stroke-width="4" paint-order="stroke">${esc(s.s)}</text>`;
   let d: string;
@@ -41,6 +38,7 @@ export function shapeSvg(s: Shape): string {
     const x = Math.min(s.x1, s.x2), y = Math.min(s.y1, s.y2);
     d = `M${r1(x)} ${r1(y)}h${r1(Math.abs(s.x2 - s.x1))}v${r1(Math.abs(s.y2 - s.y1))}h${r1(-Math.abs(s.x2 - s.x1))}Z`;
   } else if (s.t === 'pen') d = 'M' + s.pts.map(p => `${r1(p[0])} ${r1(p[1])}`).join('L');
+  else if (s.t === 'line') d = `M${r1(s.x1)} ${r1(s.y1)}L${r1(s.x2)} ${r1(s.y2)}`;
   else d = arrowPath(s.x1, s.y1, s.x2, s.y2);
   return `<path d="${d}" stroke="${halo}" stroke-width="8"/><path d="${d}" stroke="${c}" stroke-width="3"/>`;
 }

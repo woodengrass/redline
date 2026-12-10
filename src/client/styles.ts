@@ -17,6 +17,20 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px 4px; border-radius: 4px; background: var(--bg-3); color: var(--fg-2); }
 
 /* launcher */
+.edit-surface, .edit-outlines { position:fixed; inset:0; }
+.edit-surface { pointer-events:auto; touch-action:none; cursor:crosshair; outline:none; }
+.edit-outlines, .edit-outlines svg { width:100%; height:100%; pointer-events:none; fill:none; }
+.edit-outlines svg { stroke-linejoin:round; stroke-linecap:round; }
+.edit-workspace[aria-busy=true] .edit-surface { cursor:progress; }
+.edit-menu, .edit-text { pointer-events:auto; position:fixed; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px; }
+.edit-menu { max-width:calc(100vw - 12px); box-shadow:0 3px 16px #0005; }
+.edit-row { display:flex; gap:5px; align-items:center; }
+.edit-row[hidden], .edit-menu [hidden], .edit-row:empty { display:none; }
+.edit-row + .edit-row:not(:empty) { margin-top:4px; }
+.edit-menu input, .edit-menu select { min-width:0; max-width:165px; font:inherit; }
+.edit-menu input[type=color] { width:25px; height:20px; vertical-align:middle; padding:0; }
+.edit-menu label { font-size:11px; }
+.resize-handle { position:fixed; pointer-events:auto; width:14px; height:14px; background:var(--ink); border:2px solid white; cursor:nwse-resize; touch-action:none; }
 .launcher {
   /* where: the launcherPosition option sets these (place.ts); a dragged launcher is placed inline instead */
   position: fixed; left: var(--l-left, auto); right: var(--l-right, 16px); top: var(--l-top, auto); bottom: var(--l-bottom, 16px); transform: var(--l-shift, none);

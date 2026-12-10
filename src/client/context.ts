@@ -12,7 +12,7 @@ import type { Translate } from './strings.ts';
 import type { RedlineTransport, StoredNote } from './transport.ts';
 
 export interface ToastAction { label: string; title?: string; primary?: boolean; onClick(): void }
-export type Mode = 'idle' | 'text' | 'comment' | 'sketch';
+export type Mode = 'idle' | 'text' | 'comment' | 'sketch' | 'edit';
 
 export interface Draft {
   type: Exclude<NoteType, 'edit'>; el?: Element | null; whole?: boolean; x: number; y: number;
@@ -66,6 +66,8 @@ export interface Ctx {
   setOpen(v: boolean): void;
   setMode(m: Mode): void;
   renderAll(): void;
+  syncEditor(): void;
+  editSelection(note: Note): void;
   releaseTextFocus(): void;
   checkPage(): boolean;
   pageNotes(p?: string, a?: string): StoredNote[];

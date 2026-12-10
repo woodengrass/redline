@@ -11,6 +11,7 @@ export function reviewControls(ctx: Ctx) {
   } }, question, input, h('button', { type: 'submit' }, 'Send answer'));
   ctx.ui.append(form);
   async function post(route: string, body: object) {
+    if (route === 'submit' && ctx.busy) { ctx.toast('Saving the current edit. Submit when it finishes.'); return; }
     try {
       const r = await fetch(`/__redline/${route}`, { method: 'POST', headers: { 'x-redline': '1', 'content-type': 'application/json' }, body: JSON.stringify(body) });
       if (!r.ok) throw new Error(await r.text());
