@@ -8,7 +8,7 @@ import { reviewSession } from './review.ts';
 import { openBrowser, openProxy } from './proxy.ts';
 import type { NewNoteRequest } from '../shared/types.ts';
 
-export async function openReview(address: string, root: string, cwd: string) {
+export async function openReview(address: string, root: string, cwd: string, connected = false) {
   const store = createStore({ root });
   const review = reviewSession(), live = liveHub(), app = appOf(root, cwd);
   const proxy = await openProxy(address, async (req, res) => {
@@ -17,7 +17,7 @@ export async function openReview(address: string, root: string, cwd: string) {
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (route === '/client.js') { res.setHeader('content-type', 'text/javascript'); res.end(await readFile(new URL('./client.js', import.meta.url))); return; }
       if (route === '/config') return json(res, 200, { app, live: true });
-      if (route === '/review') return json(res, 200, review.status());
+      if (route === '/review') return json(res, 200, { ...review.status(), connected });
       if (route === '/live') return live.open(req, res, url.searchParams);
       if (route === '/notes') {
         const version = await store.version();
@@ -39,6 +39,9 @@ export async function openReview(address: string, root: string, cwd: string) {
         switch (route) {
           case '/notes': {
             const data = body as NewNoteRequest;
+            if (!data.note || !['comment', 'text', 'sketch'].includes(data.note.type) || typeof data.note.page !== 'string') return json(res, 400, { error: 'Invalid note' });
+            const page = new URL(data.note.url);
+            data.note.url = new URL(address).origin + page.pathname + page.search + page.hash;
             data.note.app = app || undefined;
             const source = data.note.target?.source;
             if (source?.file) source.file = normaliseSource(source.file, root, cwd);
@@ -46,7 +49,10 @@ export async function openReview(address: string, root: string, cwd: string) {
             await writeFile(path.join(store.base, '.gitignore'), '*\n', { flag: 'wx' }).catch(e => { if (e.code !== 'EEXIST') throw e; });
             return json(res, 201, await store.create(data));
           }
-          case '/submit': review.submit((await store.list()).filter(n => !n.done && (n.app || '') === app)); break;
+          case '/submit':
+            if (!connected) return json(res, 409, { error: 'Use open_review in the agent session to submit a batch.' });
+            review.submit((await store.list()).filter(n => !n.done && (n.app || '') === app));
+            break;
           case '/answer': review.answer(body.answer); break;
           case '/live/reply': live.reply(body.req, body.data); break;
           case '/live/moved': live.moved(body.conn, body.page, body.path, body.title); break;

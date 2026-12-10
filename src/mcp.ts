@@ -1,7 +1,6 @@
 import type { Readable, Writable } from 'node:stream';
 import { createInterface } from 'node:readline';
 import type { Note } from './shared/types.ts';
-import { API_BASE } from './shared/types.ts';
 import { relativeAge } from './shared/age.ts';
 import { headingFor, serializeNote } from './server/format.ts';
 import { createStore, type NotePatch } from './server/store.ts';
@@ -171,7 +170,8 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
       tool('wait_for_batch', 'Wait for the reviewer to submit open notes. On timeout call again.'),
       tool('report_progress', 'Display a progress message on the page.', 'message'),
       tool('ask_user', 'Show a question and wait for the answer. On timeout repeat the same question.', 'question'),
-      tool('finish_batch', 'Show the final result and refresh the page.', 'message'), ...LIVE_TOOLS],
+      tool('finish_batch', 'Show the final result and refresh the page.', 'message'),
+      tool('close_review', 'Stop the proxy and keep the saved notes.'), ...LIVE_TOOLS],
     instructions: 'After open_review call wait_for_batch. Work on the submitted notes, ask_user for clarification, update_note for each completed note, then finish_batch.',
     async call(name, args) {
       function field(key: string) { const v = args[key]; if (typeof v !== 'string' || !v.trim()) throw new Error(`Missing ${key}`); return v; }
@@ -179,12 +179,13 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
         if (opening) throw new Error('A review is opening.');
         opening = true;
         try {
-          const next = await openReview(field('url'), opts.root, opts.cwd);
+          const next = await openReview(field('url'), opts.root, opts.cwd, true);
           session?.close(); session = next; return content({ url: next.url });
         } finally { opening = false; }
       }
       if (!session) throw new Error('Call open_review first.');
       switch (name) {
+        case 'close_review': session.close(); session = undefined; return content({ closed: true });
         case 'wait_for_batch': return content(await session.review.listen());
         case 'ask_user': return content(await session.review.ask(field('question')));
         case 'report_progress': case 'finish_batch': session.review.report(field('message'), name === 'finish_batch'); return content(session.review.status());

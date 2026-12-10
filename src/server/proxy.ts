@@ -16,6 +16,9 @@ export async function openProxy(address: string, api: (req: IncomingMessage, res
   function forward(req: IncomingMessage) {
     const headers = { ...req.headers, host: target.host };
     if (headers.origin === origin) headers.origin = target.origin;
+    if (headers.referer?.startsWith(origin + '/')) headers.referer = target.origin + headers.referer.slice(origin.length);
+    // Negotiate only encodings we can decode when the response turns out to be HTML.
+    if (headers['accept-encoding']) headers['accept-encoding'] = 'gzip, deflate, br';
     return transport.request(target, { path: req.url, method: req.method, headers });
   }
   const server = http.createServer(async (req, res) => {
@@ -41,10 +44,11 @@ export async function openProxy(address: string, api: (req: IncomingMessage, res
           }
           const decoder = { gzip: createGunzip, br: createBrotliDecompress, deflate: createInflate }[String(headers['content-encoding'])];
           const stream = decoder ? incoming.pipe(decoder()) : incoming;
+          if (decoder) incoming.on('error', err => stream.destroy(err));
           const chunks: Buffer[] = [];
           for await (const chunk of stream) chunks.push(Buffer.from(chunk));
           const html = Buffer.concat(chunks).toString('utf8');
-          const tag = '<script type="module" src="/__redline/client.js"></script>';
+          const tag = '<script data-redline-client type="module" src="/__redline/client.js"></script>';
           for (const key of ['content-length', 'content-encoding', 'etag', 'transfer-encoding']) delete headers[key];
           res.writeHead(status, headers).end(/<\/head>/i.test(html) ? html.replace(/<\/head>/i, tag + '</head>') : html + tag);
         } catch { res.destroy(); }
@@ -80,7 +84,7 @@ export async function openProxy(address: string, api: (req: IncomingMessage, res
 export function openBrowser(url: string) {
   const [cmd, ...args] = process.platform === 'win32' ? ['rundll32', 'url.dll,FileProtocolHandler'] :
     [process.platform === 'darwin' ? 'open' : 'xdg-open'];
-  const child = spawn(cmd, [...args, url], { stdio: 'ignore', detached: true });
+  const child = spawn(process.env.BROWSER || cmd, [...(process.env.BROWSER ? [] : args), url], { stdio: 'ignore', detached: true });
   child.on('error', err => console.error(`Open ${url} in your browser (${err.message})`));
   child.unref();
 }

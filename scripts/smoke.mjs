@@ -11,7 +11,7 @@ const browser = await chromium.launch({ channel: process.env.PW_CHROMIUM ? undef
 const page = await browser.newPage({ viewport: { width: 1366, height: 860 }, ignoreHTTPSErrors: true });
 const ui = sel => page.locator('redline-root').locator(sel);
 try {
-  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.goto(url, { waitUntil: 'load' });
   await ui('.rl').waitFor({ state: 'attached', timeout: 20_000 });
   await page.keyboard.press('Alt+Shift+KeyR');
   await page.keyboard.press('c');

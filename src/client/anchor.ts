@@ -98,7 +98,7 @@ function nameOf(el: Element): string | undefined {
 }
 
 // Source stamps (ours for JSX/Vue, Angular's template locations): noise for the agent.
-const NOISE = ['data-redline-src', 'data-redline-cms', 'data-ng-source-location'];
+const NOISE = ['data-redline-cms', 'data-ng-source-location'];
 
 function htmlExcerpt(el: Element): string {
   const clone = el.cloneNode(true) as Element;
@@ -136,11 +136,7 @@ function svelteInfo(el: Element): { source?: SourceLoc; components?: string[] } 
   return null;
 }
 
-// Astro's dev toolbar removes these attributes after load; the server injects a
-// parse-time snapshot into window.__redlineSrc.
 function astroAttr(el: Element): [string, string] | null {
-  const snap = (window as unknown as { __redlineSrc?: WeakMap<Element, [string, string]> }).__redlineSrc?.get(el);
-  if (snap) return snap;
   const f = el.getAttribute('data-astro-source-file');
   return f ? [f, el.getAttribute('data-astro-source-loc') ?? ''] : null;
 }
@@ -185,7 +181,7 @@ function reactInfo(el: Element): { source?: SourceLoc; components?: string[] } |
   let fiber: Fiber | null = null;
   for (let cur: Element | null = el; cur && !fiber; cur = cur.parentElement) fiber = fiberOf(cur);
   if (!fiber) return null;
-  let source = stampOf(el)?.source;
+  let source: SourceLoc | undefined;
   const comps: string[] = [];
   for (let f: Fiber | null = fiber; f && comps.length < 6; f = f.return ?? null) {
     if (!source && f._debugSource) source = { file: f._debugSource.fileName, line: f._debugSource.lineNumber, col: f._debugSource.columnNumber };
@@ -193,29 +189,6 @@ function reactInfo(el: Element): { source?: SourceLoc; components?: string[] } |
     if (n && !REACT_PLUMBING.test(n) && !n.startsWith('_')) comps.push(n);
   }
   return { source, components: dedupe(comps) };
-}
-
-/*
- * data-redline-src="file:line:col[ Component]": stamped by the dev server into JSX (jsx-source.ts) and Vue
- * templates (vue-source.ts), or by UmageAI.Redline.Build into Razor/Blazor markup (no component: the file names it).
- */
-function parseStamp(s: string | null | undefined): { source: SourceLoc; comp?: string } | null {
-  const m = s ? /^(.*):(\d+):(\d+)(?: (\S+))?$/.exec(s) : null;
-  return m ? { source: { file: m[1], line: +m[2], col: +m[3] }, comp: m[4] } : null;
-}
-const stampOf = (el: Element) => parseStamp(el.closest('[data-redline-src]')?.getAttribute('data-redline-src'));
-
-// Solid, Preact, Razor and Blazor keep no component tree on DOM nodes: the chain is the components
-// the stamped ancestors are written in (the element's own first, then the ones around it).
-function stampInfo(el: Element): { source?: SourceLoc; components?: string[] } | null {
-  const own = stampOf(el);
-  if (!own) return null;
-  const comps: string[] = [];
-  for (let cur = el.closest('[data-redline-src]'); cur; cur = cur.parentElement?.closest('[data-redline-src]') ?? null) {
-    const s = parseStamp(cur.getAttribute('data-redline-src'));
-    if (s) comps.push(s.comp ?? baseName(s.source.file));
-  }
-  return { source: own.source, components: dedupe(comps) };
 }
 
 /* Vue 3: elements carry their component instance; the line comes from the template stamp. */
@@ -226,7 +199,7 @@ function vueInfo(el: Element): { source?: SourceLoc; components?: string[] } | n
   let inst: VueInstance | undefined;
   for (let cur: Element | null = el; cur && !inst; cur = cur.parentElement) inst = (cur as unknown as { __vueParentComponent?: VueInstance }).__vueParentComponent;
   if (!inst) return null;
-  let source = stampOf(el)?.source;
+  let source: SourceLoc | undefined;
   if (!source && inst.type?.__file) source = { file: inst.type.__file };
   const comps: string[] = [];
   for (let i: VueInstance | null | undefined = inst; i && comps.length < 6; i = i.parent) {
@@ -238,7 +211,7 @@ function vueInfo(el: Element): { source?: SourceLoc; components?: string[] } | n
 }
 
 /*
- * Angular (dev mode): Redline's builder turns on enableTemplateSourceLocations, so template
+ * Angular (dev mode): when template locations are enabled, template
  * elements carry data-ng-source-location="src/app/x.html@o:12,l:3,c:4" (0-based line/col).
  * Components come from the global `ng` debug API: the one whose template holds the element,
  * then the components it sits in.
@@ -320,11 +293,11 @@ function nextInfo(el: Element): { source?: SourceLoc; components?: string[] } | 
     for (const d of [...(f._debugInfo ?? [])].reverse()) add((d as ServerInfo).name);
   }
   if (!comps.length) return null;
-  return { source: stampOf(el)?.source, components: dedupe(comps) };
+  return { source: reactInfo(el)?.source, components: dedupe(comps) };
 }
 
 export function sourceInfo(el: Element) {
-  return (isNext() ? nextInfo(el) ?? stampInfo(el) : null) ?? reactInfo(el) ?? vueInfo(el) ?? angularInfo(el) ?? svelteInfo(el) ?? astroInfo(el) ?? stampInfo(el) ?? {};
+  return (isNext() ? nextInfo(el) : null) ?? reactInfo(el) ?? vueInfo(el) ?? angularInfo(el) ?? svelteInfo(el) ?? astroInfo(el) ?? {};
 }
 
 /** The short label shown on hover and in pins: test id, else tag#id.class, plus source. */

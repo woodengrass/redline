@@ -6,7 +6,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { IncomingMessage } from 'node:http';
 import type { Note, NewNoteRequest, NoteMessage } from '../shared/types.ts';
 import { pageFile, parsePage, serializeIndex, serializePage } from './format.ts';
 
@@ -30,7 +29,7 @@ export function cleanPatch(p: unknown): NotePatch {
   return out;
 }
 
-/** Note ids are lowercase base36, 4–24 chars; custom stores should keep to it (the API routes on it). */
+/** Note ids are lowercase base36, 4–24 chars; the API routes on it. */
 export const validId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9]{4,24}$/.test(id);
 
 /** A thread message as stored: its own `at` unless it brought one. */

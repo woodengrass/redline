@@ -39,5 +39,3 @@ export function normaliseSource(file: string, root: string, serverRoot: string):
   // (symlinks such as macOS /var → /private/var, Windows junctions and 8.3 short names).
   return path.relative(real(root), real(abs)).replace(/\\/g, '/');
 }
-
-

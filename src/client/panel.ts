@@ -1,4 +1,4 @@
-// The notes panel: filters, extension sections, note cards, and the footer (agent prompt,
+// The notes panel: filters, note cards, and the footer (agent prompt,
 // tab capture).
 
 import type { Note } from '../shared/types.ts';
@@ -12,15 +12,11 @@ import type { StoredNote } from './transport.ts';
 
 const TYPE_ICON: Record<NoteType, string> = { comment: '💬', text: 'T', sketch: '✎' };
 
-// Only links into the store's own UI over http(s); anything else from a store is dropped.
-const safeHref = (u?: string) => { try { return u && /^https?:$/.test(new URL(u).protocol) ? u : null; } catch { return null; } };
-
 export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
   const { el, state, config, transport, t } = ctx;
   const panel = el.panel;
 
   function togglePanel(v = !state.panel) {
-    if (v && ctx.locked()) { if (!state.open) ctx.setOpen(true); else ctx.toast(t('gateFirst'), true); return; }
     state.panel = v; if (v) state.open = true; ctx.persist(); ctx.renderAll();
   }
 
@@ -34,7 +30,12 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
   const remove = (id: string) => ctx.removeNote(id);
 
   function goTo(n: StoredNote, here: boolean) {
-    if (!here) { location.href = n.url; return; }
+    if (!here) {
+      const url = new URL(n.url, location.href);
+      if (!['http:', 'https:'].includes(url.protocol)) return;
+      location.href = (n.app ?? '') === ctx.app ? location.origin + url.pathname + url.search + url.hash : url.href;
+      return;
+    }
     const target = ctx.targetOf(n);
     if (!target) { ctx.toast(t('elementNotFound'), true); return; }
     target.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -62,57 +63,24 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
     const tg = n.target;
     const loc = n.whole || !tg ? t('wholePage')
       : `${tg.tag ?? ''}${tg.text ? ` “${clip(tg.text, 28)}”` : ''}${tg.source ? ` · ${tg.source.file.split('/').pop()}:${tg.source.line ?? ''}` : ''}`;
-    const href = safeHref(n.href);
-    const st = ctx.statusOf(n);
     return h('div', { class: 'top' },
       h('span', { class: 'num', title: n.type }, String(ctx.numberOf(n))),
-      n.label ? ctx.tinted(h('span', { class: 'tag', title: t('label') }, n.label), ctx.labelDef(n.label)?.color) : null,
-      st ? ctx.tinted(h('span', { class: 'tag status', title: t('status') }, st.label ?? st.id), st.color) : null,
       h('span', { class: 'loc', title: tg?.selector ?? '' }, `${TYPE_ICON[n.type]}  ${loc}`),
       h('span', { class: 'acts' },
         h('button', { title: here ? t('showOnPage') : t('openPage'), onclick: () => goTo(n, here) }, here ? '◎' : '↗'),
-        href ? h('a', { href, target: '_blank', rel: 'noopener noreferrer', title: t('openIn', { dir: config.dir }), class: 'out' }, '⧉') : null,
-        config.statuses?.length ? statusMenu(n)
-          : h('button', { title: n.done ? t('reopen') : t('markDone'), onclick: () => patch(n.id, { done: !n.done }) }, n.done ? '↺' : '✓'),
-        ...cardActions(n),
+        h('button', { title: n.done ? t('reopen') : t('markDone'), onclick: () => patch(n.id, { done: !n.done }) }, n.done ? '↺' : '✓'),
         h('button', { title: t('edit'), onclick: () => editCard(c(), n) }, '✎'),
         deleteButton(n.id),
       ),
     );
   }
 
-  // Extensions' card buttons (v4), before edit and delete.
-  function cardActions(n: StoredNote): HTMLElement[] {
-    return ctx.ext.cardActions.filter(a => safely(() => a.show?.(n) ?? true, false)).map(a =>
-      h('button', { 'data-ext': a.id, title: a.title ?? a.label, onclick: () => safely(() => a.onClick({ ...n }), undefined) }, a.label));
-  }
-
-  // Extensions' own elements on the card (v4), each in its own box above the meta line.
-  function cardDecorations(n: StoredNote): HTMLElement[] {
-    return ctx.ext.cardDecorators.map(d => {
-      const box = h('div', { class: 'ext-card', 'data-ext': d.id });
-      safely(() => d.render({ ...n }, box), undefined);
-      return box;
-    }).filter(b => b.childNodes.length);
-  }
-
-  // The product's statuses (D50) in place of the done button: picking one sets its `done` too.
-  function statusMenu(n: StoredNote) {
-    const list = config.statuses!;
-    const unknown = n.status && !list.some(s => s.id === n.status) ? [h('option', { value: n.status }, n.status)] : [];
-    const sel = h('select', { class: 'status-menu', title: t('status'), 'aria-label': t('status'), onchange: () => {
-      const s = list.find(x => x.id === sel.value);
-      if (s) patch(n.id, { status: s.id, done: !!s.done });
-    } }, ...unknown, ...list.map(s => h('option', { value: s.id }, s.label ?? s.id)));
-    sel.value = n.status ?? list.find(s => !!s.done === n.done)?.id ?? list[0].id;
-    return sel;
-  }
 
   // A thread (D50): the store's messages, oldest first, under the body.
   function thread(n: StoredNote): HTMLElement[] {
     const msgs = Array.isArray(n.messages) ? n.messages.filter(m => m && typeof m.body === 'string') : [];
     return msgs.map(m => h('div', { class: `msg${m.kind ? ' ' + String(m.kind).replace(/[^\w-]/g, '') : ''}` },
-      m.author || m.at ? h('div', { class: 'by' }, [m.author, m.at && (relativeAge(m.at) ?? m.at)].filter(Boolean).join(' · ')) : null,
+      m.at ? h('div', { class: 'by' }, relativeAge(m.at) ?? m.at) : null,
       m.body));
   }
 
@@ -135,21 +103,17 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
     const age = !n.done && isStale(n.at)
       ? h('span', { class: 'age stale', title: t('staleTitle', { at: n.at, days: STALE_DAYS }) }, `⏱ ${relativeAge(n.at)}`)
       : h('span', { class: 'age', title: n.at }, relativeAge(n.at) ?? n.at);
-    const rest = `${n.author ? ` · ${n.author}` : ''}${n.viewport ? ` · ${n.viewport[0]}×${n.viewport[1]}` : ''}${n.theme ? ` · ${n.theme}` : ''}${here && n.target && !ctx.targetOf(n) ? ' · ' + t('notFoundOnPage') : ''}`;
+    const rest = `${n.viewport ? ` · ${n.viewport[0]}×${n.viewport[1]}` : ''}${n.theme ? ` · ${n.theme}` : ''}${here && n.target && !ctx.targetOf(n) ? ' · ' + t('notFoundOnPage') : ''}`;
     return h('div', { class: 'meta' }, age, rest);
   }
 
   /** A note's screenshot: from `assetUrl`, or (header auth, D60) the transport's `assetSrc` once it has it. */
   function shot(rel: string): HTMLElement {
-    if (!transport.assetSrc) return h('img', { src: assetUrl(rel) + `?v=${ctx.version}`, alt: t('screenshotAlt'), loading: 'lazy', onclick: () => zoom(assetUrl(rel)) });
-    const img = h('img', { alt: t('screenshotAlt'), onclick: () => { if (img.getAttribute('src')) zoom(img.getAttribute('src')!); } });
-    transport.assetSrc(rel).then(src => img.setAttribute('src', src), () => { /* left without a picture */ });
-    return img;
+    return h('img', { src: assetUrl(rel) + `?v=${ctx.version}`, alt: t('screenshotAlt'), loading: 'lazy', onclick: () => zoom(assetUrl(rel)) });
   }
 
   function card(n: StoredNote, here: boolean): HTMLElement {
-    if (here) ctx.markSeen(n);
-    const c: HTMLElement = h('div', { class: `card${ctx.isResolved(n) ? ' resolved' : n.done ? ' done' : ''}${ctx.focusId === n.id ? ' focus' : ''}`, 'data-id': n.id },
+    const c: HTMLElement = h('div', { class: `card${n.done ? ' done' : ''}${ctx.focusId === n.id ? ' focus' : ''}`, 'data-id': n.id },
       cardTop(() => c, n, here),
       n.type === 'text' ? h('div', { class: 'diff', html: `<div class="del">${esc(n.from ?? '')}</div><div class="ins">${esc(n.to ?? '')}</div>` }) : null,
       n.body ? h('div', { class: 'body' }, n.body) : n.type === 'sketch' ? h('div', { class: 'body muted' }, t('seeSketch')) : null,
@@ -157,7 +121,6 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
       n.reply ? h('div', { class: 'reply', 'data-who': t('agent') }, n.reply) : null,
       ...thread(n),
       replyBox(n),
-      ...cardDecorations(n),
       cardMeta(n, here),
     );
     c.addEventListener('mouseenter', () => { const target = here ? ctx.targetOf(n) : null; if (target && !ctx.draft) ctx.showHl(target, null); });
@@ -178,7 +141,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
     ta.addEventListener('blur', () => { if (ta.value.trim() !== n.body) patch(n.id, { body: ta.value.trim() }); else renderPanel(true); });
   }
 
-  const visible = (n: Note) => state.showDone || !n.done || ctx.isResolved(n);
+  const visible = (n: Note) => state.showDone || !n.done;
 
   function list(): HTMLElement {
     const listEl = h('div', { class: 'list' });
@@ -213,22 +176,14 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
     );
   }
 
-  function sections(): HTMLElement[] {
-    return ctx.ext.sections.map(s => {
-      const body = h('div');
-      safely(() => s.render(body), undefined);
-      return h('section', { class: 'ext', 'data-ext': s.id }, s.title ? h('h3', {}, s.title) : null, body);
-    });
-  }
 
   function footer(): HTMLElement {
     const file = ctx.pageNotes()[0]?.file;
-    const custom = typeof config.prompt === 'string';
     const open = state.scope === 'page' ? ctx.pageNotes().filter(n => !n.done).length : ctx.openCount();
     const prompt = agentPrompt(ctx, file, open);
     return h('footer', {},
-      config.prompt !== false && !custom && h('div', { class: 'file' }, file && state.scope === 'page' ? file : `${config.dir}/INDEX.md`),
-      config.prompt !== false && h('div', { class: 'row' },
+      h('div', { class: 'file' }, file && state.scope === 'page' ? file : `${config.dir}/INDEX.md`),
+      h('div', { class: 'row' },
         h('button', { class: 'btn primary', disabled: !open, onclick: async () => {
           try { await navigator.clipboard.writeText(prompt); ctx.toast(t('promptCopied')); }
           catch { ctx.toast(prompt, false, 8000); }
@@ -254,7 +209,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
   }
 
   function renderPanel(force = false) {
-    const shown = state.open && state.panel && !ctx.locked();
+    const shown = state.open && state.panel;
     panel.style.display = shown ? '' : 'none';
     if (!shown) return;
     const active = ctx.shadow.activeElement;
@@ -262,7 +217,6 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
     panel.replaceChildren(
       h('header', {}, h('h2', {}, t('notes')), h('button', { title: t('closePanel'), onclick: () => togglePanel(false) }, '✕')),
       filters(),
-      ...sections(),
       list(),
       footer(),
     );
@@ -275,9 +229,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
 /** The text "Copy prompt" puts on the clipboard. Works in any agent: names the installed guide, or spells out the contract (D16). */
 function agentPrompt(ctx: Ctx, file: string | undefined, open: number): string {
   const { config, state, t } = ctx;
-  const how = config.guide ? t('promptGuide', { guide: config.guide }) : t('promptHow');
-  // The server's own text (a remote store, D47): {open} and {page} filled in. Unset: the markdown store's files.
-  if (typeof config.prompt === 'string') return config.prompt.replace(/\{open\}/g, String(open)).replace(/\{page\}/g, ctx.page);
+  const how = t('promptHow');
   return state.scope === 'page' && file
     ? t('promptPage', { file, n: open, how })
     : t('promptAll', { dir: config.dir, n: ctx.openCount(), how });

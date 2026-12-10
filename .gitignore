@@ -1,16 +1,9 @@
 node_modules
 dist
 .redline
+.agent/
 test-results
 playwright-report
 test/fixtures/sveltekit/.svelte-kit
-test/fixtures/astro/.astro
 .vite-cache
 .local
-test/fixtures/angular/.angular
-promo/out
-redline-hub.db*
-test/fixtures/vanilla/.vite-cache-hub
-test/fixtures/next/.next-*
-test/fixtures/next/next-env.d.ts
-test/fixtures/next/.install-lock
