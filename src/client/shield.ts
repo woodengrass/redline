@@ -4,8 +4,8 @@
 // - Bubble-phase listeners on document/window: cut at the host.
 // - Capture-phase listeners on document (Headless UI, Radix Escape): cut at window, where we
 //   are registered first. Events our own UI needs are re-dispatched inside the shadow root as
-//   non-composed copies, which never leave it. `click` is never copied: a dispatched click
-//   runs activation behaviour again (a checkbox would toggle twice); bubble-cutting it is enough.
+//   non-composed copies, which never leave it. Never copy clicks on native form fields:
+//   a dispatched click runs activation behaviour again (a checkbox would toggle twice).
 // - Focus leaving the app for the overlay (blur/focusout/pointerout with relatedTarget = host)
 //   is hidden from the app, as is the blur when opening the overlay or pressing on a
 //   non-focusable part of it.
@@ -58,6 +58,17 @@ export function shieldApp(host: HTMLElement, life = new Life(), shadow?: ShadowR
   for (const t of BUBBLE_CUT) life.on(host, t, e => e.stopPropagation());
   let pressedAt = 0;
   const ours = (e: Event) => e.composedPath().includes(host);
+  // The editing canvas is the hit target, including over disabled app controls. Deliver
+  // its gestures only inside the shadow tree, before document capture listeners run.
+  for (const t of ['pointermove', 'pointercancel', 'mousemove', 'touchmove', 'dblclick', 'contextmenu', 'input', 'beforeinput', 'change', 'click']) {
+    life.on(window, t, e => {
+      if (!ours(e) || !(e.composedPath()[0] instanceof Element)) return;
+      const target = e.composedPath()[0] as Element;
+      if (!target.closest('.edit-workspace')) return;
+      e.stopPropagation();
+      if (t !== 'click' || target.closest('button')) redispatch(e, host, shadow);
+    }, true);
+  }
   for (const t of [...CAPTURE_CUT, ...CAPTURE_COPY]) {
     life.on(window, t, e => {
       if (!ours(e) || copies.has(e)) return;

@@ -7,18 +7,6 @@ export function blockText(el: Element): string {
   return (t ?? '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/**
- * Several elements with this tag and text (a deck's nine identical <span>s): which one this is,
- * in document order. The static-HTML writer picks the same one in source when the counts agree.
- */
-export function nthOf(el: Element, from: string): { index: number; count: number } | undefined {
-  const n = (s: string) => s.replace(/[\s ]+/g, ' ').trim();
-  const want = n(from);
-  // textContent too: innerText is '' for hidden elements (Reveal hides every other slide)
-  const same = Array.from(document.getElementsByTagName(el.localName)).filter(x => x === el || n(blockText(x)) === want || n(x.textContent ?? '') === want);
-  return same.length > 1 ? { index: same.indexOf(el), count: same.length } : undefined;
-}
-
 const RGB = /rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/;
 const CLEAR = /rgba\(0, 0, 0, 0\)|transparent/;
 

@@ -16,22 +16,12 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "isolatedModules": true,
-    "verbatimModuleSyntax": false,
-    "paths": {
-      "@umage.ai/redline/server": ["./src/server/index.ts"]
-    }
+    "verbatimModuleSyntax": false
   },
   "include": [
     "src",
-    "hub/src",
-    "agent/src",
-    "agent-bridge/src",
-    "voice/src",
-    "examples/review-frontend",
     "test/unit",
     "test/e2e",
-    "test/package",
-    "playwright.package.config.ts",
     "playwright.config.ts"
   ]
 }

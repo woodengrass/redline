@@ -1,7 +1,7 @@
 // Short messages at the bottom (or next to a moved toolbar) ("Saved → …"), and the spinner while a slow save runs.
 // A toast with actions (v7, D69) is clickable: its buttons, ✕, longer on screen and paused while hovered.
 
-import type { RedlineToastAction } from '../shared/extension.ts';
+import type { ToastAction } from './context.ts';
 import { h } from './dom.ts';
 import type { Part } from './context.ts';
 
@@ -11,7 +11,7 @@ export const toastPart: Part<'toast' | 'savingNotice'> = ctx => {
   ctx.life.add(() => clearTimeout(timer));
   const hide = () => { clearTimeout(timer); el.style.display = 'none'; el.onpointerleave = null; };
 
-  function toast(msg: string, err = false, ms?: number, actions?: RedlineToastAction[]): () => void {
+  function toast(msg: string, err = false, ms?: number, actions?: ToastAction[]): () => void {
     const live = !!actions?.length;
     el.className = 'toast' + (err ? ' err' : '') + (live ? ' act' : '');
     if (!live) el.textContent = msg;

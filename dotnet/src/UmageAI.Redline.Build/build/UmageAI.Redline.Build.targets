@@ -1,3 +1,0 @@
-<Project>
-  <Import Project="..\buildTransitive\UmageAI.Redline.Build.targets" />
-</Project>

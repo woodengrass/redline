@@ -1,0 +1,353 @@
+import type { Change, Drawing, EditProperty, Note, Rect, Target } from '../shared/types.ts';
+import { describe, labelFor, resolve } from './anchor.ts';
+import type { Ctx } from './context.ts';
+import { h } from './dom.ts';
+import { currentValue, livePreview } from './preview.ts';
+import { shapeSvg } from './sketch.ts';
+
+type Tool = 'Select' | 'Marquee' | 'Point' | 'Region' | 'Arrow' | 'Line' | 'Pen' | 'Label' | 'Reorder';
+type Point = [number, number];
+interface Selection {
+  targets: Target[]; regions: Rect[]; drawings: Drawing[]; body: string; anchor: Point; id?: string;
+}
+const empty = (): Selection => ({ targets: [], regions: [], drawings: [], body: '', anchor: [10, 10] });
+const point = (e: MouseEvent): Point => [e.clientX + scrollX, e.clientY + scrollY];
+function rectangle(a: Point, b: Point): Rect {
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])];
+}
+
+export function visualEditor(ctx: Ctx) {
+  const preview = livePreview(ctx);
+  const surface = h('div', { class: 'edit-surface', tabindex: '-1', 'aria-label': 'Visual editing canvas' });
+  const outlines = h('div', { class: 'edit-outlines' });
+  const menu = h('div', { class: 'edit-menu' });
+  const picker = h('select', { 'aria-label': 'Selection tool' });
+  const instruction = h('input', { 'aria-label': 'Instruction', placeholder: 'Instruction…' });
+  const noteRow = h('div', { class: 'edit-row' });
+  const controls = h('div', { class: 'edit-row' });
+  const tools: Tool[] = ['Select', 'Marquee', 'Point', 'Region', 'Arrow', 'Line', 'Pen', 'Label'];
+  const option = (tool: Tool) => h('option', { value: tool }, tool);
+  picker.append(...tools.map(option));
+  const btn = (name: string, fn: () => void) => h('button', { class: 'btn', onclick: fn }, name);
+  const parts = h('select', { 'aria-label': 'Remove target or drawing' });
+  const toolRow = h('div', { class: 'edit-row' }, picker, parts);
+  menu.append(toolRow, noteRow, controls);
+  const layer = h('div', { class: 'edit-workspace', hidden: true }, surface, outlines, menu);
+  ctx.ui.insertBefore(layer, ctx.el.bar);
+  let selection = empty(), active = false, page = '', saving = false;
+  let drag: { start: Point; end: Point; tool: Tool | 'Move' | 'Resize'; hit: HTMLElement | null; points: Point[]; additive: boolean } | undefined;
+  let dragNote: Note | undefined;
+  let baseline: Change[] = [];
+  let sizes: (DOMRect | undefined)[] = [];
+  let textInput: HTMLInputElement | undefined;
+  let redo: Note[] = [];
+  const key = () => `redline:selection:${ctx.app}:${ctx.page}`;
+  const persist = () => sessionStorage.setItem(key(), JSON.stringify(selection));
+  const nodes = () => selection.targets.map(t => resolve(t) as HTMLElement | null);
+  const hitAt = (x: number, y: number) => document.elementsFromPoint(x, y).find((n): n is HTMLElement =>
+    n instanceof HTMLElement && n !== ctx.host && n !== document.body && n !== document.documentElement) ?? null;
+  const count = () => selection.targets.length + selection.regions.length + selection.drawings.length;
+
+  function draw(temporary?: Rect | Drawing) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', String(innerWidth)); svg.setAttribute('height', String(innerHeight));
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('viewBox', `${scrollX} ${scrollY} ${innerWidth} ${innerHeight}`);
+    function box(rect: Rect) {
+      const [x, y, w, h] = rect;
+      return shapeSvg({ t: 'rect', x1: x, y1: y, x2: x + Math.max(4, w), y2: y + Math.max(4, h) });
+    }
+    const rects = [...selection.regions];
+    const els = nodes();
+    for (const el of els) if (el) {
+      const r = el.getBoundingClientRect();
+      if (r.width || r.height) rects.push([r.x + scrollX, r.y + scrollY, r.width, r.height]);
+    }
+    const shapes = [...selection.drawings];
+    if (temporary) Array.isArray(temporary) ? rects.push(temporary) : shapes.push(temporary);
+    svg.innerHTML = rects.map(box).join('') + shapes.map(s => shapeSvg(s)).join('');
+    outlines.replaceChildren(svg);
+    const first = els[0];
+    if (first?.getClientRects().length && !textInput) {
+      const r = first.getBoundingClientRect();
+      const handle = h('button', { class: 'resize-handle', title: 'Drag to resize', style: `left:${Math.min(innerWidth - 15, r.right - 7)}px;top:${Math.min(innerHeight - 15, r.bottom - 7)}px` });
+      handle.onpointerdown = e => begin(e, 'Resize');
+      outlines.append(handle);
+    }
+  }
+  function place() {
+    if (!count() && !textInput) {
+      const bar = ctx.el.bar.getBoundingClientRect();
+      menu.style.left = `${Math.max(6, bar.left)}px`;
+      menu.style.top = `${Math.max(6, bar.top - menu.offsetHeight - 6)}px`;
+      return;
+    }
+    const [x, y] = selection.anchor;
+    const w = menu.offsetWidth, height = menu.offsetHeight;
+    const left = x - scrollX, top = y - scrollY;
+    menu.style.left = `${Math.max(6, left + 18 + w < innerWidth ? left + 18 : left - w - 18)}px`;
+    menu.style.top = `${Math.max(6, top + 16 + height < innerHeight ? top + 16 : top - height - 16)}px`;
+  }
+  function render() {
+    if (!active) return;
+    const selected = nodes().find(el => el !== null);
+    if (selected && !picker.querySelector('[value=Reorder]')) picker.append(option('Reorder'));
+    if (!selected) picker.querySelector('[value=Reorder]')?.remove();
+    parts.replaceChildren(h('option', {}, `${count()} selected`));
+    for (const name of [...selection.targets.map(t => t.name || t.text || t.tag || 'Element'), ...selection.regions.map(() => 'Region'), ...selection.drawings.map(d => d.t)])
+      parts.append(h('option', {}, `Remove: ${name}`));
+    parts.hidden = count() === 0;
+    noteRow.replaceChildren(instruction, btn('Save', () => void saveAnnotation()));
+    noteRow.hidden = !count();
+    instruction.value = selection.body;
+    controls.replaceChildren();
+    if (selected && !selection.id) {
+      for (const [name, property] of [['Text colour', 'color'], ['Background', 'background-color']] as const) {
+        const input = h('input', { type: 'color', 'aria-label': name });
+        const rgb = currentValue(selected, property).match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        if (rgb) input.value = '#' + rgb.slice(1).map(v => Number(v).toString(16).padStart(2, '0')).join('');
+        input.onchange = () => void edit(name, changes(property, () => input.value));
+        controls.append(h('label', {}, input, name));
+      }
+    }
+    if (count()) controls.append(btn('Clear', () => reset()));
+    draw(); place(); persist();
+  }
+  function reset() {
+    selection = empty(); picker.value = 'Select'; textInput?.remove(); textInput = undefined;
+    render();
+  }
+  parts.onchange = () => {
+    const i = parts.selectedIndex - 1, nt = selection.targets.length, nr = selection.regions.length;
+    if (i < 0) return;
+    if (i < nt) selection.targets.splice(i, 1);
+    else if (i < nt + nr) selection.regions.splice(i - nt, 1);
+    else selection.drawings.splice(i - nt - nr, 1);
+    render();
+  };
+  instruction.oninput = () => { selection.body = instruction.value; persist(); };
+  instruction.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); void saveAnnotation(); } };
+  picker.onchange = () => surface.focus();
+
+  function note(type: Note['type'], body: string): Note {
+    return { type, id: crypto.randomUUID().replaceAll('-', '').slice(0, 20), page: ctx.page, url: location.href,
+      at: '', title: document.title, body, reply: '', done: false,
+      viewport: [innerWidth, innerHeight, devicePixelRatio], scroll: [scrollX, scrollY], errors: ctx.errors().slice(-5),
+      target: selection.targets[0], targets: [...selection.targets] };
+  }
+  async function save(n: Note) {
+    if (saving) return false;
+    saving = true; ctx.busy = true; layer.setAttribute('aria-busy', 'true');
+    try {
+      if (n.changes) preview.pending(n);
+      await ctx.transport.create({ note: n, screenshot: await ctx.shoot({ crop: false,
+        sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined }) });
+      await ctx.poll(true);
+      return true;
+    } catch (e) { ctx.toast((e as Error).message, true); return false; }
+    finally { preview.pending(); saving = false; ctx.busy = false; layer.removeAttribute('aria-busy'); if (active) render(); }
+  }
+  async function saveAnnotation() {
+    if (!count() || !instruction.value.trim() || saving) return;
+    const n = { ...note('comment', instruction.value.trim()), regions: selection.regions, drawings: selection.drawings };
+    const { body, targets, regions, drawings, viewport, scroll } = n;
+    let ok = false;
+    if (selection.id) {
+      saving = true; ctx.busy = true;
+      try {
+        const screenshotData = await ctx.shoot({ crop: false, sketch: outlines.querySelector('svg') });
+        ok = await ctx.updateNote(selection.id, { body, targets, regions, drawings, viewport, scroll, screenshotData });
+      } catch (e) { ctx.toast((e as Error).message, true); }
+      finally { saving = false; ctx.busy = false; }
+    } else ok = await save(n);
+    if (ok) { reset(); surface.focus(); }
+  }
+  function changes(property: EditProperty, value: (el: HTMLElement, before: string) => string): Change[] {
+    return nodes().flatMap((el, target) => {
+      if (!el) return [];
+      const before = currentValue(el, property), after = value(el, before);
+      return before === after ? [] : [{ target, property, before, after }];
+    });
+  }
+  async function edit(body: string, differences: Change[]) {
+    if (!differences.length || saving) return;
+    if (await save({ ...note('edit', body), changes: differences })) redo = [];
+    surface.focus();
+  }
+  function movement(dx: number, dy: number) {
+    return changes('translate', (_, before) => {
+      const [x, y] = before.split(' ').map(parseFloat);
+      return `${(x || 0) + dx}px ${(y || 0) + dy}px`;
+    });
+  }
+  async function history(forward: boolean) {
+    if (saving) return;
+    if (forward) {
+      const n = redo.at(-1);
+      if (n && await save(n)) redo.pop();
+    } else {
+      const n = ctx.pageNotes().reverse().find(n => n.type === 'edit' && !n.done && !n.previewFinished);
+      if (n) {
+        saving = true;
+        try { if (await ctx.removeNote(n.id)) redo.push(n); }
+        finally { saving = false; }
+      }
+    }
+  }
+  function startText(label: boolean) {
+    const first = nodes()[0];
+    if (!label && !first) return;
+    textInput?.remove();
+    const field = h('input', { class: 'edit-text', 'aria-label': label ? 'Drawing label' : 'Replacement text' });
+    textInput = field;
+    const bounds = first?.getBoundingClientRect(), [x, y] = selection.anchor;
+    Object.assign(field.style, { left: `${label ? x - scrollX : bounds!.left}px`, top: `${label ? y - scrollY : bounds!.top}px`,
+      width: `${Math.min(innerWidth - 12, Math.max(120, label ? 160 : bounds!.width))}px` });
+    field.value = label ? '' : first!.textContent ?? '';
+    const original = changes('text', () => '\u0000');
+    const make = () => original.map(c => ({ ...c, after: field.value }));
+    const n = note('edit', 'Replace text');
+    if (!label) field.oninput = () => preview.pending({ ...n, changes: make() });
+    function finish(keep: boolean) {
+      if (textInput !== field) return;
+      textInput = undefined; field.remove(); preview.pending();
+      if (keep && label && field.value) selection.drawings.push({ t: 'text', x, y, s: field.value });
+      if (keep && !label) void edit('Replace text', make().filter(c => c.before !== c.after));
+      surface.focus(); render();
+    }
+    field.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); finish(e.key === 'Enter'); } };
+    field.onblur = () => finish(true);
+    layer.append(field); field.focus(); field.select();
+  }
+  function begin(e: PointerEvent, tool: Tool | 'Resize') {
+    if (saving || e.button !== 0) return;
+    e.preventDefault(); surface.focus();
+    const hit = hitAt(e.clientX, e.clientY), additive = e.shiftKey || e.ctrlKey || e.metaKey;
+    drag = { start: point(e), end: point(e), hit, additive, points: [point(e)],
+      tool: tool === 'Select' && hit && nodes().some(el => el?.contains(hit)) && !additive ? 'Move' : tool };
+    if (drag.tool === 'Resize' || drag.tool === 'Move') {
+      dragNote = note('edit', drag.tool);
+      baseline = drag.tool === 'Move' ? changes('translate', () => '') :
+        [...changes('width', () => ''), ...changes('height', () => '')];
+      sizes = nodes().map(el => el?.getBoundingClientRect());
+    }
+    surface.setPointerCapture(e.pointerId);
+  }
+  function dragChanges(dx: number, dy: number) {
+    return baseline.map(c => {
+      if (c.property === 'translate') {
+        const [x, y] = c.before.split(' ').map(parseFloat);
+        return { ...c, after: `${(x || 0) + dx}px ${(y || 0) + dy}px` };
+      }
+      const width = c.property === 'width';
+      const pixels = parseFloat(c.before);
+      const base = Number.isFinite(pixels) ? pixels : sizes[c.target]?.[width ? 'width' : 'height'] ?? 0;
+      return { ...c, after: `${Math.max(1, base + (width ? dx : dy))}px` };
+    });
+  }
+  surface.onpointerdown = e => begin(e, picker.value as Tool);
+  function drawing(): Drawing {
+    const { start: [x1, y1], end: [x2, y2], tool, points } = drag!;
+    return tool === 'Pen' ? { t: 'pen', pts: points } : { t: tool === 'Arrow' ? 'arrow' : 'line', x1, y1, x2, y2 };
+  }
+  surface.onpointermove = e => {
+    if (!drag) {
+      const el = hitAt(e.clientX, e.clientY);
+      if (el) ctx.showHl(el, labelFor(el)); else ctx.hideHl();
+      return;
+    }
+    drag.end = point(e);
+    drag.points.push(drag.end);
+    if (dragNote) {
+      preview.pending({ ...dragNote, changes: dragChanges(drag.end[0] - drag.start[0], drag.end[1] - drag.start[1]) });
+      draw();
+    } else if (['Pen', 'Arrow', 'Line'].includes(drag.tool)) draw(drawing());
+    else draw(rectangle(drag.start, drag.end));
+  };
+  surface.onpointercancel = () => { drag = undefined; dragNote = undefined; preview.pending(); draw(); };
+  surface.onpointerup = e => {
+    if (!drag) return;
+    drag.end = point(e);
+    const { start, end, tool, hit, additive } = drag;
+    const dx = end[0] - start[0], dy = end[1] - start[1], moved = Math.hypot(dx, dy) > 4;
+    const rect = rectangle(start, end);
+    if (dragNote) { dragNote = undefined; preview.pending(); }
+    if (tool === 'Resize' || tool === 'Move' && moved) void edit(tool, dragChanges(dx, dy));
+    else if (tool === 'Reorder') {
+      let dest = hitAt(e.clientX, e.clientY);
+      const selected = new Set(nodes());
+      const parents = new Set([...selected].map(el => el?.parentElement));
+      while (dest && !parents.has(dest.parentElement)) dest = dest.parentElement;
+      if (moved && hit && [...selected].some(el => el?.contains(hit)) && dest?.parentElement && !selected.has(dest)) {
+        const siblings = [...dest.parentElement.children];
+        const moving = siblings.filter(el => selected.has(el as HTMLElement));
+        const order = siblings.filter(el => !moving.includes(el));
+        const after = siblings.indexOf(moving[0]) < siblings.indexOf(dest);
+        order.splice(order.indexOf(dest) + Number(after), 0, ...moving);
+        void edit('Reorder', changes('siblingIndex', (el, before) => moving.includes(el) ? String(order.indexOf(el)) : before));
+      }
+    } else if (tool === 'Region' || tool === 'Point') selection.regions.push(tool === 'Region' ? rect : [...end, 0, 0]);
+    else if (tool === 'Arrow' || tool === 'Line' || tool === 'Pen') selection.drawings.push(drawing());
+    else if (tool === 'Label') { selection.anchor = end; startText(true); }
+    else if (moved) {
+      const [x, y, w, h] = rect;
+      const contained = [...document.body.querySelectorAll<HTMLElement>('*')].filter(el => {
+        const r = el.getBoundingClientRect();
+        return r.width && r.height && r.left + scrollX >= x && r.right + scrollX <= x + w && r.top + scrollY >= y && r.bottom + scrollY <= y + h;
+      });
+      if (!additive) selection.targets = [];
+      const chosen = new Set(contained);
+      for (const el of contained) if (!chosen.has(el.parentElement!) && !nodes().includes(el)) selection.targets.push(describe(el));
+    } else if (hit) {
+      const index = nodes().indexOf(hit);
+      if (additive && index >= 0) selection.targets.splice(index, 1);
+      else if (index < 0 || !additive && tool !== 'Move') {
+        if (!additive) selection.targets = [];
+        selection.targets.push(describe(hit, e.clientX, e.clientY));
+      }
+    } else selection.regions.push([...end, 0, 0]);
+    selection.anchor = end;
+    drag = undefined; ctx.hideHl(); render();
+  };
+  surface.ondblclick = e => { if (picker.value === 'Select') { e.preventDefault(); startText(false); } };
+  surface.oncontextmenu = e => { e.preventDefault(); selection.anchor = point(e); place(); picker.focus(); };
+  surface.onkeydown = e => {
+    if ((e.metaKey || e.ctrlKey) && ['z', 'y'].includes(e.key.toLowerCase())) void history(e.shiftKey || e.key.toLowerCase() === 'y');
+    else if (e.key === 'Delete' || e.key === 'Backspace') void edit('Delete', changes('display', () => 'none'));
+    else if (e.key.startsWith('Arrow')) {
+      const step = e.shiftKey ? 10 : 1;
+      void edit('Move', movement((Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft')) * step,
+        (Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp')) * step));
+    } else if (e.key === 'Enter') instruction.focus();
+    else return;
+    e.preventDefault();
+  };
+  function syncEditor() {
+    preview.reconcile();
+    const open = ctx.state.open && ctx.state.mode === 'edit';
+    if (open === active && page === ctx.page) return;
+    active = open; layer.hidden = !active;
+    if (page !== ctx.page) { redo = []; page = ctx.page; }
+    if (!active) return;
+    try { selection = JSON.parse(sessionStorage.getItem(key()) ?? 'null') ?? empty(); } catch { selection = empty(); }
+    surface.focus(); render();
+  }
+  ctx.life.on(window, 'scroll', () => { if (active) { draw(); place(); } }, true);
+  ctx.life.on(window, 'resize', () => { if (active) { draw(); place(); } });
+  let frame = 0;
+  const layoutChanged = new MutationObserver(() => {
+    if (!active || drag || !count() || frame) return;
+    frame = requestAnimationFrame(() => { frame = 0; if (active) draw(); });
+  });
+  layoutChanged.observe(document.documentElement, { subtree: true, attributes: true, childList: true, characterData: true });
+  ctx.life.add(() => { layoutChanged.disconnect(); cancelAnimationFrame(frame); });
+  function editSelection(n: Note) {
+    ctx.togglePanel(false);
+    if (!active) ctx.setMode('edit');
+    selection = { ...empty(), id: n.id, body: n.body, targets: [...n.targets ?? (n.target ? [n.target] : [])], regions: [...n.regions ?? []], drawings: [...n.drawings ?? []] };
+    const r = nodes()[0]?.getBoundingClientRect();
+    selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : selection.regions[0]?.slice(0, 2) as Point ?? [10, 10];
+    render();
+  }
+  return { syncEditor, editSelection };
+}

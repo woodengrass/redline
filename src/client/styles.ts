@@ -17,6 +17,22 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px 4px; border-radius: 4px; background: var(--bg-3); color: var(--fg-2); }
 
 /* launcher */
+.edit-surface, .edit-outlines { position:fixed; inset:0; }
+.edit-surface { pointer-events:auto; touch-action:none; cursor:crosshair; outline:none; }
+.edit-outlines, .edit-outlines svg { width:100%; height:100%; pointer-events:none; fill:none; }
+.edit-outlines svg { stroke-linejoin:round; stroke-linecap:round; }
+.edit-workspace[aria-busy=true] .edit-surface { cursor:progress; }
+.edit-menu, .edit-text { pointer-events:auto; position:fixed; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px; }
+.edit-menu { max-width:calc(100vw - 12px); box-shadow:0 3px 16px #0005; }
+.edit-row { display:flex; gap:5px; align-items:center; }
+.edit-row[hidden], .edit-menu [hidden], .edit-row:empty { display:none; }
+.edit-row + .edit-row:not(:empty) { margin-top:4px; }
+.edit-menu input, .edit-menu select { min-width:0; max-width:165px; font:inherit; }
+.edit-menu input[type=color] { width:25px; height:20px; vertical-align:middle; padding:0; }
+.edit-menu label { font-size:11px; }
+.revise-edit label { display:block; margin:5px 0; }
+.revise-edit input[type=number] { width:75px; }
+.resize-handle { position:fixed; pointer-events:auto; width:14px; height:14px; background:var(--ink); border:2px solid white; cursor:nwse-resize; touch-action:none; }
 .launcher {
   /* where: the launcherPosition option sets these (place.ts); a dragged launcher is placed inline instead */
   position: fixed; left: var(--l-left, auto); right: var(--l-right, 16px); top: var(--l-top, auto); bottom: var(--l-bottom, 16px); transform: var(--l-shift, none);
@@ -35,52 +51,12 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .badge { position: absolute; top: -4px; right: -4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
   background: var(--ink); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; }
 
-/* live indicators (v5): a dot on its toolbar button (or after the brand), a ring or dots on the launcher */
-.launcher .badge { z-index: 1; }
-.launcher .dots { position: absolute; left: -3px; bottom: -3px; display: flex; gap: 2px; }
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); flex: none; }
-.launcher .dot { box-shadow: 0 0 0 2px var(--bg); }
-.bar .dots { display: flex; align-items: center; gap: 0; padding: 0 2px; }
-.bar .dots .hit { display: grid; place-items: center; width: 18px; height: 22px; cursor: default; }
-.bar .dots .hit.click { cursor: pointer; }
-/* the toolbar's outline (an extension status): steady, a glow, or a light sweeping along it (busy) */
-.bar .dots .dot { box-shadow: 0 0 0 2px var(--bg); }
-.bar::before { content: ''; position: absolute; inset: -1px; border-radius: 13px; padding: 2px; pointer-events: none; display: none;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
-.bar.lit::before { display: block; background: var(--dot); }
-.bar.lit.spin::before { background: linear-gradient(90deg, transparent, var(--dot), transparent) -70% 0 / 35% 100% no-repeat, color-mix(in srgb, var(--dot) 28%, transparent);
-  animation: rl-sweep 1.8s linear infinite; }
-.bar.lit.pulse { animation: rl-glow-bar 1.4s ease-in-out infinite; }
-@keyframes rl-sweep { to { background-position: 170% 0, 0 0; } }
-@keyframes rl-glow-bar { 50% { box-shadow: 0 8px 30px rgba(0,0,0,.35), 0 0 16px 3px color-mix(in srgb, var(--dot) 65%, transparent); } }
-.dot.pulse { animation: rl-glow-dot 1.2s ease-in-out infinite; }
-.dot.spin { background: var(--bg); border: 2px solid color-mix(in srgb, var(--dot) 30%, transparent); border-top-color: var(--dot); width: 10px; height: 10px; animation: rl-spin .9s linear infinite; }
-/* the ring around the closed launcher: a turning arc (busy), a glow (waiting for you), or steady */
-.launcher.lit { opacity: 1; }
-.launcher .ring { position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--dot); pointer-events: none; }
-.launcher .ring.spin { border-color: color-mix(in srgb, var(--dot) 22%, transparent); border-top-color: var(--dot); border-right-color: var(--dot); animation: rl-spin 1s linear infinite; }
-.launcher .ring.pulse { animation: rl-glow 1.4s ease-in-out infinite; }
 @keyframes rl-spin { to { transform: rotate(360deg); } }
-@keyframes rl-glow { 50% { box-shadow: 0 0 10px 3px color-mix(in srgb, var(--dot) 70%, transparent); } }
-@keyframes rl-glow-dot { 50% { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px color-mix(in srgb, var(--dot) 55%, transparent); } }
-@media (prefers-reduced-motion: reduce) { .dot.pulse, .dot.spin, .launcher .ring, .bar.lit, .bar.lit::before { animation: none; } }
-/* extension windows (v5) */
-.win { position: fixed; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
-  box-shadow: 0 12px 40px rgba(0,0,0,.45); pointer-events: auto; overflow: hidden; min-width: 260px; min-height: 140px; }
-.win-head { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--line);
-  background: var(--bg-2); cursor: grab; user-select: none; touch-action: none; flex: none; }
-.win.moving, .win.moving .win-head { cursor: grabbing; }
-.win.moving iframe { pointer-events: none; }
-.win-title { flex: 1 1 auto; min-width: 0; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.win-controls { display: flex; align-items: center; gap: 4px; flex: none; }
-.win-close { flex: none; }
-.win-controls button, .win-close { padding: 4px 8px; border-radius: 6px; color: var(--fg-2); white-space: nowrap; }
-.win-controls button:hover, .win-close:hover { background: var(--bg-3); color: var(--fg); }
-.win-controls button:disabled { opacity: .4; cursor: default; background: none; }
-.win-body { flex: 1; min-height: 0; position: relative; }
-.win-grip { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; touch-action: none;
-  background: linear-gradient(135deg, transparent 50%, var(--fg-3) 50%, var(--fg-3) 60%, transparent 60%, transparent 75%, var(--fg-3) 75%, var(--fg-3) 85%, transparent 85%); }
-
+.review { display: flex; align-items: center; gap: 4px; }
+.review [role=status] { white-space: normal; max-width: 30ch; font-size: 12px; }
+.review-question { position: fixed; bottom: 70px; right: 12px; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; pointer-events: auto; }
+.review-question label { display: block; margin-bottom: 6px; }
+.review-question button { margin-left: 8px; }
 /* toolbar */
 /* Centred in the room left of the notes panel (--panel-w, set while it is open); wraps when that room is short. */
 .bar {
@@ -91,25 +67,12 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 }
 .bar .brand { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; font-weight: 650; letter-spacing: .01em; }
 .bar .brand svg { width: 15px; height: 15px; }
-/* an extension toolbar with a title (D62): the icon alone, then "← Agent" */
-.bar .brand.icon { padding: 0 4px 0 8px; }
-.bar button.back.named { color: var(--fg); font-weight: 650; padding-left: 8px; }
-.bar button.back.named .arrow { color: var(--fg-2); }
 .bar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 .bar button { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; color: var(--fg-2); }
 .bar button:hover { background: var(--bg-3); color: var(--fg); }
 .bar button.on { background: var(--ink); color: #fff; }
 .bar button.on kbd { background: rgba(255,255,255,.2); color: #fff; }
 .bar button:disabled { opacity: .4; cursor: default; background: none; color: var(--fg-2); }
-.bar .slot { display: flex; align-items: center; }
-.bar .xbar { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.attach { position: fixed; z-index: 3; pointer-events: auto; box-sizing: border-box; max-width: min(640px, calc(100vw - 16px)); overflow: auto; overscroll-behavior: contain; padding: 12px 14px; border-radius: 12px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 12px 32px rgba(0,0,0,.35); }
-.attach.lit { border-color: color-mix(in srgb, var(--dot) 60%, var(--line)); }
-/* The gate (D50): a blocking step (sign-in, a workspace picker) above the toolbar, rendered by the caller. */
-.gate { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(68px + var(--lift, 0px)); width: min(380px, calc(100vw - 16px));
-  max-height: calc(100vh - 100px); overflow: auto; padding: 14px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line);
-  box-shadow: 0 8px 30px rgba(0,0,0,.35); pointer-events: auto; }
-.gate input, .gate select { font: inherit; color: var(--fg); background: var(--bg-2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 .bar .count { background: var(--bg-3); color: var(--fg); border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 650; }
 .bar button.on .count { background: rgba(255,255,255,.25); }
 
@@ -153,19 +116,6 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .pop footer label { display: flex; align-items: center; gap: 6px; color: var(--fg-2); font-size: 12px; cursor: pointer; }
 .pop footer .btns { display: flex; gap: 8px; margin-left: auto; }
 .pop footer .btn { white-space: nowrap; }
-.pop .chips { display: flex; flex-wrap: nowrap; gap: 6px; padding: 10px 12px 0; overflow-x: auto; scrollbar-width: none; }
-.pop .chips::-webkit-scrollbar { display: none; }
-.pop .chips.more { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
-.chip { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 999px;
-  border: 1px solid var(--line); color: var(--fg-2); font-size: 12px; line-height: 18px; white-space: nowrap; }
-.chip::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--fg-3)); }
-.chip:hover { background: var(--bg-3); color: var(--fg); }
-.chip.on { color: var(--fg); border-color: var(--c, var(--ink)); background: color-mix(in srgb, var(--c, var(--ink)) 20%, transparent); }
-.card .tag { flex: none; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 650; line-height: 17px;
-  color: var(--fg); border: 1px solid var(--c, var(--line)); background: color-mix(in srgb, var(--c, var(--fg-3)) 18%, transparent); }
-.pop .why { margin: 8px 12px 0; color: var(--fg-3); font-size: 11.5px; }
-.panel .ext { padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.panel .ext h3 { margin: 0 0 6px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-3); }
 .btn { padding: 6px 12px; border-radius: 8px; background: var(--bg-3); color: var(--fg); font-weight: 550; }
 .btn:hover { background: #31313a; }
 .btn.primary { background: var(--ink); color: #fff; }
@@ -194,8 +144,6 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 /* text edit */
 .ed { position: fixed; outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 2px; pointer-events: auto; white-space: pre-wrap;
   overflow-wrap: break-word; caret-color: var(--ink); z-index: 1; }
-.ed.rich { white-space: normal; }   /* source indentation inside inline markup is not text */
-.ed.rich a { color: inherit; text-decoration: underline; }
 
 /* panel */
 .panel { position: fixed; top: 0; right: 0; bottom: 0; width: 380px; display: flex; flex-direction: column; background: var(--bg);

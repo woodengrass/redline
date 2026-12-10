@@ -3,7 +3,19 @@
 // of the markdown file; body, reply and done live in the markdown itself so an
 // agent (or a human) can edit them by hand.
 
-export type NoteType = 'comment' | 'sketch' | 'text';
+export type NoteType = 'comment' | 'sketch' | 'text' | 'edit';
+export type Rect = [number, number, number, number];
+export type Drawing =
+  | { t: 'rect' | 'arrow' | 'line'; x1: number; y1: number; x2: number; y2: number }
+  | { t: 'pen'; pts: [number, number][] }
+  | { t: 'text'; x: number; y: number; s: string };
+export type EditProperty = 'text' | 'display' | 'translate' | 'width' | 'height' | 'color' | 'background-color' | 'siblingIndex';
+export interface Change {
+  target: number; // index in targets
+  property: EditProperty;
+  before: string;
+  after: string;
+}
 
 export interface SourceLoc {
   file: string;   // repo-relative where we can tell, otherwise as reported by the framework
@@ -52,8 +64,12 @@ export interface Note {
   title?: string;           // document.title
   at: string;               // 'YYYY-MM-DD HH:MM'
   whole?: boolean;          // note about the whole page, no element
-  label?: string;           // the reviewer's tag, e.g. "Bug" or "UX" (the `labels` option, D46)
   target?: Target;
+  targets?: Target[];
+  regions?: Rect[]; // document coordinates, zero size for a point
+  drawings?: Drawing[]; // document coordinates
+  changes?: Change[];
+  previewFinished?: boolean;
   viewport?: [number, number, number]; // width, height, devicePixelRatio
   scroll?: [number, number];
   theme?: 'light' | 'dark';
@@ -62,19 +78,8 @@ export interface Note {
   screenshot?: string;      // path relative to the page file, e.g. ../assets/<id>.png
   sketch?: string;          // ../assets/<id>.svg
   errors?: string[];        // recent console errors at capture time
-  author?: string;          // signed-in reviewer (online mode, or whoever a remote store's token belongs to); set by the server
-  build?: string;           // the build the page was served from (the `build` option), so source lines are read at that revision
-  /** A product's own status ("open", "in-review", "wontfix"…, the overlay's `statuses` config); `done` still says closed. */
-  status?: string;
   /** A conversation on the note, oldest first (stores with threads; the markdown store keeps the one `reply`). */
   messages?: NoteMessage[];
-  /** Pass-through data for the product that stores the note (an expiry, its own number…); the overlay never reads it. */
-  meta?: Record<string, unknown>;
-  // Set by a remote store (docs/PROTOCOL.md, D40-D42), never by the page, never written to markdown:
-  resolvedAt?: string;      // ISO time it was resolved; the overlay shows it green while the store still lists it
-  mine?: boolean;           // the caller is the note's author
-  seen?: boolean;           // the author has seen it resolved
-  href?: string;            // the note in the store's own UI
   // markdown-owned
   body: string;
   reply: string;
@@ -83,7 +88,6 @@ export interface Note {
 
 export interface NoteMessage {
   body: string;
-  author?: string;
   /** Who wrote it: 'reviewer', 'agent', 'owner', or a product's own kind. Styles the bubble. */
   kind?: string;
   at?: string;
@@ -95,13 +99,12 @@ export interface NewNoteRequest {
   sketch?: string;          // raw SVG
 }
 
+export type NoteUpdateRequest = Partial<Note> & { afterValues?: string[]; screenshotData?: string };
+
 export interface NotesResponse {
   version: string;
   root: string;             // folder (relative to project root) holding the notes
   notes: Note[];
 }
-
-/** Fields only a store sets: dropped from what a page sends, and never written into markdown. */
-export const STORE_OWNED = ['author', 'resolvedAt', 'mine', 'seen', 'href'] as const;
 
 export const API_BASE = '/__redline';

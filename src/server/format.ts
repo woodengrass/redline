@@ -12,39 +12,36 @@
 //
 //   > Agent's one-line reply.
 
-import { STORE_OWNED, type Note } from '../shared/types.ts';
+import { type Note } from '../shared/types.ts';
 import { clip } from '../shared/text.ts';
 
-// Body, reply and done live in the markdown itself; what a remote store reports about a note
-// (resolved, seen, its link) belongs to that store and is never written here. `author` stays:
-// an online-mode store (D34) writes it into its JSON like any other field.
-const MARKDOWN_OWNED = new Set<string>(['body', 'reply', 'done', ...STORE_OWNED.filter(k => k !== 'author')]);
+const MARKDOWN_OWNED = new Set(['body', 'reply', 'done']);
 const ANCHOR_RE = /^<!--\s*redline\s+(\{.*\})\s*-->\s*$/;
 const HEAD_RE = /^###\s+\[([ xX])\]/;
 const ASSET_RE = /^!\[(screenshot|sketch)\]\(.*\)\s*$/;
 
 export const PAGE_PREAMBLE = `<!--
-  Written by the Redline overlay (dev only) for a coding agent. The full guide is the
-  redline skill, if this repo has it (\`npx redline init\`); this comment covers the basics.
-  Each note: a "### [ ]" heading naming the reviewer's label if any (Bug, UX, …), the
-  element and where it lives in source,
-  an anchor comment (JSON: url, selector, xpath, source file:line, component chain,
-  CMS content and property, host context (extra), viewport, app folder in a monorepo, …; paths are repo-relative), the instruction, optional screenshot/sketch images, and an optional
-  "> " reply. Screenshots mark the target with a red box.
-  To close a note: tick it ("### [x]") and add a one-line "> " reply saying what
-  changed. To ask back: leave it open and put the question in the reply.
+  Local UI feedback. Each unchecked note contains the instruction, DOM locators,
+  runtime source information when available, and optional screenshot and sketch paths.
+  Apply changes to source in order: each changes[].target indexes targets; before/after
+  describe text, deletion (display:none), movement, dimensions, colours or sibling index.
+  Interpret regions and drawings in document coordinates together with the instruction.
+  Apply submitted notes, check the heading and add a one-line "> " reply. Ask via ask_user.
   Never edit or delete the <!-- redline … --> comment; never reorder notes.
 -->`;
 
 export { clip };
 
-const TYPE_LABEL: Record<Note['type'], string> = { comment: 'Comment', sketch: 'Sketch', text: 'Text change' };
+const TYPE_LABEL: Record<Note['type'], string> = { comment: 'Comment', sketch: 'Sketch', text: 'Text change', edit: 'Live edit' };
 
 export function headingFor(n: Note): string {
   const parts: string[] = [TYPE_LABEL[n.type] ?? n.type];
-  if (n.label) parts.unshift(clip(String(n.label), 30));
   const t = n.target;
-  if (n.whole || !t) parts.push('whole page');
+  if (n.targets || n.regions || n.drawings) {
+    const count = (items: unknown[] = [], name: string) => `${items.length} ${name}${items.length === 1 ? '' : 's'}`;
+    parts.push([count(n.targets, 'element'), count(n.regions, 'region'), count(n.drawings, 'drawing')].join(', '));
+  }
+  else if (n.whole || !t) parts.push('whole page');
   else {
     parts.push(`\`${t.tag ?? 'element'}\`` + (t.text ? ` “${clip(t.text, 50)}”` : ''));
     if (t.testid) parts.push(`[data-testid="${t.testid}"]`);
@@ -60,7 +57,7 @@ export function headingFor(n: Note): string {
 function anchorJson(n: Note): string {
   const meta: Record<string, unknown> = { id: n.id };
   for (const [k, v] of Object.entries(n)) {
-    if (MARKDOWN_OWNED.has(k) || v === undefined || v === '' || v === null) continue;
+    if (MARKDOWN_OWNED.has(k) || v === undefined || v === null) continue;
     meta[k] = v;
   }
   // "--" would end the HTML comment early. U+2028/2029 end a line for ANCHOR_RE's `.`, which
@@ -73,13 +70,21 @@ function diffBlock(n: Note): string {
   return '```diff\n' + lines(n.from ?? '', '- ') + '\n' + lines(n.to ?? '', '+ ') + '\n```\n';
 }
 
+// A quoted instruction or checklist heading is still instruction text. Escape only
+// lines the reader could mistake for note structure, and significant boundary blanks.
+function reserved(line: string) {
+  return !line || line.startsWith('\\') || line.startsWith('>') || line.startsWith('```diff') ||
+    HEAD_RE.test(line) || ANCHOR_RE.test(line) || ASSET_RE.test(line);
+}
+
 export function serializeNote(n: Note): string {
   let md = `${headingFor(n)}\n<!-- redline ${anchorJson(n)} -->\n\n`;
   if (n.type === 'text') md += diffBlock(n) + '\n';
-  if (n.body.trim()) md += n.body.trim() + '\n\n';
+  if (n.body) md += n.body.split('\n').map((line, i, all) =>
+    reserved(line) && (line || i === 0 || i === all.length - 1) ? '\\' + line : line).join('\n') + '\n\n';
   if (n.screenshot) md += `![screenshot](${n.screenshot})\n\n`;
   if (n.sketch) md += `![sketch](${n.sketch})\n\n`;
-  if (n.reply.trim()) md += n.reply.trim().split('\n').map(l => '> ' + l).join('\n') + '\n\n';
+  if (n.reply) md += n.reply.split('\n').map(l => '> ' + l).join('\n') + '\n\n';
   return md;
 }
 
@@ -100,8 +105,9 @@ export function parsePage(md: string): Note[] {
 
   const flush = () => {
     if (!cur) return;
-    cur.body = body.join('\n').trim();
-    cur.reply = reply.join('\n').trim();
+    cur.body = body.join('\n').replace(/^\n+|\n+$/g, '').split('\n').map(line =>
+      line.startsWith('\\') && reserved(line.slice(1)) ? line.slice(1) : line).join('\n');
+    cur.reply = reply.join('\n');
     if (cur.id) notes.push(cur);
     cur = null; body = []; reply = [];
   };

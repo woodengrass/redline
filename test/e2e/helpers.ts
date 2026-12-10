@@ -24,7 +24,7 @@ export async function assetExists(f: Fixture, rel: string | undefined): Promise<
 
 export async function openOverlay(page: Page, f: Fixture, route = '/') {
   // networkidle: SSR pages (SvelteKit) only get framework dev metadata once hydrated.
-  await page.goto(f.url + route, { waitUntil: 'networkidle' });
+  await page.goto(f.url + route, { waitUntil: 'load' });
   await expect(ui(page, '.launcher')).toBeAttached();
   await page.keyboard.press('Alt+Shift+KeyR');
   await expect(ui(page, '.bar')).toBeVisible();
@@ -42,6 +42,17 @@ export async function mouseAt(page: Page, target: Locator, click = true) {
 export function waitForSave(page: Page): Promise<SavedNote> {
   return page.waitForResponse(r => r.url().endsWith('/__redline/notes') && r.request().method() === 'POST')
     .then(r => r.json());
+}
+
+export async function gesture(page: Page, from: number[], to: number[]) {
+  await page.mouse.move(from[0], from[1]); await page.mouse.down();
+  await page.mouse.move(to[0], to[1], { steps: 5 }); await page.mouse.up();
+}
+
+export async function recorded(page: Page, action: () => Promise<unknown>) {
+  const [note] = await Promise.all([waitForSave(page), action()]);
+  await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+  return note;
 }
 
 /** Comment mode → click target → type → Ctrl+Enter. Returns the saved note. */

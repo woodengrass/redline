@@ -6,7 +6,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { IncomingMessage } from 'node:http';
 import type { Note, NewNoteRequest, NoteMessage } from '../shared/types.ts';
 import { pageFile, parsePage, serializeIndex, serializePage } from './format.ts';
 
@@ -15,64 +14,29 @@ export interface StoreOptions {
   dir?: string;     // folder for notes, relative to root (default .redline)
 }
 
-/**
- * `seen`: the author has seen the note resolved (remote stores, D42); the markdown store ignores it.
- * `status`: a product's own status (the overlay's `statuses`, D50); "" removes it.
- */
-/** A note change. `message` is not a field: it appends one message to the note's thread (D52). */
-export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to' | 'seen' | 'status'>> & {
-  message?: NoteMessage;
-  /** Replaces the note's `meta` (null removes it). Server side only (plugins, D70): `cleanPatch` never passes it from a page. */
-  meta?: Record<string, unknown> | null;
-};
+export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to' | 'targets' | 'regions' | 'drawings' | 'scroll' | 'viewport'>> & { message?: NoteMessage; afterValues?: string[]; screenshotData?: string };
 
 /** Keep only the fields a patch may carry, with the right types (the API takes them from the page). */
 export function cleanPatch(p: unknown): NotePatch {
   const src = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
   const out: NotePatch = {};
   for (const k of ['body', 'reply', 'to'] as const) if (typeof src[k] === 'string') out[k] = src[k] as string;
-  if (typeof src.status === 'string') out.status = src.status.trim().slice(0, 40);
   // A thread message: the body and a short kind word; the author is the server's to set (D52).
   const msg = src.message as Record<string, unknown> | undefined;
   const body = typeof msg?.body === 'string' ? msg.body.trim().slice(0, 4000) : '';
   if (body) out.message = { body, kind: typeof msg!.kind === 'string' && /^[\w-]{1,20}$/.test(msg!.kind) ? msg!.kind : 'reviewer' };
-  for (const k of ['done', 'seen'] as const) if (typeof src[k] === 'boolean') out[k] = src[k] as boolean;
+  if (typeof src.done === 'boolean') out.done = src.done;
+  if (Array.isArray(src.targets)) out.targets = src.targets;
+  if (Array.isArray(src.regions)) out.regions = src.regions;
+  if (Array.isArray(src.drawings)) out.drawings = src.drawings;
+  if (Array.isArray(src.afterValues) && src.afterValues.every(v => typeof v === 'string')) out.afterValues = src.afterValues;
+  if (typeof src.screenshotData === 'string') out.screenshotData = src.screenshotData;
+  if (Array.isArray(src.scroll) && src.scroll.length === 2 && src.scroll.every(Number.isFinite)) out.scroll = [src.scroll[0], src.scroll[1]];
+  if (Array.isArray(src.viewport) && src.viewport.length === 3 && src.viewport.every(Number.isFinite)) out.viewport = [src.viewport[0], src.viewport[1], src.viewport[2]];
   return out;
 }
 
-/**
- * Who a store call is for (D45): the request that caused it, so a store can act as the signed-in
- * reviewer (forward their session, read a header) instead of as the server. Absent where there is
- * no request (the change feed, `redline mcp` reading files).
- */
-export interface StoreContext { req: IncomingMessage }
-
-/**
- * Where notes are kept. The markdown store below is the default; pass your own as the
- * `store` option to keep notes elsewhere (D19). `file` on a note is optional: it is only
- * shown to the reviewer and named in the copied agent prompt.
- */
-export interface NoteStore {
-  /** Shown to the reviewer as where notes go (".redline", a URL, a CMS name). */
-  dir: string;
-  /** Changes whenever any note changes; the overlay polls with it as an ETag, so keep it cheap. */
-  version(ctx?: StoreContext): Promise<string>;
-  list(ctx?: StoreContext): Promise<(Note & { file?: string })[]>;
-  /** Assign `id` (keep a valid `req.note.id`) and `at`, keep the screenshot/sketch, return the note. */
-  create(req: NewNoteRequest, ctx?: StoreContext): Promise<Note & { file?: string }>;
-  update(id: string, patch: NotePatch, ctx?: StoreContext): Promise<Note | null>;
-  remove(id: string, ctx?: StoreContext): Promise<boolean>;
-  /** A note's screenshot (`<id>.png`) or sketch (`<id>.svg`) by file name, or null. */
-  asset(name: string, ctx?: StoreContext): Promise<{ type: string; data: Buffer | string } | null>;
-  /**
-   * Optional (D41): call `onChange` whenever a note changes, for as long as the subscription
-   * lasts; return the unsubscribe. With it the overlay hears about changes at once instead of
-   * on its next poll. Without it nothing changes: the overlay polls.
-   */
-  subscribe?(onChange: () => void): () => void;
-}
-
-/** Note ids are lowercase base36, 4–24 chars; custom stores should keep to it (the API routes on it). */
+/** Note ids are lowercase base36, 4–24 chars; the API routes on it. */
 export const validId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9]{4,24}$/.test(id);
 
 /** A thread message as stored: its own `at` unless it brought one. */
@@ -87,10 +51,6 @@ export const newId = () => Date.now().toString(36) + crypto.randomBytes(2).toStr
 export { stamp };
 
 /** The default store: markdown under <root>/.redline/ (D2). */
-const markdownStores = new WeakSet<object>();
-/** Whether a store is the markdown store (`createStore`), whose files the copied agent prompt can name (D47). */
-export const isMarkdownStore = (store: NoteStore): boolean => markdownStores.has(store);
-
 export function createStore(opts: StoreOptions) {
   const dirRel = opts.dir ?? '.redline';
   const base = path.resolve(opts.root, dirRel);
@@ -157,6 +117,13 @@ export function createStore(opts: StoreOptions) {
     }
   }
 
+  async function saveScreenshot(n: Note, data?: string) {
+    if (!data?.startsWith('data:image/png;base64,')) return;
+    await fs.mkdir(assetsDir, { recursive: true });
+    await fs.writeFile(path.join(assetsDir, `${n.id}.png`), Buffer.from(data.slice(22), 'base64'));
+    n.screenshot = `../assets/${n.id}.png`;
+  }
+
   const store = {
     dir: dirRel,
     base,
@@ -176,15 +143,27 @@ export function createStore(opts: StoreOptions) {
       return out;
     },
 
+    finishPreviews(submitted: Note[]) {
+      const edits = new Map(submitted.filter(n => n.type === 'edit').map(n => [n.id, n]));
+      return serial(async () => {
+        for (const file of new Set([...edits.values()].map(n => pageFile(n.page, n.app)))) {
+          const notes = await readFile(file);
+          let changed = false;
+          for (const n of notes) {
+            const snapshot = edits.get(n.id);
+            if (!snapshot || n.previewFinished || JSON.stringify(snapshot.changes) !== JSON.stringify(n.changes)) continue;
+            n.previewFinished = true; changed = true;
+          }
+          if (changed) await writeFile(file, notes);
+        }
+      });
+    },
+
     create(req: NewNoteRequest): Promise<Note & { file: string }> {
       return serial(async () => {
         const id = validId(req.note.id) ? req.note.id : newId();
         const note: Note = { ...req.note, id, at: stamp(), body: req.note.body ?? '', reply: '', done: false };
-        if (req.screenshot?.startsWith('data:image/png;base64,')) {
-          await fs.mkdir(assetsDir, { recursive: true });
-          await fs.writeFile(path.join(assetsDir, `${id}.png`), Buffer.from(req.screenshot.slice(22), 'base64'));
-          note.screenshot = `../assets/${id}.png`;
-        }
+        await saveScreenshot(note, req.screenshot);
         if (req.sketch?.trimStart().startsWith('<svg')) {
           await fs.mkdir(assetsDir, { recursive: true });
           await fs.writeFile(path.join(assetsDir, `${id}.svg`), req.sketch);
@@ -208,8 +187,17 @@ export function createStore(opts: StoreOptions) {
         if (typeof patch.reply === 'string') n.reply = patch.reply;
         if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
         if (typeof patch.done === 'boolean') n.done = patch.done;
-        if (typeof patch.status === 'string') n.status = patch.status || undefined;
-        if (patch.meta !== undefined) n.meta = patch.meta && Object.keys(patch.meta).length ? { ...patch.meta } : undefined;
+        if (patch.afterValues && n.changes?.length === patch.afterValues.length) {
+          n.changes.forEach((c, i) => { c.after = patch.afterValues![i]; });
+        }
+        if (n.type === 'comment') {
+          if (patch.targets) { n.targets = patch.targets; n.target = patch.targets[0]; delete n.whole; }
+          if (patch.regions) n.regions = patch.regions;
+          if (patch.drawings) n.drawings = patch.drawings;
+          if (patch.scroll) n.scroll = patch.scroll;
+          if (patch.viewport) n.viewport = patch.viewport;
+          await saveScreenshot(n, patch.screenshotData);
+        }
         if (patch.message) n.messages = [...(Array.isArray(n.messages) ? n.messages : []), withTime(patch.message)];
         await writeFile(hit.file, hit.notes);
         await writeIndex();
@@ -237,8 +225,7 @@ export function createStore(opts: StoreOptions) {
       try { return { type: name.endsWith('.svg') ? 'image/svg+xml' : 'image/png', data: await fs.readFile(file) }; }
       catch { return null; }
     },
-  } satisfies NoteStore & Record<string, unknown>;
-  markdownStores.add(store);
+  };
   return store;
 }
 

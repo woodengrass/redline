@@ -1,5 +1,6 @@
 // Screenshots on a big page (test/fixtures/vanilla): what ends up in them, and what is left out.
-import { test, expect, type Page } from '@playwright/test';
+import { test } from './proxied.ts';
+import { expect, type Page } from '@playwright/test';
 import { FIXTURES } from './fixtures.ts';
 import { comment, mouseAt, openOverlay, resetNotes, ui, waitForSave, type SavedNote } from './helpers.ts';
 

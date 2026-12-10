@@ -1,12 +1,58 @@
 // Overlay behaviour on a plain Vite page (test/fixtures/vanilla).
-import { test, expect } from '@playwright/test';
+import { test } from './proxied.ts';
+import { expect } from '@playwright/test';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { FIXTURES } from './fixtures.ts';
-import { assetExists, comment, mouseAt, openOverlay, readPage, resetNotes, ui, waitForSave } from './helpers.ts';
+import { assetExists, comment, gesture, mouseAt, openOverlay, readPage, recorded, resetNotes, ui, waitForSave } from './helpers.ts';
 
 const f = FIXTURES.vanilla;
 test.beforeEach(() => resetNotes(f));
+
+test('one instruction combines distinct picks, a marquee, a region and directed drawings; retarget before submitting', async ({ page }) => {
+  await openOverlay(page, f);
+  await page.keyboard.press('e');
+  const leaked: string[] = [];
+  await page.exposeFunction('appInput', (type: string) => leaked.push(type));
+  await page.evaluate(() => {
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'click', 'keydown', 'keyup', 'input']) {
+      document.addEventListener(type, () => (window as unknown as { appInput(type: string): void }).appInput(type), true);
+    }
+  });
+  const tool = page.getByLabel('Selection tool'), field = page.getByLabel('Instruction', { exact: true });
+  const title = page.locator('#title'), save = page.getByTestId('agent-save'), remove = page.getByTestId('agent-delete');
+  const titleBox = (await title.boundingBox())!;
+  await page.mouse.click(titleBox.x + 400, titleBox.y + 8);
+  const fieldBox = (await field.boundingBox())!;
+  expect(fieldBox.y - titleBox.y).toBeLessThan(100);
+  await page.keyboard.down('Control'); await mouseAt(page, remove); await page.keyboard.up('Control');
+  await tool.selectOption('Marquee');
+  const b = (await save.boundingBox())!;
+  await page.keyboard.down('Shift');
+  await gesture(page, [b.x - 1, b.y - 2], [b.x + b.width + 1, b.y + b.height + 2]);
+  await page.keyboard.up('Shift');
+  await tool.selectOption('Region'); await gesture(page, [820, 110], [900, 175]);
+  await tool.selectOption('Arrow'); await gesture(page, [850, 310], [800, 270]);
+  await tool.selectOption('Line'); await gesture(page, [780, 445], [920, 455]);
+  await tool.selectOption('Pen'); await gesture(page, [800, 620], [920, 635]);
+  await tool.selectOption('Label'); await page.mouse.click(750, 300);
+  await page.getByLabel('Drawing label').fill('Here'); await page.keyboard.press('Enter');
+  await field.fill('Align these actions');
+  const item = await recorded(page, () => field.press('Enter'));
+  expect(leaked).toEqual([]);
+  expect(item.targets?.map(t => t.testid || t.id)).toEqual(['title', 'agent-delete', 'agent-save']);
+  expect(item.regions).toEqual([[820, 110, 80, 65]]);
+  expect(item.drawings).toEqual([{ t: 'arrow', x1: 850, y1: 310, x2: 800, y2: 270 },
+    { t: 'line', x1: 780, y1: 445, x2: 920, y2: 455 }, { t: 'pen', pts: expect.any(Array) }, { t: 'text', x: 750, y: 300, s: 'Here' }]);
+  await ui(page, '.bar button').filter({ hasText: 'Notes' }).click();
+  await page.getByTitle('Edit selection and drawings').click();
+  await page.getByLabel('Remove target or drawing').selectOption({ index: 2 });
+  await field.fill('Align title and save'); await field.press('Enter');
+  await expect.poll(() => readPage(f)).toContain('Align title and save');
+  const [edited] = (await (await page.request.get(f.url + '/__redline/notes')).json()).notes;
+  expect(edited.id).toBe(item.id); expect(edited.targets.map((t: { id?: string; testid?: string }) => t.testid || t.id)).toEqual(['title', 'agent-save']);
+  expect(edited.drawings).toEqual(item.drawings);
+});
 
 test('injects the client and stays out of the way until opened', async ({ page }) => {
   await page.goto(f.url);
@@ -14,6 +60,30 @@ test('injects the client and stays out of the way until opened', async ({ page }
   await expect(ui(page, '.launcher')).toBeVisible();
   await expect(ui(page, '.launcher')).toHaveCSS('width', '32px');   // launcherSize default: medium
   await expect(ui(page, '.bar')).toBeHidden();
+});
+
+test('reorder a selection together, revise its colour, then remove only the colour edit', async ({ page }) => {
+  await openOverlay(page, f); await page.keyboard.press('e');
+  const save = page.getByTestId('agent-save'), publish = page.getByText('Publish', { exact: true }), last = page.getByTestId('agent-delete');
+  await mouseAt(page, save); await page.keyboard.down('Shift'); await mouseAt(page, publish); await page.keyboard.up('Shift');
+  const bg = await recorded(page, () => page.getByLabel('Background').fill('#123456'));
+  await page.getByLabel('Selection tool').selectOption('Reorder');
+  const a = (await save.boundingBox())!, b = (await last.boundingBox())!;
+  const order = await recorded(page, () => gesture(page, [a.x + 8, a.y + 5], [b.x + 8, b.y + 5]));
+  expect(order.changes?.map(c => [c.target, c.before, c.after])).toEqual([[0, '3', '4'], [1, '4', '5']]);
+  const buttons = page.locator('.card').first().locator('button');
+  await expect(buttons).toHaveText(['Delete', 'Save draft', 'Publish']);
+  await ui(page, '.bar button').filter({ hasText: 'Notes' }).click();
+  const card = ui(page, `[data-id="${bg.id}"]`);
+  await card.getByTitle('Edit', { exact: true }).click();
+  await card.locator('.revise-edit input[type=color]').first().fill('#ffffff');
+  await card.getByRole('button', { name: 'Save changes' }).click();
+  await expect(save).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(publish).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+  await card.getByTitle('Delete', { exact: true }).click(); await card.getByTitle('Delete', { exact: true }).click();
+  await expect(publish).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(card).toHaveCount(0);
+  await expect(buttons).toHaveText(['Delete', 'Save draft', 'Publish']);
 });
 
 test('never ends up in a printout: launcher, toolbar, pins and panel hide for print media', async ({ page }) => {
@@ -200,7 +270,7 @@ test('an open dropdown stays open while using the toolbar, picking an item and t
 });
 
 test('opening the overlay with the hotkey keeps a focused menu open', async ({ page }) => {
-  await page.goto(f.url, { waitUntil: 'networkidle' });
+  await page.goto(f.url, { waitUntil: 'load' });
   await expect(ui(page, '.launcher')).toBeAttached();
   await page.getByTestId('menu-btn').click();
   await expect(page.getByTestId('menu-rename')).toBeFocused();
@@ -209,33 +279,6 @@ test('opening the overlay with the hotkey keeps a focused menu open', async ({ p
   await expect(ui(page, '.bar button.on')).toContainText('Comment');
   await expect(page.getByTestId('menu')).toBeVisible();
   await expect(page.getByTestId('menu-rename')).toBeFocused();
-});
-
-test('the copied prompt works for any agent: names the installed guide, or spells out the contract (D16)', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  const guide = path.join(f.dir, '.agents/skills/redline/SKILL.md');
-  await fs.rm(path.join(f.dir, '.agents'), { recursive: true, force: true });
-  const copied = async () => {
-    await page.keyboard.press('n');
-    await ui(page, '.panel footer .btn.primary').click();
-    await expect(ui(page, '.toast')).toContainText('coding agent');
-    await page.keyboard.press('n');
-    return page.evaluate(() => navigator.clipboard.readText());
-  };
-  try {
-    await openOverlay(page, f);
-    await comment(page, page.getByTestId('agent-save'), 'Bigger.');
-    await expect(ui(page, '.panel footer .btn.primary')).toBeHidden();
-    expect(await copied()).toMatch(/^Apply the open Redline notes in .*index\.md \(1 open\)\. For each open "### \[ \]" note: .*tick it "### \[x\]"/);
-
-    await fs.mkdir(path.dirname(guide), { recursive: true });
-    await fs.writeFile(guide, '# guide\n');
-    await page.reload({ waitUntil: 'networkidle' });        // config (with the guide) is read at load
-    await expect(ui(page, '.bar')).toBeVisible();           // the open state survives the reload
-    expect(await copied()).toMatch(/\(1 open\)\. Follow \.agents\/skills\/redline\/SKILL\.md \(the redline skill\)\.$/);
-  } finally {
-    await fs.rm(path.join(f.dir, '.agents'), { recursive: true, force: true });
-  }
 });
 
 test('monorepo: an app pins and numbers only its own notes; All lists the other apps too (D17)', async ({ page }) => {
@@ -316,60 +359,6 @@ test('the highlight goes away after saving, even if the page scrolls while savin
   await expect(ui(page, '.hl')).toBeHidden();
 });
 
-test('labels: one row of chips; a click or a leading #tag labels the note, shown on its card (D46)', async ({ page }) => {
-  await openOverlay(page, f);
-  await page.keyboard.press('c');
-  await mouseAt(page, page.getByTestId('agent-save'));
-  await expect(ui(page, '.pop textarea')).toBeFocused();
-  const chips = ui(page, '.pop .chip');
-  await expect(chips).toHaveText(['Bug', 'UX', 'Idea', 'Copy']);
-  const tops = await chips.evaluateAll(els => els.map(e => (e as HTMLElement).offsetTop));
-  expect(new Set(tops).size).toBe(1);   // never wrapped onto a second line
-  await chips.filter({ hasText: 'Bug' }).click();
-  await expect(chips.filter({ hasText: 'Bug' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(ui(page, '.pop textarea')).toBeFocused();
-  await page.keyboard.type('Charges twice on double click.');
-  let saved = waitForSave(page);
-  await page.keyboard.press('Control+Enter');
-  expect((await saved).label).toBe('Bug');
-  expect(await readPage(f)).toMatch(/^### \[ \] Bug · Comment · `button` “Save draft”/m);
-  await expect(ui(page, '.pin')).toHaveCount(1);
-
-  await page.keyboard.press('c');
-  await expect(ui(page, '.bar button.on')).toContainText('Comment');
-  await mouseAt(page, page.getByTestId('agent-name'));
-  await expect(ui(page, '.pop textarea')).toBeFocused();
-  await page.keyboard.type('#ux Too far from its label.');
-  await expect(chips.filter({ hasText: 'UX' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(ui(page, '.pop textarea')).toHaveValue('Too far from its label.');
-  saved = waitForSave(page);
-  await page.keyboard.press('Control+Enter');
-  const ux = await saved;
-  expect([ux.label, ux.body]).toEqual(['UX', 'Too far from its label.']);
-
-  await page.keyboard.press('n');
-  await expect(ui(page, '.card .tag')).toHaveText(['Bug', 'UX']);
-});
-
-test('a server can hide the copy prompt or give its own text (D47)', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  let prompt: string | false = false;
-  await page.route('**/__redline/config', async r => r.fulfill({ json: { ...(await (await r.fetch()).json()), prompt } }));
-  await openOverlay(page, f);
-  await comment(page, page.getByTestId('agent-save'), 'Bigger.');
-  await page.keyboard.press('n');
-  await expect(ui(page, '.card')).toHaveCount(1);
-  await expect(ui(page, '.panel footer .btn.primary')).toHaveCount(0);
-  await expect(ui(page, '.panel footer .file')).toHaveCount(0);
-
-  prompt = 'Use the redline MCP tools: {open} open on {page}.';
-  await page.reload({ waitUntil: 'networkidle' });
-  await expect(ui(page, '.panel footer .file')).toHaveCount(0);
-  await ui(page, '.panel footer .btn.primary').click();
-  await expect(ui(page, '.toast')).toContainText('coding agent');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Use the redline MCP tools: 1 open on /.');
-});
-
 test('a reply from the panel joins the note thread in the markdown (D52)', async ({ page }) => {
   await openOverlay(page, f);
   const saved = await comment(page, page.getByTestId('agent-save'), 'Make it bigger');
@@ -408,39 +397,4 @@ test('the note popover drags by its header, keeps focus in the text, and stays w
   expect(Math.round(moved.y)).toBe(Math.round(after.y));
   await page.keyboard.press('Escape');
   await expect(pop).toHaveCount(0);
-});
-
-test('a toast with actions (API v7): buttons that run and close it, ✕, and it waits while hovered', async ({ page }) => {
-  await openOverlay(page, f);
-  const ran = await page.evaluate(() => new Promise<boolean>(resolve => {
-    (window as unknown as { redlineExtensions: unknown[] }).redlineExtensions ??= [];
-    (window as unknown as { redlineExtensions: ((rl: any) => void)[] }).redlineExtensions.push(rl => {
-      (window as unknown as { toastRl: unknown }).toastRl = rl;
-      resolve(rl.version >= 7);
-    });
-  }));
-  expect(ran).toBe(true);
-  const show = (ms?: number) => page.evaluate(ms => {
-    const w = window as unknown as { toastRl: any; picked?: string };
-    w.toastRl.toast('Saved. Send it?', { ms, actions: [{ label: 'This note', primary: true, onClick: () => { w.picked = 'one'; } }, { label: 'All 3', onClick: () => { w.picked = 'all'; } }] });
-  }, ms);
-  const toast = ui(page, '.toast.act');
-  await show();
-  await expect(toast).toBeVisible();
-  await expect(toast.locator('.msg')).toHaveText('Saved. Send it?');
-  await toast.getByRole('button', { name: 'All 3' }).click();
-  expect(await page.evaluate(() => (window as unknown as { picked?: string }).picked)).toBe('all');
-  await expect(toast).toBeHidden();
-
-  await show();
-  await toast.getByRole('button', { name: 'Dismiss' }).click();
-  await expect(toast).toBeHidden();
-
-  // Hovered, it stays past its time; left, it goes.
-  await show(1500);
-  await toast.locator('.msg').hover();
-  await page.waitForTimeout(2500);
-  await expect(toast).toBeVisible();
-  await page.mouse.move(5, 5);
-  await expect(toast).toBeHidden();
 });
