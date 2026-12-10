@@ -158,14 +158,57 @@ function astroInfo(el: Element): { source?: SourceLoc; components?: string[] } |
 
 type Fiber = {
   type?: unknown; return?: Fiber | null; alternate?: Fiber | null; _debugSource?: { fileName: string; lineNumber: number; columnNumber?: number };
+  stateNode?: { current?: Fiber };
+  memoizedProps?: { dangerouslySetInnerHTML?: unknown };
+  memoizedState?: { dehydrated?: Comment | null };
   // React 19 dev: who created the element (a fiber, or a Server Component's info), and the Server Components that rendered it.
   _debugOwner?: Fiber | ServerInfo | null; _debugInfo?: (ServerInfo | object)[] | null;
 };
 type ServerInfo = { name?: string; env?: string; owner?: Fiber | ServerInfo | null };
 
-function fiberOf(el: Element): Fiber | null {
+function fiberOf(el: Node): Fiber | null {
   for (const k in el) if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) return (el as unknown as Record<string, Fiber>)[k];
   return null;
+}
+
+function committedFiber(fiber: Fiber): Fiber | null {
+  let root = fiber;
+  while (root.return) root = root.return;
+  const committed = root.stateNode?.current;
+  if (committed === root) return fiber;
+  return committed && committed === root.alternate ? (fiber.alternate ?? null) : null;
+}
+
+// A committed parent can contain server HTML inside a still-dehydrated boundary.
+function precedingHydrationBoundary(node: Node): Comment | undefined {
+  let depth = 0;
+  for (let sibling = node.previousSibling; sibling; sibling = sibling.previousSibling) {
+    if (!(sibling instanceof Comment)) continue;
+    if (sibling.data === '/$' || sibling.data === '/&') depth++;
+    else if (/^(?:\$[?!~]?|&)$/.test(sibling.data)) {
+      if (depth === 0) return sibling;
+      depth--;
+    }
+  }
+}
+
+/** React can attach a fiber during hydration before it commits the DOM. */
+export function canEditReactDom(el: Element): boolean {
+  let boundary: Comment | undefined;
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    const fiber = fiberOf(node);
+    if (fiber) {
+      const mounted = committedFiber(fiber);
+      if (!mounted) return false;
+      // Allow imperative DOM inside a mounted host, unless its boundary is still dehydrated.
+      if (!boundary || mounted.memoizedProps?.dangerouslySetInnerHTML) return true;
+      const boundaryFiber = fiberOf(boundary);
+      const mountedBoundary = boundaryFiber && committedFiber(boundaryFiber);
+      return !!mountedBoundary && !mountedBoundary.memoizedState?.dehydrated;
+    }
+    boundary ??= precedingHydrationBoundary(node);
+  }
+  return false;
 }
 
 function reactName(type: unknown): string | null {

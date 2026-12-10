@@ -87,17 +87,18 @@ test('live previews leave the server HTML intact until React hydrates their targ
 
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(e.message));
-    const hydration = Promise.withResolvers<void>();
+    let startHydration!: () => void;
+    const hydration = new Promise<void>(resolve => { startHydration = resolve; });
     await page.route('**/src/hydration.tsx', async route => {
-      await hydration.promise;
+      await hydration;
       await route.continue();
     });
     try {
-      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.reload({ waitUntil: 'commit' });
       await expect(ui(page, '.pin')).toBeVisible();
       expect(await heading.textContent()).toBe('Server-rendered heading');
     } finally {
-      hydration.resolve();
+      startHydration();
     }
     await page.waitForLoadState();
     await expect(heading).toHaveText('Pending preview');

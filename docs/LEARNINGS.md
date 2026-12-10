@@ -21,3 +21,6 @@ The React fixture's first heading lay under the empty selection menu. After movi
 
 ## L51 — A screenshot requested `/%23g`
 An inline SVG background contained quoted attributes and an internal `url(%23g)` reference. The DOM capture library stopped matching the outer data URL at an attribute quote and fetched the fragment as a relative image. Percent-encode the quotes in the cloned CSS image URLs before capture; the SVG still decodes to the same markup. `capture.spec.ts` checks that the saved screenshot keeps the gradient and makes no fragment request.
+
+## L52 — Pending Next.js edits could invalidate SSR hydration
+A cold load could fetch notes and replay their text over the server HTML before React had claimed it. A warm reload could hide the race. The Next.js boot markers identify the React region; replay waits for its target to have a committed fiber, even when hydration attaches it without a DOM mutation. `review.spec.ts` holds the hydration script during a reload, checks the original heading, then releases it and checks the pending preview.
