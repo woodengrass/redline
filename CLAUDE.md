@@ -47,3 +47,5 @@ CI runs `npm run check` on every pull request and push to `main`. Wait for the `
 - `src/server/store.ts` serializes read–modify–write mutations in `.redline/`. `format.ts` keeps markdown round-trippable: hand-edited checkboxes and replies survive the next overlay write.
 - `src/client/mount.ts` assembles the overlay in an open shadow root. `anchor.ts` describes/re-resolves elements, `shield.ts` isolates picking and typing, `draft.ts` saves comments/text/sketches, `review.ts` handles batch submission and questions. Pick on pointerup so disabled controls work.
 - The browser records intent; only the connected coding agent changes project source. No source-stamp transforms, framework setup, terminal management, cloud backend or embedding API.
+
+[CI proof](docs/ci-proof-missing.md)
