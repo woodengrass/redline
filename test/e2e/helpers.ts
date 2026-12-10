@@ -44,6 +44,17 @@ export function waitForSave(page: Page): Promise<SavedNote> {
     .then(r => r.json());
 }
 
+export async function gesture(page: Page, from: number[], to: number[]) {
+  await page.mouse.move(from[0], from[1]); await page.mouse.down();
+  await page.mouse.move(to[0], to[1], { steps: 5 }); await page.mouse.up();
+}
+
+export async function recorded(page: Page, action: () => Promise<unknown>) {
+  const [note] = await Promise.all([waitForSave(page), action()]);
+  await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+  return note;
+}
+
 /** Comment mode → click target → type → Ctrl+Enter. Returns the saved note. */
 export async function comment(page: Page, target: Locator, text: string): Promise<SavedNote> {
   if (!(await ui(page, '.bar button.on').filter({ hasText: 'Comment' }).count())) await page.keyboard.press('c');

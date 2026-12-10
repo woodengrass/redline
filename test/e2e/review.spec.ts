@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { cli, upstreamFixtures } from './fixtures.ts';
-import { comment, ui } from './helpers.ts';
+import { comment, gesture, recorded, ui } from './helpers.ts';
 
 async function withClient(run: (client: Client, dir: string) => Promise<void>) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'redline-review-'));
@@ -27,8 +27,18 @@ test('SvelteKit SSR review wakes the waiting agent, delivers the answer and refr
     await expect(ui(page, '[role=status]')).toHaveText('listening');
     const saved = await comment(page, page.getByTestId('card-action'), 'Use a shorter label');
     expect(await readFile(path.join(dir, saved.file), 'utf8')).toContain('Use a shorter label');
+    await expect(ui(page, '.bar button.on')).toHaveCount(0);
+    await page.keyboard.press('e');
+    const svelteTitle = page.locator('h1'), bounds = (await svelteTitle.boundingBox())!;
+    await page.mouse.dblclick(bounds.x + 14, bounds.y + 8);
+    await page.getByLabel('Replacement text').fill('Review title');
+    const live = await recorded(page, () => page.keyboard.press('Enter'));
+    await expect(svelteTitle).toHaveText('Review title');
     await page.getByRole('button', { name: 'Submit batch' }).click();
-    expect((await waiting).structuredContent).toMatchObject({ version: 1, notes: [{ id: saved.id, body: 'Use a shorter label', target: { testid: 'card-action' }, screenshot: saved.screenshot }] });
+    expect((await waiting).structuredContent).toMatchObject({ version: 1, notes: [
+      { id: saved.id, body: 'Use a shorter label', target: { testid: 'card-action' }, screenshot: saved.screenshot },
+      { id: live.id, changes: [{ target: 0, property: 'text', before: 'SvelteKit fixture', after: 'Review title' }] },
+    ] });
     await call('report_progress', { message: 'Editing label' });
     await expect(ui(page, '[role=status]')).toHaveText('working: Editing label');
     const question = call('ask_user', { question: 'Which word?' });
@@ -38,6 +48,7 @@ test('SvelteKit SSR review wakes the waiting agent, delivers the answer and refr
     expect((await question).structuredContent).toEqual({ answer: 'Count' });
     await Promise.all([page.waitForEvent('load'), call('finish_batch', { message: 'Label updated' })]);
     await expect(ui(page, '[role=status]')).toHaveText('done: Label updated');
+    await expect(svelteTitle).toHaveText('SvelteKit fixture');
   });
 });
 
@@ -56,6 +67,84 @@ test('React refresh traverses the proxy websocket and preserves component state'
       await writeFile(source, original.replace('React fixture', 'React live update'));
       await expect(page.locator('h1')).toHaveText('React live update');
       await expect(page.getByTestId('card-action')).toHaveText('Clicked 1');
+    } finally { await writeFile(source, original); }
+  });
+});
+
+test('React live edits survive refresh and reload, reach one batch and give way to the actual source', async ({ page }) => {
+  await withClient(async client => {
+    const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
+    const fixture = upstreamFixtures.react, source = path.join(fixture.dir, 'src/EditZone.tsx');
+    const original = await readFile(source, 'utf8');
+    const opened = await call('open_review', { url: fixture.url });
+    const waiting = call('wait_for_batch');
+    await page.goto((opened.structuredContent as { url: string }).url);
+    await ui(page, '.launcher').click(); await page.keyboard.press('e');
+    const heading = page.getByTestId('edit-heading'), count = page.getByTestId('edit-dynamic');
+    const at = async (el: typeof heading, offset = 30) => {
+      const b = (await el.boundingBox())!; return [b.x + offset, b.y + b.height / 2] as const;
+    };
+    const tool = page.getByLabel('Selection tool');
+    await page.mouse.click(...await at(heading, 490));
+    await page.keyboard.down('Shift'); await page.mouse.click(...await at(count)); await page.keyboard.up('Shift');
+    const background = await recorded(page, () => page.getByLabel('Background').fill('#225588'));
+    for (const el of [heading, count]) await expect(el).toHaveCSS('background-color', 'rgb(34, 85, 136)');
+    expect(background.changes).toEqual([0, 1].map(target => ({ target, property: 'background-color', before: 'rgba(0, 0, 0, 0)', after: '#225588' })));
+    await page.getByLabel('Remove target or drawing').selectOption({ index: 2 });
+    const colour = await recorded(page, () => page.getByLabel('Text colour').fill('#992222'));
+    await expect(heading).toHaveCSS('color', 'rgb(153, 34, 34)');
+    const from = await at(heading);
+    const move = await recorded(page, () => gesture(page, [...from], [from[0] + 20, from[1] + 5]));
+    expect(move.changes).toEqual([{ target: 0, property: 'translate', before: 'none', after: '20px 5px' }]);
+    await expect(heading).toHaveCSS('translate', '20px 5px');
+    const nudge = await recorded(page, () => page.keyboard.press('ArrowDown'));
+    expect(nudge.changes).toEqual([{ target: 0, property: 'translate', before: '20px 5px', after: '20px 6px' }]);
+    await expect(heading).toHaveCSS('translate', '20px 6px');
+    const handle = (await page.getByTitle('Drag to resize').boundingBox())!;
+    const old = (await heading.boundingBox())!;
+    const resize = await recorded(page, () => gesture(page, [handle.x + 6, handle.y + 6], [handle.x - 74, handle.y + 16]));
+    expect(resize.changes).toEqual([
+      { target: 0, property: 'width', before: `${old.width}px`, after: `${old.width - 80}px` },
+      { target: 0, property: 'height', before: `${old.height}px`, after: `${old.height + 10}px` },
+    ]);
+    expect((await heading.boundingBox())!.width).toBe(old.width - 80);
+    expect((await heading.boundingBox())!.height).toBe(old.height + 10);
+    await page.mouse.dblclick(...await at(heading)); await page.getByLabel('Replacement text').fill('Preview');
+    await expect(heading).toHaveText('Preview');
+    const text = await recorded(page, () => page.keyboard.press('Enter'));
+    await tool.selectOption('Reorder');
+    const reorder = await recorded(page, async () => gesture(page, [...await at(heading)], [...await at(count, 600)]));
+    await expect(page.locator('.edit-zone > :last-child')).toHaveText('Preview');
+    await tool.selectOption('Select'); await page.mouse.click(...await at(count));
+    const deletion = await recorded(page, () => page.keyboard.press('Delete')); await expect(count).toBeHidden();
+    expect(deletion.changes).toEqual([{ target: 0, property: 'display', before: 'block', after: 'none' }]);
+    await page.keyboard.press('Control+z'); await expect(count).toBeVisible();
+    await recorded(page, () => page.keyboard.press('Control+Shift+z')); await expect(count).toBeHidden();
+    try {
+      const originalNode = await heading.elementHandle();
+      await writeFile(source, original.replace('<h2 data-testid', '<h2 key="replacement" data-testid')
+        .replace('Static heading', 'Source heading').replace('Fish &amp;', 'Beans &amp;'));
+      await expect(page.getByTestId('edit-rich')).toContainText('Beans');
+      await expect(heading).toHaveText('Preview');
+      expect(await originalNode!.evaluate(node => node.isConnected)).toBe(false);
+      await page.reload(); await expect(heading).toHaveText('Preview'); await expect(count).toBeHidden();
+      await tool.selectOption('Point'); await page.mouse.click(760, 300);
+      const instruction = page.getByLabel('Instruction', { exact: true });
+      await instruction.fill('Align with this point');
+      const annotation = await recorded(page, () => instruction.press('Enter'));
+      await page.getByRole('button', { name: 'Submit batch' }).click();
+      const batch = (await waiting).structuredContent as { notes: typeof text[] };
+      expect(batch.notes.map(n => [n.id, n.changes])).toEqual([background, colour, move, nudge, resize, text, reorder, deletion, annotation].map(n => [n.id, n.changes]));
+      expect(batch.notes.at(-1)).toMatchObject({ body: 'Align with this point', regions: [[760, 300, 0, 0]] });
+      expect(text.changes).toEqual([{ target: 0, property: 'text', before: 'Static heading', after: 'Preview' }]);
+      expect(reorder.changes).toEqual([{ target: 0, property: 'siblingIndex', before: '0', after: '2' }]);
+      await page.mouse.click(...await at(page.getByTestId('edit-rich'), 600));
+      await recorded(page, () => page.getByLabel('Text colour').fill('#204080'));
+      await Promise.all([page.waitForEvent('load'), call('finish_batch', { message: 'Inspect real source' })]);
+      await expect(heading).toHaveText('Source heading'); await expect(count).toBeVisible();
+      await expect(heading).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(page.locator('.edit-zone > :first-child')).toHaveText('Source heading');
+      await expect(page.getByTestId('edit-rich')).toHaveCSS('color', 'rgb(32, 64, 128)');
     } finally { await writeFile(source, original); }
   });
 });

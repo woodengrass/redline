@@ -4,10 +4,55 @@ import { expect } from '@playwright/test';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { FIXTURES } from './fixtures.ts';
-import { assetExists, comment, mouseAt, openOverlay, readPage, resetNotes, ui, waitForSave } from './helpers.ts';
+import { assetExists, comment, gesture, mouseAt, openOverlay, readPage, recorded, resetNotes, ui, waitForSave } from './helpers.ts';
 
 const f = FIXTURES.vanilla;
 test.beforeEach(() => resetNotes(f));
+
+test('one instruction combines distinct picks, a marquee, a region and directed drawings; retarget before submitting', async ({ page }) => {
+  await openOverlay(page, f);
+  await page.keyboard.press('e');
+  const leaked: string[] = [];
+  await page.exposeFunction('appInput', (type: string) => leaked.push(type));
+  await page.evaluate(() => {
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'click', 'keydown', 'keyup', 'input']) {
+      document.addEventListener(type, () => (window as unknown as { appInput(type: string): void }).appInput(type), true);
+    }
+  });
+  const tool = page.getByLabel('Selection tool'), field = page.getByLabel('Instruction', { exact: true });
+  const title = page.locator('#title'), save = page.getByTestId('agent-save'), remove = page.getByTestId('agent-delete');
+  const titleBox = (await title.boundingBox())!;
+  await page.mouse.click(titleBox.x + 400, titleBox.y + 8);
+  const fieldBox = (await field.boundingBox())!;
+  expect(fieldBox.y - titleBox.y).toBeLessThan(100);
+  await page.keyboard.down('Control'); await mouseAt(page, remove); await page.keyboard.up('Control');
+  await tool.selectOption('Marquee');
+  const b = (await save.boundingBox())!;
+  await page.keyboard.down('Shift');
+  await gesture(page, [b.x - 1, b.y - 2], [b.x + b.width + 1, b.y + b.height + 2]);
+  await page.keyboard.up('Shift');
+  await tool.selectOption('Region'); await gesture(page, [820, 110], [900, 175]);
+  await tool.selectOption('Arrow'); await gesture(page, [850, 310], [800, 270]);
+  await tool.selectOption('Line'); await gesture(page, [780, 445], [920, 455]);
+  await tool.selectOption('Pen'); await gesture(page, [800, 620], [920, 635]);
+  await tool.selectOption('Label'); await page.mouse.click(750, 300);
+  await page.getByLabel('Drawing label').fill('Here'); await page.keyboard.press('Enter');
+  await field.fill('Align these actions');
+  const item = await recorded(page, () => field.press('Enter'));
+  expect(leaked).toEqual([]);
+  expect(item.targets?.map(t => t.testid || t.id)).toEqual(['title', 'agent-delete', 'agent-save']);
+  expect(item.regions).toEqual([[820, 110, 80, 65]]);
+  expect(item.drawings).toEqual([{ t: 'arrow', x1: 850, y1: 310, x2: 800, y2: 270 },
+    { t: 'line', x1: 780, y1: 445, x2: 920, y2: 455 }, { t: 'pen', pts: expect.any(Array) }, { t: 'text', x: 750, y: 300, s: 'Here' }]);
+  await ui(page, '.bar button').filter({ hasText: 'Notes' }).click();
+  await page.getByTitle('Edit selection and drawings').click();
+  await page.getByLabel('Remove target or drawing').selectOption({ index: 2 });
+  await field.fill('Align title and save'); await field.press('Enter');
+  await expect.poll(() => readPage(f)).toContain('Align title and save');
+  const [edited] = (await (await page.request.get(f.url + '/__redline/notes')).json()).notes;
+  expect(edited.id).toBe(item.id); expect(edited.targets.map((t: { id?: string; testid?: string }) => t.testid || t.id)).toEqual(['title', 'agent-save']);
+  expect(edited.drawings).toEqual(item.drawings);
+});
 
 test('injects the client and stays out of the way until opened', async ({ page }) => {
   await page.goto(f.url);
@@ -15,6 +60,30 @@ test('injects the client and stays out of the way until opened', async ({ page }
   await expect(ui(page, '.launcher')).toBeVisible();
   await expect(ui(page, '.launcher')).toHaveCSS('width', '32px');   // launcherSize default: medium
   await expect(ui(page, '.bar')).toBeHidden();
+});
+
+test('reorder a selection together, revise its colour, then remove only the colour edit', async ({ page }) => {
+  await openOverlay(page, f); await page.keyboard.press('e');
+  const save = page.getByTestId('agent-save'), publish = page.getByText('Publish', { exact: true }), last = page.getByTestId('agent-delete');
+  await mouseAt(page, save); await page.keyboard.down('Shift'); await mouseAt(page, publish); await page.keyboard.up('Shift');
+  const bg = await recorded(page, () => page.getByLabel('Background').fill('#123456'));
+  await page.getByLabel('Selection tool').selectOption('Reorder');
+  const a = (await save.boundingBox())!, b = (await last.boundingBox())!;
+  const order = await recorded(page, () => gesture(page, [a.x + 8, a.y + 5], [b.x + 8, b.y + 5]));
+  expect(order.changes?.map(c => [c.target, c.before, c.after])).toEqual([[0, '3', '4'], [1, '4', '5']]);
+  const buttons = page.locator('.card').first().locator('button');
+  await expect(buttons).toHaveText(['Delete', 'Save draft', 'Publish']);
+  await ui(page, '.bar button').filter({ hasText: 'Notes' }).click();
+  const card = ui(page, `[data-id="${bg.id}"]`);
+  await card.getByTitle('Edit', { exact: true }).click();
+  await card.locator('.revise-edit input[type=color]').first().fill('#ffffff');
+  await card.getByRole('button', { name: 'Save changes' }).click();
+  await expect(save).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(publish).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+  await card.getByTitle('Delete', { exact: true }).click(); await card.getByTitle('Delete', { exact: true }).click();
+  await expect(publish).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(card).toHaveCount(0);
+  await expect(buttons).toHaveText(['Delete', 'Save draft', 'Publish']);
 });
 
 test('never ends up in a printout: launcher, toolbar, pins and panel hide for print media', async ({ page }) => {
