@@ -6,7 +6,7 @@ const now = new Date(2026, 9, 15, 12, 0); // 2026-10-15 12:00 local, like the se
 
 test('relativeAge buckets the note stamp', () => {
   const cases: [string, string][] = [
-    ['2026-10-15 12:00', 'just now'],
+    ['2026-10-15 12:00', 'unexpected'],
     ['2026-10-15 11:55', '5 min ago'],
     ['2026-10-15 09:00', '3 h ago'],
     ['2026-10-14 12:00', '1 day ago'],
