@@ -164,7 +164,7 @@ test('text mode: rewrite in place → diff note', async ({ page }) => {
   await page.keyboard.press('t');
   await mouseAt(page, page.locator('p.lead'));
   await expect(ui(page, '.ed')).toBeFocused();
-  await page.keyboard.press('Control+A');
+  await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.type('Choose how your agent answers webhooks.');
   await page.keyboard.press('Enter');
   await expect(ui(page, '.pop .diff')).toBeVisible();
