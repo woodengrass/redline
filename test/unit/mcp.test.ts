@@ -1,16 +1,15 @@
 // `redline mcp` (D22): notes as MCP tools, through a running dev server (any store) or,
 // with none running, straight from the markdown.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { createInterface } from 'node:readline';
 import { runMcp } from '../../src/mcp.ts';
 import { createStore } from '../../src/server/store.ts';
+import type { Note } from '../../src/shared/types.ts';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
 
@@ -21,19 +20,31 @@ async function tmpRepo() {
 }
 
 /** An MCP client over in-memory pipes. */
-function client(opts: { root: string; url?: string }) {
+function client(opts: { root: string }) {
   const input = new PassThrough(), output = new PassThrough();
   const done = runMcp({ ...opts, cwd: opts.root, input, output, version: 'test' });
   const waiting = new Map<number, (m: Record<string, unknown>) => void>();
-  createInterface({ input: output }).on('line', l => { const m = JSON.parse(l); waiting.get(m.id)?.(m); });
+  const messages: { id?: number; method?: string; params?: unknown }[] = [];
+  createInterface({ input: output }).on('line', l => {
+    const m = JSON.parse(l);
+    messages.push(m);
+    waiting.get(m.id)?.(m);
+    waiting.delete(m.id);
+  });
   let id = 0;
+  const send = (message: object) => input.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
   const rpc = (method: string, params?: unknown) => new Promise<Record<string, unknown>>(res => {
     waiting.set(++id, res);
-    input.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    send({ id, method, params });
   });
-  const call = async (name: string, args: Record<string, unknown> = {}) =>
-    (await rpc('tools/call', { name, arguments: args })).result as { content: { type: string; text?: string; data?: string }[]; isError?: boolean };
-  return { rpc, call, close: () => { input.end(); return done; } };
+  const call = async (name: string, args: Record<string, unknown> = {}, progressToken?: number) =>
+    (await rpc('tools/call', { name, arguments: args, _meta: { progressToken } })).result as {
+      content: { type: string; text?: string; data?: string }[]; isError?: boolean;
+      structuredContent?: { url?: string; notes?: Note[] };
+    };
+  return { rpc, call, messages, get id() { return id; },
+    cancel: (requestId: number) => send({ method: 'notifications/cancelled', params: { requestId } }),
+    async close() { input.end(); await done; output.end(); } };
 }
 
 test('mcp: handshake and tools; without a dev server it works on the markdown directly', async () => {
@@ -71,4 +82,118 @@ test('mcp: handshake and tools; without a dev server it works on the markdown di
     assert.match(bad.content[0].text!, /no note with id nope/);
     assert.equal(((await c.rpc('nope/method')).error as { code: number }).code, -32601);
   } finally { await c.close(); }
+});
+
+async function liveReview(t: TestContext) {
+  const root = await tmpRepo();
+  const c = client({ root });
+  t.after(async () => { await c.close(); await fs.rm(root, { recursive: true, force: true }); });
+  const browser = process.env.BROWSER;
+  process.env.BROWSER = 'true';
+  const upstream = 'http://127.0.0.1:5199';
+  let url: string;
+  try {
+    const opened = await c.call('open_review', { url: upstream });
+    url = opened.structuredContent!.url!;
+  } finally {
+    if (browser === undefined) delete process.env.BROWSER;
+    else process.env.BROWSER = browser;
+  }
+  const note = await createStore({ root }).create({
+    note: { type: 'comment', page: '/', url: upstream, body: 'Use a shorter label.' },
+  });
+  async function post(route: string, body: object = {}) {
+    const response = await fetch(new URL(`/__redline/${route}`, url), {
+      method: 'POST', headers: { 'x-redline': '1', 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 200, await response.text());
+  }
+  const status = async () => (await fetch(new URL('/__redline/review', url))).json();
+  return { c, note, post, status };
+}
+
+test('mcp: the original wait receives a late submission while other calls still work', { timeout: 3_000 }, async t => {
+  const { c, note, post, status } = await liveReview(t);
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const waiting = c.call('wait_for_batch', {}, 0);
+  const requestId = c.id;
+  assert.match((await c.call('list_notes')).content[0].text!, /Use a shorter label/);
+  assert.equal((await status()).state, 'listening');
+  t.mock.timers.tick(21_000);
+  assert.match((await c.call('list_notes')).content[0].text!, /Use a shorter label/);
+  assert.equal(c.messages.some(m => m.id === requestId), false, 'list_notes must return while the original wait is still outstanding');
+  const progress = c.messages.find(m => m.method === 'notifications/progress');
+  assert.deepEqual(progress?.params, { progressToken: 0, progress: 1 });
+  await post('submit');
+  assert.equal((await waiting).structuredContent?.notes?.[0].id, note.id);
+  t.mock.timers.tick(30_000);
+  await c.rpc('ping');
+  assert.equal(c.messages.filter(m => m.method === 'notifications/progress').length, 1);
+});
+
+test('mcp: a batch submitted between a cancelled wait and its replacement is queued', { timeout: 3_000 }, async t => {
+  const { c, note, post, status } = await liveReview(t);
+  void c.call('wait_for_batch');
+  c.cancel(c.id);
+  await c.rpc('ping');
+  await post('submit');
+  assert.equal((await status()).queued, true);
+  assert.equal((await c.call('wait_for_batch')).structuredContent?.notes?.[0].id, note.id);
+  assert.equal((await status()).queued, false);
+});
+
+test('mcp: cancellation lets the next wait take over immediately', { timeout: 3_000 }, async t => {
+  const { c, note, post, status } = await liveReview(t);
+  void c.call('wait_for_batch');
+  const cancelledId = c.id;
+  await c.rpc('ping');
+  assert.equal((await status()).state, 'listening');
+  c.cancel(cancelledId);
+  await c.rpc('ping');
+  assert.notEqual((await status()).state, 'listening', 'the page must stop showing a cancelled listener');
+  const next = c.call('wait_for_batch');
+  await c.rpc('ping');
+  await post('submit');
+  assert.equal((await next).structuredContent?.notes?.[0].id, note.id);
+  assert.equal(c.messages.some(m => m.id === cancelledId), false);
+});
+
+test('mcp: cancelling as a queued batch is delivered cannot discard it', { timeout: 3_000 }, async t => {
+  const { c, note, post } = await liveReview(t);
+  await post('submit');
+  const first = c.call('wait_for_batch');
+  const firstId = c.id;
+  c.cancel(firstId);
+  const next = await c.call('wait_for_batch');
+  const delivered = c.messages.some(m => m.id === firstId) ? await first : next;
+  assert.equal(delivered.structuredContent?.notes?.[0].id, note.id, delivered.content[0].text);
+});
+
+test('mcp: a cancelled question keeps an answer received between calls', { timeout: 3_000 }, async t => {
+  const { c, post, status } = await liveReview(t);
+  await post('submit');
+  await c.call('wait_for_batch');
+  const question = 'Which label?';
+  void c.call('ask_user', { question });
+  const cancelledId = c.id;
+  c.cancel(cancelledId);
+  await c.rpc('ping');
+  assert.equal((await status()).question, question);
+  await post('answer', { answer: 'Count' });
+  const answered = await status();
+  assert.equal(answered.state, 'answered');
+  assert.equal(answered.question, '', 'the answer form must not remain visible after answering');
+  assert.deepEqual((await c.call('ask_user', { question })).structuredContent, { answer: 'Count' });
+  assert.equal(c.messages.some(m => m.id === cancelledId), false);
+});
+
+test('mcp: stdio disconnect closes a blocked review without writing its reply', { timeout: 3_000 }, async t => {
+  const { c, status } = await liveReview(t);
+  void c.call('wait_for_batch');
+  const requestId = c.id;
+  await c.rpc('ping');
+  assert.equal((await status()).state, 'listening');
+  await c.close();
+  assert.equal(c.messages.some(m => m.id === requestId), false);
+  await assert.rejects(status, /fetch failed/);
 });

@@ -1,6 +1,6 @@
 # Decisions
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 Active decisions retained below. Earlier framework, hosting, source-writer, package and agent-management decisions are superseded by D73–D75; their original text is in Git history.
 
@@ -27,10 +27,20 @@ Run alongside any local HTML-serving dev server. No project dependencies or buil
 Remove framework integrations, .NET, the remote hub, embedding, customization and extension APIs, source writers, voice, terminal/bridge packages and promotional apps. Keep annotations, markdown and screenshots. Supersedes D6, D19–D21, D24–D26, D30–D36, D40–D47, D49–D54, D60–D64 and D70–D71 wherever they prescribe those features.
 
 ## D75 — The existing coding session listens over stdio MCP
-An explicit page submission wakes a bounded wait with a versioned batch. Progress, questions, answers and completion go through that same session. The agent edits the source and finishes; the page reloads. No agent subprocess or model management. Supersedes D16/D22 setup, D37, D53–D59 and D66–D69 session management; retains D65's live-page queries.
+An explicit page submission wakes the agent with a versioned batch. Progress, questions, answers and completion go through that same session. The agent edits the source and finishes; the page reloads. No agent subprocess or model management. Supersedes D16/D22 setup, D37, D53–D59 and D66–D69 session management; retains D65's live-page queries. D78 supersedes the original short bounded wait.
 
 ## D76 — Additive batch fields; one instruction can span elements and document space
 Keep version 1 and the primary `target` for existing notes and pins. Add `targets`, `regions`, `drawings` and per-target `changes`; no parallel draft file or source patches. Use document coordinates so scrolling during selection does not mix coordinate systems.
 
 ## D77 — Replay intent, release only submitted previews
 The browser composes unfinished changes in markdown order over the page's own nodes and inline declarations. Re-resolve replaced nodes after DOM mutations; restore the underlying declaration or nodes when a preview is discarded. Finishing marks submitted differences as preview-finished before reloading; this is independent of checking the note or replying. An edit made after submission remains live. Edit mode stays active across a series of gestures; D15 still applies to the individual comment/text suggestion shortcuts.
+
+## D78 — Let the agent idle in one stdio MCP call (2026-12-11)
+Source: user
+
+Keep a single blocking call until the reviewer submits a batch or answers a question. Use standard MCP progress when the request provides a token; do not use client-specific push. Retry is a fallback for unusually long waits or a client cutoff. Release cancelled or disconnected waits and keep submissions and answers received between calls while the proxy is open. Supersedes the short bounded wait in D75.
+
+## D79 — Support OpenCode and Claude Code for review waits (2026-12-11)
+Source: user
+
+OpenCode is the primary client. Codex is out of scope because it has its own native browser-annotation feature.

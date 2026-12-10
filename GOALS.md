@@ -6,7 +6,7 @@
 - Direct edits applied live in the browser only (text, delete, move, resize, text/background colour, reorder, batch, undo/redo), recorded as before/after; the agent writes them into source.
 - Annotation: point, rectangle, freehand, arrow/line, text; compound notes; an input box appears right next to the selection.
 - Many edits and notes per page, each viewable/editable/undoable, submitted to the agent in one batch as structured data; results re-shown after the agent finishes; pending work survives HMR.
-- Agents: OpenCode first; attach to the user's existing agent session over MCP (listen mode) instead of starting one; wake it, show its status, answer its questions in the page; keep MCP open for Claude Code, Codex and others.
+- Agents: OpenCode first, with Claude Code also supported. Attach to the existing agent session over MCP; wake it on submission, show its status and answer its questions in the page.
 - Started by the agent when needed (`redline open <url>` / MCP tool): a local proxy in front of any dev server injects the overlay. Any framework, no project changes, light footprint.
 
 ## Non-goals

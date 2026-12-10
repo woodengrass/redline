@@ -22,7 +22,7 @@ export function reviewControls(ctx: Ctx) {
     try {
       const data = await (await fetch('/__redline/review')).json();
       status.textContent = [data.state, data.message].filter(Boolean).join(': ');
-      submit.disabled = !data.connected || data.queued || ['asking', 'working'].includes(data.state);
+      submit.disabled = !data.connected || data.queued || ['asking', 'answered', 'working'].includes(data.state);
       submit.title = data.connected ? 'Send all open notes from this app' : 'Ask the agent to open a review to submit a batch.';
       form.style.display = data.question ? '' : 'none';
       if (question.textContent !== data.question) { question.textContent = data.question; input.value = ''; }

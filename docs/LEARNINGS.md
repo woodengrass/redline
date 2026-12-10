@@ -24,3 +24,6 @@ An inline SVG background contained quoted attributes and an internal `url(%23g)`
 
 ## L52 — Pending Next.js edits could invalidate SSR hydration
 A cold load could fetch notes and replay their text over the server HTML before React had claimed it. A warm reload could hide the race. The Next.js boot markers identify the React region; replay waits for its target to have a committed fiber, even when hydration attaches it without a DOM mutation. `review.spec.ts` holds the hydration script during a reload, checks the original heading, then releases it and checks the pending preview.
+
+## L53 — A cancelled MCP call can still consume the next submission
+Ignoring `notifications/cancelled` left the old call waiting; it could take the next batch or answer even though the client was no longer listening. Release the waiter on cancellation, keep the queued data separate, and consume the result and write its reply in the same turn. The stdio tests in `mcp.test.ts` exercise replacement waits, data arriving between calls and cancellation during delivery.
