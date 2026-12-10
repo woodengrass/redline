@@ -3,7 +3,19 @@
 // of the markdown file; body, reply and done live in the markdown itself so an
 // agent (or a human) can edit them by hand.
 
-export type NoteType = 'comment' | 'sketch' | 'text';
+export type NoteType = 'comment' | 'sketch' | 'text' | 'edit';
+export type Rect = [number, number, number, number];
+export type Drawing =
+  | { t: 'rect' | 'arrow' | 'line'; x1: number; y1: number; x2: number; y2: number }
+  | { t: 'pen'; pts: [number, number][] }
+  | { t: 'text'; x: number; y: number; s: string };
+export type EditProperty = 'text' | 'display' | 'translate' | 'width' | 'height' | 'color' | 'background-color' | 'siblingIndex';
+export interface Change {
+  target: number; // index in targets
+  property: EditProperty;
+  before: string;
+  after: string;
+}
 
 export interface SourceLoc {
   file: string;   // repo-relative where we can tell, otherwise as reported by the framework
@@ -53,6 +65,11 @@ export interface Note {
   at: string;               // 'YYYY-MM-DD HH:MM'
   whole?: boolean;          // note about the whole page, no element
   target?: Target;
+  targets?: Target[];
+  regions?: Rect[]; // document coordinates, zero size for a point
+  drawings?: Drawing[]; // document coordinates
+  changes?: Change[];
+  previewFinished?: boolean;
   viewport?: [number, number, number]; // width, height, devicePixelRatio
   scroll?: [number, number];
   theme?: 'light' | 'dark';

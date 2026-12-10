@@ -14,7 +14,7 @@ export interface StoreOptions {
   dir?: string;     // folder for notes, relative to root (default .redline)
 }
 
-export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to'>> & { message?: NoteMessage };
+export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to' | 'targets' | 'regions' | 'drawings' | 'previewFinished'>> & { message?: NoteMessage };
 
 /** Keep only the fields a patch may carry, with the right types (the API takes them from the page). */
 export function cleanPatch(p: unknown): NotePatch {
@@ -26,6 +26,9 @@ export function cleanPatch(p: unknown): NotePatch {
   const body = typeof msg?.body === 'string' ? msg.body.trim().slice(0, 4000) : '';
   if (body) out.message = { body, kind: typeof msg!.kind === 'string' && /^[\w-]{1,20}$/.test(msg!.kind) ? msg!.kind : 'reviewer' };
   if (typeof src.done === 'boolean') out.done = src.done;
+  if (Array.isArray(src.targets)) out.targets = src.targets;
+  if (Array.isArray(src.regions)) out.regions = src.regions;
+  if (Array.isArray(src.drawings)) out.drawings = src.drawings;
   return out;
 }
 
@@ -161,6 +164,12 @@ export function createStore(opts: StoreOptions) {
         if (typeof patch.reply === 'string') n.reply = patch.reply;
         if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
         if (typeof patch.done === 'boolean') n.done = patch.done;
+        if (patch.previewFinished) n.previewFinished = true;
+        if (n.type === 'comment') {
+          if (patch.targets) { n.targets = patch.targets; n.target = patch.targets[0]; }
+          if (patch.regions) n.regions = patch.regions;
+          if (patch.drawings) n.drawings = patch.drawings;
+        }
         if (patch.message) n.messages = [...(Array.isArray(n.messages) ? n.messages : []), withTime(patch.message)];
         await writeFile(hit.file, hit.notes);
         await writeIndex();

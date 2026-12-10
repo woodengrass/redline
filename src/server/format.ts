@@ -23,18 +23,22 @@ const ASSET_RE = /^!\[(screenshot|sketch)\]\(.*\)\s*$/;
 export const PAGE_PREAMBLE = `<!--
   Local UI feedback. Each unchecked note contains the instruction, DOM locators,
   runtime source information when available, and optional screenshot and sketch paths.
+  Apply changes to source in order: each changes[].target indexes targets; before/after
+  describe text, deletion (display:none), movement, dimensions, colours or sibling index.
+  Interpret regions and drawings in document coordinates together with the instruction.
   Apply submitted notes, check the heading and add a one-line "> " reply. Ask via ask_user.
   Never edit or delete the <!-- redline … --> comment; never reorder notes.
 -->`;
 
 export { clip };
 
-const TYPE_LABEL: Record<Note['type'], string> = { comment: 'Comment', sketch: 'Sketch', text: 'Text change' };
+const TYPE_LABEL: Record<Note['type'], string> = { comment: 'Comment', sketch: 'Sketch', text: 'Text change', edit: 'Live edit' };
 
 export function headingFor(n: Note): string {
   const parts: string[] = [TYPE_LABEL[n.type] ?? n.type];
   const t = n.target;
-  if (n.whole || !t) parts.push('whole page');
+  if (n.targets || n.regions || n.drawings) parts.push(`${n.targets?.length ?? 0} elements, ${n.regions?.length ?? 0} regions, ${n.drawings?.length ?? 0} drawings`);
+  else if (n.whole || !t) parts.push('whole page');
   else {
     parts.push(`\`${t.tag ?? 'element'}\`` + (t.text ? ` “${clip(t.text, 50)}”` : ''));
     if (t.testid) parts.push(`[data-testid="${t.testid}"]`);

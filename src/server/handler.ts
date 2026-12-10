@@ -39,12 +39,14 @@ export async function openReview(address: string, root: string, cwd: string, con
         switch (route) {
           case '/notes': {
             const data = body as NewNoteRequest;
-            if (!data.note || !['comment', 'text', 'sketch'].includes(data.note.type) || typeof data.note.page !== 'string') return json(res, 400, { error: 'Invalid note' });
+            if (!data.note || !['comment', 'text', 'sketch', 'edit'].includes(data.note.type) || typeof data.note.page !== 'string') return json(res, 400, { error: 'Invalid note' });
             const page = new URL(data.note.url);
             data.note.url = new URL(address).origin + page.pathname + page.search + page.hash;
             data.note.app = app || undefined;
-            const source = data.note.target?.source;
-            if (source?.file) source.file = normaliseSource(source.file, root, cwd);
+            for (const target of [data.note.target, ...(data.note.targets ?? [])]) {
+              const source = target?.source;
+              if (source?.file) source.file = normaliseSource(source.file, root, cwd);
+            }
             await mkdir(store.base, { recursive: true });
             await writeFile(path.join(store.base, '.gitignore'), '*\n', { flag: 'wx' }).catch(e => { if (e.code !== 'EEXIST') throw e; });
             return json(res, 201, await store.create(data));

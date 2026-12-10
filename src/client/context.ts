@@ -15,7 +15,7 @@ export interface ToastAction { label: string; title?: string; primary?: boolean;
 export type Mode = 'idle' | 'text' | 'comment' | 'sketch';
 
 export interface Draft {
-  type: NoteType; el?: Element | null; whole?: boolean; x: number; y: number;
+  type: Exclude<NoteType, 'edit'>; el?: Element | null; whole?: boolean; x: number; y: number;
   from?: string; to?: string; sketch?: SketchLayer; editor?: HTMLElement;
   pos?: { x: number; y: number };     // where the popover was dragged to (D69): kept until the draft closes
 }

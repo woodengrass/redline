@@ -10,7 +10,7 @@ import { esc, h, safely, inFrame } from './dom.ts';
 import type { Ctx, Part } from './context.ts';
 import type { StoredNote } from './transport.ts';
 
-const TYPE_ICON: Record<NoteType, string> = { comment: '💬', text: 'T', sketch: '✎' };
+const TYPE_ICON: Record<NoteType, string> = { comment: '💬', text: 'T', sketch: '✎', edit: '↔' };
 
 export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
   const { el, state, config, transport, t } = ctx;

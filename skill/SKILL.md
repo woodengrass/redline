@@ -15,4 +15,6 @@ Last updated: 2026-12-10
 
 ## Markdown contract
 
+`targets` lists every element sharing an instruction. `regions` are document-space [x,y,width,height] rectangles; `drawings` carry endpoints, pen points or label text in the same coordinates. `changes` are ordered `{target, property, before, after}` entries; `target` indexes `targets`. Apply text as content, display:none as removal, translate as movement, width/height as size, color/background-color as colours, siblingIndex as zero-based sibling order. Choose the source-level implementation appropriate to the app rather than copying preview styles blindly.
+
 The authoritative files are `.redline/INDEX.md`, `.redline/pages/*.md` and `.redline/assets/`. Monorepo page names may include the app folder. Asset paths in a note are relative to its page file. Notes have a `### [ ]` heading, machine-readable HTML anchor comment, body, optional diff/asset lines and `> ` reply. If applying notes through files instead of MCP, tick the heading and add the reply. Keep anchor comments intact and preserve other notes and edits. Do not commit `.redline/`.

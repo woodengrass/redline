@@ -164,10 +164,11 @@ function tool(name: string, description: string, field?: string) {
 export async function runMcp(opts: { root: string; cwd: string; version?: string; input?: Readable; output?: Writable }) {
   let session: Awaited<ReturnType<typeof openReview>> | undefined;
   let opening = false;
+  let previewIds: string[] = [];
   const content = (value: unknown): Content[] => [{ type: 'text', text: JSON.stringify(value) }];
   const extra: ExtraTools = {
     tools: [tool('open_review', 'Open the local dev server with Redline in the browser.', 'url'),
-      tool('wait_for_batch', 'Wait for the reviewer to submit open notes. On timeout call again.'),
+      tool('wait_for_batch', 'Receive submitted notes. Apply each instruction across its targets, regions and drawings. For changes, use targets[change.target] and implement before → after in source: text, deletion, movement, size, colour or sibling order. On timeout call again.'),
       tool('report_progress', 'Display a progress message on the page.', 'message'),
       tool('ask_user', 'Show a question and wait for the answer. On timeout repeat the same question.', 'question'),
       tool('finish_batch', 'Show the final result and refresh the page.', 'message'),
@@ -186,9 +187,19 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
       if (!session) throw new Error('Call open_review first.');
       switch (name) {
         case 'close_review': session.close(); session = undefined; return content({ closed: true });
-        case 'wait_for_batch': return content(await session.review.listen());
+        case 'wait_for_batch': {
+          const batch = await session.review.listen();
+          if ('notes' in batch) previewIds = batch.notes.filter(n => n.type === 'edit').map(n => n.id);
+          return content(batch);
+        }
         case 'ask_user': return content(await session.review.ask(field('question')));
-        case 'report_progress': case 'finish_batch': session.review.report(field('message'), name === 'finish_batch'); return content(session.review.status());
+        case 'report_progress': case 'finish_batch': {
+          const message = field('message');
+          if (name === 'finish_batch' && session.review.status().state === 'working') {
+            for (const id of previewIds) await session.store.update(id, { previewFinished: true });
+          }
+          session.review.report(message, name === 'finish_batch'); return content(session.review.status());
+        }
         default: return liveTools({ ...session, notes: session.store.list }).call(name, args);
       }
     },
