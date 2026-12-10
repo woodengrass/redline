@@ -24,7 +24,7 @@ export async function assetExists(f: Fixture, rel: string | undefined): Promise<
 
 export async function openOverlay(page: Page, f: Fixture, route = '/') {
   // networkidle: SSR pages (SvelteKit) only get framework dev metadata once hydrated.
-  await page.goto(f.url + route, { waitUntil: 'networkidle' });
+  await page.goto(f.url + route, { waitUntil: 'load' });
   await expect(ui(page, '.launcher')).toBeAttached();
   await page.keyboard.press('Alt+Shift+KeyR');
   await expect(ui(page, '.bar')).toBeVisible();

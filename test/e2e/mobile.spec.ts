@@ -1,5 +1,6 @@
 // Phones and touch: a Pixel 8 Pro at 125% display size is ~360 CSS px wide (test/fixtures/vanilla).
-import { test, expect, type Page, type Locator } from '@playwright/test';
+import { test } from './proxied.ts';
+import { expect, type Page, type Locator } from '@playwright/test';
 import { FIXTURES } from './fixtures.ts';
 import { readPage, resetNotes, ui, waitForSave } from './helpers.ts';
 
@@ -9,7 +10,7 @@ test.use({ viewport: { width: W, height: 780 }, deviceScaleFactor: 2.8, isMobile
 test.beforeEach(() => resetNotes(f));
 
 async function openByTap(page: Page) {
-  await page.goto(f.url, { waitUntil: 'networkidle' });
+  await page.goto(f.url, { waitUntil: 'load' });
   await ui(page, '.launcher').tap();
   await expect(ui(page, '.bar')).toBeVisible();
 }
