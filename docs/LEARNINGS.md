@@ -27,3 +27,6 @@ A cold load could fetch notes and replay their text over the server HTML before 
 
 ## L53 — A cancelled MCP call can still consume the next submission
 Ignoring `notifications/cancelled` left the old call waiting; it could take the next batch or answer even though the client was no longer listening. Release the waiter on cancellation, keep the queued data separate, and consume the result and write its reply in the same turn. The stdio tests in `mcp.test.ts` exercise replacement waits, data arriving between calls and cancellation during delivery.
+
+## L54 — Next.js 16 rendered but blocked HMR and its dev-overlay font (2026-12-11)
+Next.js 16.4.5 trusts `localhost` by default. When it was started without trusting `127.0.0.1`, it rejected that hostname in `Origin` on both `/_next/hmr` and `/__nextjs_font/geist-latin.woff2`, even on direct access. The earlier passing review supplied `localhost` to `open_review`. `review.spec.ts` uses a Next dev server bound as `localhost` and opens it through a numeric upstream URL; it checks that Chrome loads Geist and refreshes a changed source heading while keeping the counter.

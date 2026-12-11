@@ -65,6 +65,37 @@ test('React refresh traverses the proxy websocket and preserves component state'
   });
 });
 
+test('Next refresh and dev fonts work through the proxy for an IP upstream URL', async ({ page }) => {
+  await withClient(async client => {
+    const fixture = upstreamFixtures.next;
+    const source = path.join(fixture.dir, 'app/page.js');
+    const original = await readFile(source, 'utf8');
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: fixture.url } });
+    const consoleMessages: string[] = [];
+    page.on('console', message => consoleMessages.push(message.text()));
+    await page.goto((opened.structuredContent as { url: string }).url);
+
+    const fontResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/__nextjs_font/geist-latin.woff2');
+    const fontStatus = await page.evaluate(async () => {
+      const font = new FontFace('Fixture Geist', 'url(/__nextjs_font/geist-latin.woff2)');
+      await font.load().catch(() => {});
+      return font.status;
+    });
+    expect.soft((await fontResponse).status()).toBe(200);
+    expect.soft(fontStatus).toBe('loaded');
+    await expect.poll(() => consoleMessages).toContain('[HMR] connected');
+
+    const counter = page.getByRole('button', { name: /^Clicked / });
+    await counter.click();
+    await expect(counter).toHaveText('Clicked 1');
+    try {
+      await writeFile(source, original.replace('Next fixture', 'Next live update'));
+      await expect(page.locator('h1')).toHaveText('Next live update');
+      await expect(counter).toHaveText('Clicked 1');
+    } finally { await writeFile(source, original); }
+  });
+});
+
 test('live previews leave the server HTML intact until React hydrates their targets', async ({ page }) => {
   await withClient(async client => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.react.url } });

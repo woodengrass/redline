@@ -49,3 +49,7 @@ OpenCode is the primary client. Codex is out of scope because it has its own nat
 Source: user
 
 Keep `node dist/cli.js mcp [project-directory]` as the sole entry point. The agent opens the proxy with `open_review`; the browser sends the batch through MCP. Retire standalone launch, the manual clipboard handoff and its browser exercise script. Replace the former panel action with **Submit batch**, sharing the toolbar's submission behavior, disabled states and tooltip.
+
+## D81 — Present one HTTP hostname for loopback dev servers (2026-12-11)
+
+Next.js 16.4.5 can reject HMR and fonts when it sees a numeric loopback origin. Send `localhost` in the upstream Host and translate only the review's own Origin and Referer to match. Keep the selected address for the connection and TLS identity, and translate redirects to either upstream spelling. This works without framework routes or changes to the reviewed project's allowlist.
