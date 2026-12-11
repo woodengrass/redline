@@ -26,6 +26,6 @@ export default defineConfig({
     url: f.url,
     reuseExistingServer: !process.env.CI,
     timeout: f.timeout ?? 120_000,
-    env: { ASTRO_TELEMETRY_DISABLED: '1' },
+  env: { ASTRO_TELEMETRY_DISABLED: '1', ...f.env },
   })),
 });

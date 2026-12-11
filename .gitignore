@@ -5,5 +5,7 @@ dist
 test-results
 playwright-report
 test/fixtures/sveltekit/.svelte-kit
+test/fixtures/next/.next
+test/fixtures/next/AGENTS.md
 .vite-cache
 .local
