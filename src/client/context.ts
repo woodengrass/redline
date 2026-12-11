@@ -66,6 +66,7 @@ export interface Ctx {
   setOpen(v: boolean): void;
   setMode(m: Mode): void;
   renderAll(): void;
+  syncLoop(hasPins: boolean): void;
   syncEditor(): void;
   editSelection(note: Note): void;
   releaseTextFocus(): void;
@@ -98,7 +99,7 @@ export interface Ctx {
   /** The gate or a toast next to a moved toolbar; the stylesheet's place otherwise. */
   placeNearBar(node: HTMLElement): void;
   /* pins.ts */
-  renderPins(): void;
+  renderPins(): boolean;
   targetOf(n: Note): Element | null;
   /* panel.ts */
   renderPanel(force?: boolean): void;

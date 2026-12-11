@@ -45,7 +45,6 @@ export class Life {
     target.addEventListener(type, fn, opts);
     this.add(() => target.removeEventListener(type, fn, opts));
   }
-  every(fn: () => void, ms: number) { const id = setInterval(fn, ms); this.add(() => clearInterval(id)); }
   end() {
     this.ended = true;
     for (const fn of this.fns.splice(0).reverse()) { try { fn(); } catch (err) { console.warn('[redline] unmount step failed:', err); } }

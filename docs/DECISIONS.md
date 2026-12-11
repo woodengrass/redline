@@ -57,3 +57,7 @@ Next.js 16.4.5 can reject HMR and fonts when it sees a numeric loopback origin. 
 ## D82 — Load the DOM screenshot renderer on the first DOM capture (2026-12-11)
 
 Serve the esbuild-split DOM renderer from the same loopback origin as the overlay. Pages that only browse, or only use native tab capture, do not download it. Keep the tab capture permission request in the direct user gesture; a first-use module fetch must not delay `getDisplayMedia`.
+
+## D83 — Run overlay refresh work only where it is needed (2026-12-11)
+
+Observe app layout only while live edit mode has element targets. Keep the pending-edit observer running when the toolbar is closed. Use same-document navigation events where supported and keep route polling on older browsers. Refresh pin geometry when there are pins to resolve, including when the launcher displays them with the toolbar closed. Closed toolbars still leave the page available to MCP queries and saved-note polling.

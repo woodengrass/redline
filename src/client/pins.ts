@@ -61,6 +61,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
       place(pinFor(n), n, r);
     }
     for (const [id, pin] of pinEls) if (!keep.has(id)) { pin.remove(); pinEls.delete(id); }
+    return list.length > 0;
   }
 
   function onPinHover(id: string, on: boolean) {

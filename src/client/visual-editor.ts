@@ -90,6 +90,7 @@ export function visualEditor(ctx: Ctx) {
   }
   function render() {
     if (!active) return;
+    watchLayout(selection.targets.length > 0);
     const selected = nodes().find(el => el !== null);
     if (selected && !picker.querySelector('[value=Reorder]')) picker.append(option('Reorder'));
     if (!selected) picker.querySelector('[value=Reorder]')?.remove();
@@ -328,19 +329,24 @@ export function visualEditor(ctx: Ctx) {
     if (open === active && page === ctx.page) return;
     active = open; layer.hidden = !active;
     if (page !== ctx.page) { redo = []; page = ctx.page; }
-    if (!active) return;
+    if (!active) { watchLayout(false); return; }
     try { selection = JSON.parse(sessionStorage.getItem(key()) ?? 'null') ?? empty(); } catch { selection = empty(); }
     surface.focus(); render();
   }
   ctx.life.on(window, 'scroll', () => { if (active) { draw(); place(); } }, true);
   ctx.life.on(window, 'resize', () => { if (active) { draw(); place(); } });
-  let frame = 0;
+  let frame = 0, observing = false;
   const layoutChanged = new MutationObserver(() => {
-    if (!active || drag || !count() || frame) return;
-    frame = requestAnimationFrame(() => { frame = 0; if (active) draw(); });
+    if (drag || frame) return;
+    frame = requestAnimationFrame(() => { frame = 0; draw(); });
   });
-  layoutChanged.observe(document.documentElement, { subtree: true, attributes: true, childList: true, characterData: true });
-  ctx.life.add(() => { layoutChanged.disconnect(); cancelAnimationFrame(frame); });
+  function watchLayout(watch: boolean) {
+    if (watch === observing) return;
+    observing = watch;
+    if (watch) layoutChanged.observe(document.documentElement, { subtree: true, attributes: true, childList: true, characterData: true });
+    else { layoutChanged.disconnect(); cancelAnimationFrame(frame); frame = 0; }
+  }
+  ctx.life.add(() => watchLayout(false));
   function editSelection(n: Note) {
     ctx.togglePanel(false);
     if (!active) ctx.setMode('edit');

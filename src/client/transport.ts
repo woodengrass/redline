@@ -37,16 +37,21 @@ export const transport = {
   assetUrl: (rel: string) => `${API_BASE}/assets/${rel.split('/').pop()}`,
   live(q: LiveQuery, on: LiveHandlers): LiveConnection {
     let id = '';
+    let latest = q;
     const es = new EventSource(`${API_BASE}/live?${new URLSearchParams({ ...q })}`);
+    const post = (p: string, body: object) => fetch(`${API_BASE}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-redline': '1' }, body: JSON.stringify(body) }).catch(() => {});
+    const publish = () => { if (id) void post('/live/moved', { conn: id, ...latest }); };
     es.addEventListener('open', () => on.up(true));
-    es.addEventListener('hello', e => { id = JSON.parse((e as MessageEvent).data).id; });
+    es.addEventListener('hello', e => {
+      id = JSON.parse((e as MessageEvent).data).id;
+      if (latest !== q) publish();
+    });
     es.addEventListener('ask', e => on.ask(JSON.parse((e as MessageEvent).data)));
     es.addEventListener('error', () => on.up(false));
-    const post = (p: string, body: object) => fetch(`${API_BASE}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-redline': '1' }, body: JSON.stringify(body) }).catch(() => {});
     return {
       close: () => es.close(),
       reply: (req, data) => void post('/live/reply', { conn: id, req, data }),
-      moved: q2 => { if (id) void post('/live/moved', { conn: id, ...q2 }); },
+      moved: q2 => { latest = q2; publish(); },
     };
   },
 };
