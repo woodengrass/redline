@@ -53,3 +53,7 @@ Keep `node dist/cli.js mcp [project-directory]` as the sole entry point. The age
 ## D81 — Present one HTTP hostname for loopback dev servers (2026-12-11)
 
 Next.js 16.4.5 can reject HMR and fonts when it sees a numeric loopback origin. Send `localhost` in the upstream Host and translate only the review's own Origin and Referer to match. Keep the selected address for the connection and TLS identity, and translate redirects to either upstream spelling. This works without framework routes or changes to the reviewed project's allowlist.
+
+## D82 — Load the DOM screenshot renderer on the first DOM capture (2026-12-11)
+
+Serve the esbuild-split DOM renderer from the same loopback origin as the overlay. Pages that only browse, or only use native tab capture, do not download it. Keep the tab capture permission request in the direct user gesture; a first-use module fetch must not delay `getDisplayMedia`.

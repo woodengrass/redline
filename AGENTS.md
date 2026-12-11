@@ -25,7 +25,7 @@ Keep docs current in the same change as behavior: update STATE and the relevant 
 
 ```sh
 npm ci                      # use the Node version in .nvmrc for development and tests
-npm run build               # dist/cli.js and the self-contained dist/client.js
+npm run build               # dist/cli.js, dist/client.js and the lazy DOM capture chunk
 npm run dev                 # rebuild on source changes
 npm run typecheck
 npm test                    # unit tests and documentation checks
