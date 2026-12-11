@@ -1,4 +1,4 @@
-// Small HTTP helpers shared by the dev-server handler and the remote store protocol.
+// Small HTTP helpers for the local proxy.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 

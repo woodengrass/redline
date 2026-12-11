@@ -24,7 +24,7 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 | **Reorder**, drag to a sibling | Move selected siblings together before/after the drop target. |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y on the canvas | Undo or redo a live edit; ordinary typing keeps the field's native undo. |
 
-Changes appear on the real page immediately but do not write source. Each gesture creates a separate item. **Notes** shows before/after values; use the pencil to revise an item, the target button to extend or retarget a comment, or the delete button twice to discard one item and its preview. Pending items reload from markdown; an unfinished selection and its instruction stay in this tab. If a component disappears, its preview waits until the locator can be resolved again.
+Changes appear on the real page immediately but do not write source. Each gesture creates a separate item. **Notes** shows before/after values; use the pencil to revise an item, the target button to extend or retarget a comment, or the delete button twice to discard one item and its preview. Pending items reload from markdown; an unfinished selection and its instruction stay in this tab. Closing the toolbar leaves pins and pending previews on the page. If a component disappears, its preview waits until the locator can be resolved again.
 
 ## MCP tools
 

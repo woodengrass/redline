@@ -16,9 +16,12 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Compound selection, marquee, regions, label/pen/arrow/line, retargeting, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
 | Browser text, colours, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts` |
 | Pending Next.js edits replay after React hydration | Delayed React hydration in `test/e2e/review.spec.ts`; Chrome 158 on a Next.js 16 dev site |
-| DOM screenshots preserve inline SVG backgrounds without requesting their internal fragments | `test/e2e/capture.spec.ts`; Chrome 158 on a Next.js 16 dev site |
+| Closed overlays skip outline observation and fast refresh on pages without pins; SPA navigation and HMR still update pins and pending previews | `test/e2e/review.spec.ts` |
+| DOM screenshots load the renderer on demand and preserve inline SVG backgrounds without requesting their internal fragments; tab capture skips that renderer | `test/e2e/capture.spec.ts` |
 
 The dev server remains independent. OpenCode and Claude Code can wait for batches and answers in a single tool call. The proxy and batch/question state live only in memory; saved notes and assets survive process exit. Browser target resolution uses runtime metadata and DOM locators. Framework-generated file locations are optional.
+
+Saved Markdown notes retain unrecognized anchor fields when rewritten, including metadata from retired integrations.
 
 Strict application CSP can prevent a same-origin overlay script from running. Absolute HMR URLs explicitly hard-coded in a dev server's config may connect directly to that server. Only local, trusted HTTPS upstream certificates are supported. DOM captures can miss video, cross-origin tiles and WebGL; use tab capture where available. Chromium is the tested browser.
 

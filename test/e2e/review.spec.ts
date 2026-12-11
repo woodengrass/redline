@@ -131,6 +131,55 @@ test('live previews leave the server HTML intact until React hydrates their targ
   });
 });
 
+test('a closed overlay drops fast timers and outline observation; an active selection still follows the page', async ({ page }) => {
+  await page.addInitScript(() => {
+    const browser: Window = window;
+    const intervals = new Map<number, number>();
+    const set = browser.setInterval, clear = browser.clearInterval;
+    browser.setInterval = (fn, delay = 0, ...args) => {
+      const id = set(fn, delay, ...args);
+      intervals.set(id, delay);
+      return id;
+    };
+    browser.clearInterval = id => { if (id !== undefined) intervals.delete(id); clear(id); };
+
+    const stats = { outlineAndPreviewCallbacks: 0, fastTimers: () => [...intervals.values()].filter(ms => ms <= 1000) };
+    Object.assign(window, { idleStats: stats });
+    const Observer = window.MutationObserver;
+    window.MutationObserver = class extends Observer {
+      constructor(fn: MutationCallback) {
+        super((records, observer) => {
+          if (records.some(r => r.attributeName === 'data-idle-probe')) stats.outlineAndPreviewCallbacks++;
+          fn(records, observer);
+        });
+      }
+    };
+  });
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.react.url } });
+    await page.goto((opened.structuredContent as { url: string }).url);
+    const launcher = ui(page, '.launcher');
+    await launcher.click();
+    await page.keyboard.press('e');
+    const heading = page.getByTestId('edit-heading');
+    const bounds = (await heading.boundingBox())!;
+    await page.mouse.click(bounds.x + 490, bounds.y + 10);
+    const handle = page.getByTitle('Drag to resize');
+    const top = (await handle.boundingBox())!.y;
+    await heading.evaluate(el => { el.style.translate = '0 30px'; });
+    await expect.poll(async () => (await handle.boundingBox())?.y).toBe(top + 30);
+
+    await page.keyboard.press('Alt+Shift+KeyR');
+    await expect(launcher).toBeVisible();
+    expect(await heading.evaluate(async el => {
+      const stats = (window as unknown as { idleStats: { outlineAndPreviewCallbacks: number; fastTimers(): number[] } }).idleStats;
+      el.setAttribute('data-idle-probe', 'closed');
+      await Promise.resolve(); // deliver the mutation before reading the counters
+      return { callbacks: stats.outlineAndPreviewCallbacks, fastTimers: stats.fastTimers() };
+    })).toEqual({ callbacks: 1, fastTimers: [] }); // only pending-edit replay still watches the DOM
+  });
+});
+
 test('React live edits survive refresh and reload, reach one batch and give way to the actual source', async ({ page }) => {
   await withClient(async client => {
     const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
@@ -181,12 +230,27 @@ test('React live edits survive refresh and reload, reach one batch and give way 
     await page.keyboard.press('Control+z'); await expect(count).toBeVisible();
     await recorded(page, () => page.keyboard.press('Control+Shift+z')); await expect(count).toBeHidden();
     try {
+      await page.keyboard.press('Alt+Shift+KeyR');
+      await expect(ui(page, '.launcher')).toBeVisible();
+      await page.evaluate(() => history.pushState({}, '', '/other-page'));
+      await expect(heading).toHaveText('Static heading');
+      await expect(ui(page, '.pin')).toHaveCount(0);
+      await page.evaluate(() => history.back());
+      await expect(heading).toHaveText('Preview');
+      await expect(ui(page, '.pin').first()).toBeVisible();
+
       const originalNode = await heading.elementHandle();
       await writeFile(source, original.replace('<h2 data-testid', '<h2 key="replacement" data-testid')
         .replace('Static heading', 'Source heading').replace('Fish &amp;', 'Beans &amp;'));
       await expect(page.getByTestId('edit-rich')).toContainText('Beans');
       await expect(heading).toHaveText('Preview');
       expect(await originalNode!.evaluate(node => node.isConnected)).toBe(false);
+      await expect(ui(page, '.pin').first()).toBeVisible();
+      await page.evaluate(() => { document.title = 'Review tab with the toolbar closed'; });
+      await expect.poll(async () => (await call('note_dom', { id: text.id })).content).toEqual([
+        expect.objectContaining({ text: expect.stringContaining('Review tab with the toolbar closed') }),
+      ]);
+      await ui(page, '.launcher').click(); await page.keyboard.press('e');
       await page.reload(); await expect(heading).toHaveText('Preview'); await expect(count).toBeHidden();
       await tool.selectOption('Point'); await page.mouse.click(760, 300);
       const instruction = page.getByLabel('Instruction', { exact: true });

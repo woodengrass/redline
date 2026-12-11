@@ -3,7 +3,7 @@
 // never sees a pick (picks happen on pointerup, L3).
 
 import { labelFor, textBlockFor } from './anchor.ts';
-import { isTyping, matchHotkey, safely } from './dom.ts';
+import { isTyping, matchHotkey } from './dom.ts';
 import type { Ctx } from './context.ts';
 
 export function installInput(ctx: Ctx) {
@@ -107,7 +107,7 @@ function onKey(ctx: Ctx, e: KeyboardEvent) {
   e.preventDefault(); e.stopImmediatePropagation();
 }
 
-/** Esc steps back one level: draft, mode, extension toolbar (its own popover first), panel, overlay. */
+/** Esc steps back one level: draft, mode, panel, overlay. */
 function escape(ctx: Ctx) {
   if (ctx.draft) ctx.cancelDraft();
   else if (ctx.state.mode !== 'idle') ctx.setMode('idle');

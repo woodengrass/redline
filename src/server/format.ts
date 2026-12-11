@@ -46,8 +46,9 @@ export function headingFor(n: Note): string {
     parts.push(`\`${t.tag ?? 'element'}\`` + (t.text ? ` “${clip(t.text, 50)}”` : ''));
     if (t.testid) parts.push(`[data-testid="${t.testid}"]`);
     else if (t.id) parts.push(`#${t.id}`);
-    // Text from CMS content: name the content and property rather than the template line.
-    if (t.cms?.property) parts.push(`CMS ${[t.cms.type, t.cms.content].filter(Boolean).join(' ') || 'content'}${t.cms.name ? ` “${clip(t.cms.name, 40)}”` : ''} › ${t.cms.property}`);
+    // Preserve the generated heading for saved notes from the removed CMS integration.
+    const { cms } = t as typeof t & { cms?: { property?: string; type?: string; content?: string; name?: string } };
+    if (cms?.property) parts.push(`CMS ${[cms.type, cms.content].filter(Boolean).join(' ') || 'content'}${cms.name ? ` “${clip(cms.name, 40)}”` : ''} › ${cms.property}`);
     else if (t.source) parts.push(t.source.file + (t.source.line ? `:${t.source.line}` : ''));
     else if (t.components?.length) parts.push(`<${t.components[0]}>`);
   }

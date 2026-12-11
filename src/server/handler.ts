@@ -21,7 +21,12 @@ export async function openReview(address: string, root: string, cwd: string) {
     const url = new URL(req.url!, 'http://localhost');
     const route = url.pathname.slice('/__redline'.length);
     if (req.method === 'GET' || req.method === 'HEAD') {
-      if (route === '/client.js') { res.setHeader('content-type', 'text/javascript'); res.end(await readFile(new URL('./client.js', import.meta.url))); return; }
+      if (route === '/client.js' || /^\/dom-capture-[A-Z0-9]{8}\.js$/.test(route)) {
+        const script = await readFile(new URL(`.${route}`, import.meta.url));
+        res.setHeader('content-type', 'text/javascript');
+        res.end(script);
+        return;
+      }
       if (route === '/config') return json(res, 200, { app, live: true });
       if (route === '/review') return json(res, 200, review.status());
       if (route === '/live') return live.open(req, res, url.searchParams);

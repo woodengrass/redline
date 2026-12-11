@@ -44,16 +44,19 @@ const pixels = (page: Page, note: SavedNote, [r, g, b]: number[], tol = 25) => p
 const PIN = [0xff, 0x2d, 0x55];
 
 test('an inline SVG background keeps its gradient without fetching the fragment', async ({ page }) => {
+  const fetched: string[] = [];
+  page.on('request', r => fetched.push(new URL(r.url()).pathname));
+  const overlayScripts = () => fetched.filter(p => p.startsWith('/__redline/') && p.endsWith('.js'));
   await openOverlay(page, f);
+  expect(overlayScripts()).toEqual(['/__redline/client.js']);
   await page.evaluate(() => {
     const tile = document.createElement('div');
     tile.style.cssText = 'position:fixed;left:300px;top:300px;width:60px;height:40px';
     tile.style.backgroundImage = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3ClinearGradient id='g'%3E%3Cstop stop-color='%2300c853'/%3E%3C/linearGradient%3E%3Crect width='100%25' height='100%25' fill='url(%23g)'/%3E%3C/svg%3E")`;
     document.body.append(tile);
   });
-  const fetched: string[] = [];
-  page.on('request', r => fetched.push(new URL(r.url()).pathname));
   const note = await comment(page, page.getByTestId('agent-save'), 'Keep the inline SVG background');
+  expect(overlayScripts()).toHaveLength(2);
   expect(fetched).not.toContain('/%23g');
   expect(await pixels(page, note, [0x00, 0xc8, 0x53])).toBeGreaterThan(1000);
 });
@@ -104,6 +107,11 @@ test('a slow save shows a spinner, then a word on big pages; a fast one shows ne
 });
 
 test('tab capture: another note\'s pin is not in the shot, even when the page paints slowly', async ({ page }) => {
+  const overlayScripts: string[] = [];
+  page.on('request', r => {
+    const p = new URL(r.url()).pathname;
+    if (p.startsWith('/__redline/') && p.endsWith('.js')) overlayScripts.push(p);
+  });
   await page.addInitScript(() => localStorage.setItem('redline:tabcapture', '1'));
   await openOverlay(page, f);
   await comment(page, page.getByTestId('agent-save'), 'First note, its pin stays on screen');
@@ -112,6 +120,7 @@ test('tab capture: another note\'s pin is not in the shot, even when the page pa
   // A whole-page note: no crop and no red outline, so any pin-coloured pixel is the pin.
   const note = await wholePageNote(page, 'Second note');
   expect(await pixels(page, note, PIN)).toBe(0);
+  expect(overlayScripts).toEqual(['/__redline/client.js']);
 });
 
 test('after a save the toolbar shows idle at once, even while the notes reload slowly', async ({ page }) => {

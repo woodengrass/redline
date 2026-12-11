@@ -21,7 +21,7 @@ export function cleanPatch(p: unknown): NotePatch {
   const src = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
   const out: NotePatch = {};
   for (const k of ['body', 'reply', 'to'] as const) if (typeof src[k] === 'string') out[k] = src[k] as string;
-  // A thread message: the body and a short kind word; the author is the server's to set (D52).
+  // A thread message: the body and a short kind word; the store sets the time.
   const msg = src.message as Record<string, unknown> | undefined;
   const body = typeof msg?.body === 'string' ? msg.body.trim().slice(0, 4000) : '';
   if (body) out.message = { body, kind: typeof msg!.kind === 'string' && /^[\w-]{1,20}$/.test(msg!.kind) ? msg!.kind : 'reviewer' };

@@ -5,7 +5,7 @@ Last updated: 2026-12-11
 Active decisions retained below. Earlier framework, hosting, source-writer, package and agent-management decisions are superseded by D73–D75; their original text is in Git history.
 
 ## D2 — Markdown is the source of truth, with JSON anchors in HTML comments; D3 — `.redline/` is gitignored (2026-10-13)
-- **Decision:** one `.md` per page; each note is a `### [ ]` heading, a `<!-- redline {json} -->` anchor, the body and a `> ` reply. No separate JSON store. **Why:** agents read, grep, diff and edit it directly; humans can read it. The format is modelled on an earlier in-house slide-review tool (a REVIEW.md checklist with sketches, applied by an agent skill), where it had already proven itself. **Revisit if:** concurrent multi-user editing is needed (D40 added remote stores). **D3:** `redline init` adds `.redline/` to `.gitignore` (user call): feedback is a local work queue, merge collisions on shared markdown would be painful, and team knowledge belongs elsewhere.
+- **Decision:** one `.md` per page; each note is a `### [ ]` heading, a `<!-- redline {json} -->` anchor, the body and a `> ` reply. No separate JSON store. **Why:** agents read, grep, diff and edit it directly; humans can read it. The format is modelled on an earlier in-house slide-review tool (a REVIEW.md checklist with sketches, applied by an agent skill), where it had already proven itself. **D3:** Feedback is a local work queue: the proxy creates `.redline/.gitignore` so its files stay untracked.
 
 ## D8 — DOM screenshots by default, tab capture opt-in (2026-10-13)
 - **Decision:** modern-screenshot renders the viewport (page and inner scroll offsets recreated); a panel toggle switches to `getDisplayMedia`. **Why:** no prompt in the common case; tab capture is pixel-perfect (WebGL, maps) but Chrome asks once per page load.
@@ -17,7 +17,7 @@ Active decisions retained below. Earlier framework, hosting, source-writer, pack
 ## D15 — Saving a note returns to idle (2026-10-15)
 - **Decision:** after saving a comment or text note the mode goes back to idle (sketch already did); cancelling keeps the mode, which usually means re-picking. **Why:** staying in comment mode made the next tap another note instead of using the app (open a menu, navigate); `C` starts the next one. **Revisit if:** people batch many comments in a row and ask for a "keep mode" option.
 ## D17 — Monorepos: one `.redline/` at the repo root, notes tagged per app (2026-10-15)
-- **Decision:** root stays the nearest `.git`. Each handler derives `app` = its dev server folder relative to root (`apps/web`; option `app` overrides). The server stamps it on new notes, page files get an app prefix (`apps-web--index.md`), INDEX.md gains an App column, and the overlay pins/numbers only its own app's notes. `init` installs at the repo root unless `--here`. **Why:** agents usually run at the repo root and need one inbox; repo-relative source paths also cover shared packages. A `.redline/` per app would split the inbox and need per-app guides. Single-app repos keep `app: ""` and their old file names. **Revisit if:** two dev servers serve the same app folder (e.g. Storybook + app) and should be told apart; set `app` explicitly meanwhile.
+- **Decision:** root stays the nearest `.git`. Each handler derives `app` from its dev server folder relative to root (`apps/web`). The server stamps it on new notes, page files get an app prefix (`apps-web--index.md`), INDEX.md gains an App column, and the overlay pins/numbers only its own app's notes. **Why:** agents usually run at the repo root and need one inbox; repo-relative source paths also cover shared packages. A `.redline/` per app would split the inbox and need per-app guides. Single-app repos keep their old file names.
 ## D18 — No hint line above the toolbar; extras in tooltips (2026-10-15)
 - **Decision:** no per-mode hint over the page; buttons show their keys, tooltips carry Alt+click = parent, Shift+click = whole page, Ctrl+Z, Esc, and the popover's **↑ Parent** / **Page** cover touch. **Why:** it repeated the key labels and sat over the app. **Revisit if:** new users miss the modifiers (then a one-time tip).
 ## D73 — A loopback proxy is the only launch model
@@ -53,3 +53,11 @@ Keep `node dist/cli.js mcp [project-directory]` as the sole entry point. The age
 ## D81 — Present one HTTP hostname for loopback dev servers (2026-12-11)
 
 Next.js 16.4.5 can reject HMR and fonts when it sees a numeric loopback origin. Send `localhost` in the upstream Host and translate only the review's own Origin and Referer to match. Keep the selected address for the connection and TLS identity, and translate redirects to either upstream spelling. This works without framework routes or changes to the reviewed project's allowlist.
+
+## D82 — Load the DOM screenshot renderer on the first DOM capture (2026-12-11)
+
+Serve the esbuild-split DOM renderer from the same loopback origin as the overlay. Pages that only browse, or only use native tab capture, do not download it. Keep the tab capture permission request in the direct user gesture; a first-use module fetch must not delay `getDisplayMedia`.
+
+## D83 — Run overlay refresh work only where it is needed (2026-12-11)
+
+Observe app layout only while live edit mode has element targets. Keep the pending-edit observer running when the toolbar is closed. Use same-document navigation events where supported and keep route polling on older browsers. Refresh pin geometry when there are pins to resolve, including when the launcher displays them with the toolbar closed. Closed toolbars still leave the page available to MCP queries and saved-note polling.

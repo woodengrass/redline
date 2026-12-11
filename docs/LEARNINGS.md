@@ -30,3 +30,6 @@ Ignoring `notifications/cancelled` left the old call waiting; it could take the 
 
 ## L54 — Next.js 16 rendered but blocked HMR and its dev-overlay font (2026-12-11)
 Next.js 16.4.5 trusts `localhost` by default. When it was started without trusting `127.0.0.1`, it rejected that hostname in `Origin` on both `/_next/hmr` and `/__nextjs_font/geist-latin.woff2`, even on direct access. The earlier passing review supplied `localhost` to `open_review`. `review.spec.ts` uses a Next dev server bound as `localhost` and opens it through a numeric upstream URL; it checks that Chrome loads Geist and refreshes a changed source heading while keeping the counter.
+
+## L55 — Closing the toolbar leaves pins and pending previews live (2026-12-11)
+Pin targets can disappear and reappear on HMR, so geometry refresh depends on notes that could have pins, even when none currently resolve. Edit outlines have a separate observer from pending edits: stop the outline observer when the selection closes, but keep replay running for app DOM replacements and delayed hydration. `review.spec.ts` checks both the idle observers and the previews and pins across a route change and HMR with the toolbar closed.

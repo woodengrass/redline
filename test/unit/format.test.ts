@@ -32,14 +32,15 @@ test('round-trips notes through markdown', () => {
   assert.deepEqual(back, notes);
 });
 
-test('target.extra (host context, v6) and composition CMS fields round-trip; agent edits keep them', () => {
-  const n = base({ body: 'Shorter', target: { tag: 'h2', text: 'Story', cms: { content: '5', property: 'Heading', node: 'n-1', nodeType: 'Hero' },
-    extra: { epiProperty: 'MainBody', blockId: 117, flag: false, label: 'a -- b' } } });
-  const md = serializePage('/agents', undefined, [n]);
-  assert.deepEqual(parsePage(md), [n]);
-  const [ticked] = parsePage(md.replace(/^### \[ \]/m, '### [x]').replace('Shorter\n', 'Shorter\n\n> Done.\n'));
-  assert.deepEqual(ticked.target?.extra, n.target!.extra);
-  assert.equal(ticked.reply, 'Done.');
+test('saved notes keep legacy target metadata and their heading', () => {
+  const target = { tag: 'h2', text: 'Story', cms: { content: '5', property: 'Heading', node: 'n-1' }, extra: { label: 'a -- b' } };
+  const anchor = { ...base({}), target };
+  const heading = '### [x] Comment · `h2` “Story” · CMS 5 › Heading';
+  const [note] = parsePage(`${heading}\n<!-- redline ${JSON.stringify(anchor)} -->\n\nShorter\n\n> Done.\n`);
+  assert.deepEqual(note, { ...anchor, body: 'Shorter', reply: 'Done.', done: true });
+  const rewritten = serializePage('/agents', undefined, [note]);
+  assert.ok(rewritten.includes(`${heading}\n`));
+  assert.deepEqual(parsePage(rewritten), [note]);
 });
 
 test('keeps agent edits: ticked box, replies, CRLF', () => {

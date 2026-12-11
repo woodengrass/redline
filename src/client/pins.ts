@@ -2,7 +2,7 @@
 
 import type { Note } from '../shared/types.ts';
 import { clip, resolve } from './anchor.ts';
-import { esc, h, safely } from './dom.ts';
+import { esc, h } from './dom.ts';
 import type { Part } from './context.ts';
 
 export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
@@ -61,6 +61,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
       place(pinFor(n), n, r);
     }
     for (const [id, pin] of pinEls) if (!keep.has(id)) { pin.remove(); pinEls.delete(id); }
+    return list.length > 0;
   }
 
   function onPinHover(id: string, on: boolean) {

@@ -1,6 +1,6 @@
 // The launcher button, the toolbar, the hover highlight, and the panel's footprint.
 
-import { esc, h, safely } from './dom.ts';
+import { esc, h } from './dom.ts';
 import { ICON, type Mode, type Part } from './context.ts';
 
 export const barPart: Part<'renderBar' | 'renderLauncher' | 'syncPanel' | 'panelState' | 'showHl' | 'hideHl'> = ctx => {

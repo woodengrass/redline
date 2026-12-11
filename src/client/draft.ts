@@ -147,7 +147,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
       ok = true;
     } catch (err) {
       stopNotice();
-      ctx.toast(t('saveFailed', { error: ctx.fail('create', err).message }), true, 5000);
+      ctx.toast(t('saveFailed', { error: err instanceof Error ? err.message : String(err) }), true, 5000);
       if (d.editor) d.editor.style.visibility = '';
     } finally {
       ctx.busy = false;
