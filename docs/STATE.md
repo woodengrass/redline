@@ -8,6 +8,7 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 |---|---|
 | Static HTML injection; element and page comments, text suggestions, sketches, screenshots, mobile input and notes panel | `test/e2e/overlay.spec.ts`, `mobile.spec.ts`, `capture.spec.ts` |
 | React/Vite HMR through the proxy WebSocket without losing the app counter | `test/e2e/review.spec.ts` |
+| Next.js 16 HMR through a loopback IP URL without losing the app counter; dev-overlay font loads | `test/e2e/review.spec.ts`; Chrome 158 on a Next.js 16 dev site |
 | SSR SvelteKit review: stdio client opens proxy, receives a batch from the Notes panel, posts progress, asks a question and finishes | `test/e2e/review.spec.ts` |
 | Long stdio waits keep other tools responsive, send tokened progress and release on cancellation; batches and answers can arrive between calls | `test/unit/mcp.test.ts` |
 | Redirects, cookie headers, compressed pages and streaming SSE | `test/unit/proxy.test.ts` |

@@ -18,3 +18,5 @@ Each element target has DOM evidence: selector, XPath, test id when present, tag
 Source metadata depends on framework version, mode and what the framework leaves on the DOM. Use the component names, test id and surrounding text to find the code when file or line is absent. Redline never needs a compiler plugin.
 
 On Next.js, pending live edits to server-rendered targets replay after React commits those targets. Comments and text suggestions do not mutate server-rendered content.
+
+Next.js 16 hot reload and its dev-overlay fonts work through the proxy when the dev URL uses either `localhost` or a loopback IP. Redline sends `localhost` as the upstream HTTP hostname and connects to the supplied address. No `allowedDevOrigins` entry is needed.

@@ -11,15 +11,19 @@ export async function openProxy(address: string, api: (req: IncomingMessage, res
   if (!['http:', 'https:'].includes(target.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname))
     throw new Error('Choose a local http:// or https:// dev server.');
   const transport = target.protocol === 'https:' ? https : http;
+  // Keep dialing the supplied address; some dev servers only trust the localhost HTTP origin.
+  const upstreamOrigin = new URL(target.origin);
+  upstreamOrigin.hostname = 'localhost';
+  const servername = target.hostname === 'localhost' ? 'localhost' : ''; // Keep TLS identity tied to the dialed address.
   const sockets = new Set<Socket>();
   let origin = '';
   function forward(req: IncomingMessage) {
-    const headers = { ...req.headers, host: target.host };
-    if (headers.origin === origin) headers.origin = target.origin;
-    if (headers.referer?.startsWith(origin + '/')) headers.referer = target.origin + headers.referer.slice(origin.length);
+    const headers = { ...req.headers, host: upstreamOrigin.host };
+    if (headers.origin === origin) headers.origin = upstreamOrigin.origin;
+    if (headers.referer?.startsWith(origin + '/')) headers.referer = upstreamOrigin.origin + headers.referer.slice(origin.length);
     // Negotiate only encodings we can decode when the response turns out to be HTML.
     if (headers['accept-encoding']) headers['accept-encoding'] = 'gzip, deflate, br';
-    return transport.request(target, { path: req.url, method: req.method, headers });
+    return transport.request(target, { path: req.url, method: req.method, headers, servername });
   }
   const server = http.createServer(async (req, res) => {
     try {
@@ -33,7 +37,8 @@ export async function openProxy(address: string, api: (req: IncomingMessage, res
           const headers = { ...incoming.headers };
           if (headers.location) {
             const location = new URL(headers.location, target.origin + req.url);
-            if (location.origin === target.origin) headers.location = origin + location.pathname + location.search + location.hash;
+            if (location.origin === target.origin || location.origin === upstreamOrigin.origin)
+              headers.location = origin + location.pathname + location.search + location.hash;
           }
           if (headers['set-cookie']) headers['set-cookie'] = headers['set-cookie'].map(c => c.replace(/;\s*domain=[^;]*/ig, ''));
           const status = incoming.statusCode ?? 502;
