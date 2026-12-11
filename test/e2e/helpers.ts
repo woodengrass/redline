@@ -1,10 +1,25 @@
 import { expect, type Page, type Locator } from '@playwright/test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { promises as fs } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { Note } from '../../src/shared/types.ts';
-import type { Fixture } from './fixtures.ts';
+import { cli, type Fixture } from './fixtures.ts';
 
 export type SavedNote = Note & { file: string };
+
+export async function withClient(run: (client: Client, dir: string) => Promise<void>) {
+  const dir = await fs.mkdtemp(path.join(tmpdir(), 'redline-review-'));
+  const client = new Client({ name: 'reviewer', version: '1' });
+  try {
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', dir], env: { BROWSER: 'true' } }));
+    await run(client, dir);
+  } finally {
+    try { await client.close(); }
+    finally { await fs.rm(dir, { recursive: true, force: true }); }
+  }
+}
 
 /** Overlay UI. Playwright's CSS locators pierce the open shadow root. */
 export const ui = (page: Page, sel: string): Locator => page.locator('redline-root').locator(sel);

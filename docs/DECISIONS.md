@@ -44,3 +44,8 @@ Keep a single blocking call until the reviewer submits a batch or answers a ques
 Source: user
 
 OpenCode is the primary client. Codex is out of scope because it has its own native browser-annotation feature.
+
+## D80 — Reviews run only through the coding agent's stdio MCP connection (2026-12-11)
+Source: user
+
+Keep `node dist/cli.js mcp [project-directory]` as the sole entry point. The agent opens the proxy with `open_review`; the browser sends the batch through MCP. Retire standalone launch, the manual clipboard handoff and its browser exercise script. Replace the former panel action with **Submit batch**, sharing the toolbar's submission behavior, disabled states and tooltip.

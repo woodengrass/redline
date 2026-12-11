@@ -5,7 +5,7 @@ Last updated: 2026-12-11
 1. Ask the connected agent to open a local app URL. Use the browser tab opened on the proxy address.
 2. Open the toolbar with the launcher or **Alt+Shift+R**. Press **C**, hover, then click to comment. Alt+click picks a parent; Shift+click picks the whole page. Type the instruction and Ctrl/Cmd+Enter to save.
 3. **T** suggests replacement text. Enter confirms the edit for a note. **S** draws a sketch: box, arrow, pen or text, with colour and undo. Attach a screenshot if helpful. **N** lists notes; edit, reply, reopen or remove them there.
-4. **Submit batch** sends the open notes across this app's pages, as they were at submission. The status changes from listening to working. Answer agent questions in the form on the page. Completion reloads the page and re-resolves pins against the actual app.
+4. **Submit batch** in the toolbar or Notes panel sends the open notes across this app's pages, as they were at submission. The status changes from listening to working and both buttons are disabled while the agent works. Answer agent questions in the form on the page. Completion reloads the page and re-resolves pins against the actual app.
 
 ## Edit the page directly
 
@@ -45,4 +45,4 @@ Leave the wait open while reviewing. If it ends without a result, call `wait_for
 
 Compound items add `targets`, document-space `regions` (`[x,y,width,height]`, zero-size for a point) and `drawings` (arrow/line endpoints, pen points, or positioned label text). `target` remains the first element for older readers. An `edit` has ordered `changes`: `{target: 0, property: "text", before: "Send", after: "Publish"}` addresses `targets[0]`. Movement is `translate`, size is `width`/`height`, colours are `color`/`background-color`, deletion is `display: none`, and `siblingIndex` is the zero-based element index under the same parent. Preserve the intent, using the app's components and styles.
 
-Markdown under `.redline/pages/` stays authoritative. Asset paths are relative to the page file. Ticking `### [x]` and writing a `> ` reply by hand also updates the overlay. `finish_batch` reports the batch result; close individual notes with `update_note`. A standalone CLI review also supports the panel's **Copy prompt** for handing notes to an agent manually.
+Markdown under `.redline/pages/` stays authoritative. Asset paths are relative to the page file. Ticking `### [x]` and writing a `> ` reply by hand also updates the overlay. `finish_batch` reports the batch result; close individual notes with `update_note`.

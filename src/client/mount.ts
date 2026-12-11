@@ -14,6 +14,7 @@ import { ICON, type Ctx, type Layers, type Mode, type ViewState } from './contex
 import type { OverlayConfig } from './options.ts';
 import { translator, type Translate } from './strings.ts';
 import { toastPart } from './toast.ts';
+import { reviewPart } from './review.ts';
 import { barPart } from './bar.ts';
 import { pinsPart } from './pins.ts';
 import { panelPart } from './panel.ts';
@@ -63,7 +64,7 @@ export async function mount() {
   } as Partial<Ctx> as Ctx;
 
   Object.assign(ctx, core(ctx, keyNow));
-  Object.assign(ctx, toastPart(ctx), barPart(ctx), pinsPart(ctx), panelPart(ctx), draftPart(ctx), textPart(ctx), sketchPart(ctx), dragPart(ctx));
+  Object.assign(ctx, toastPart(ctx), reviewPart(ctx), barPart(ctx), pinsPart(ctx), panelPart(ctx), draftPart(ctx), textPart(ctx), sketchPart(ctx), dragPart(ctx));
   Object.assign(ctx, visualEditor(ctx));
   installInput(ctx);
   startLoop(ctx);

@@ -1,9 +1,20 @@
 import { h } from './dom.ts';
-import type { Ctx } from './context.ts';
+import type { Part } from './context.ts';
 
-export function reviewControls(ctx: Ctx) {
+export const reviewPart: Part<'review'> = ctx => {
+  const connectedTitle = 'Send all open notes from this app';
+  const disconnectedTitle = 'Ask the agent to open a review to submit a batch.';
   const status = h('span', { role: 'status' }, 'not connected');
-  const submit = h('button', { title: 'Send all open notes from this app', onclick: () => post('submit', {}) }, 'Submit batch');
+  const submitButton = (className?: string) => h('button', {
+    class: className, title: disconnectedTitle, disabled: true, onclick: () => post('submit', {}),
+  }, 'Submit batch');
+  const toolbarSubmit = submitButton(), panelSubmit = submitButton('btn primary');
+  function setSubmitState(connected: boolean, blocked = false) {
+    for (const button of [toolbarSubmit, panelSubmit]) {
+      button.disabled = !connected || blocked;
+      button.title = connected ? connectedTitle : disconnectedTitle;
+    }
+  }
   const question = h('label');
   const input = h('input', { 'aria-label': 'Answer' });
   const form = h('form', { class: 'review-question', style: 'display:none', onsubmit: (event: Event) => {
@@ -20,18 +31,22 @@ export function reviewControls(ctx: Ctx) {
   }
   async function refresh() {
     try {
-      const data = await (await fetch('/__redline/review')).json();
+      const response = await fetch('/__redline/review');
+      if (!response.ok) throw new Error('Review not connected');
+      const data = await response.json();
       status.textContent = [data.state, data.message].filter(Boolean).join(': ');
-      submit.disabled = !data.connected || data.queued || ['asking', 'answered', 'working'].includes(data.state);
-      submit.title = data.connected ? 'Send all open notes from this app' : 'Ask the agent to open a review to submit a batch.';
+      setSubmitState(true, data.queued || ['asking', 'answered', 'working'].includes(data.state));
       form.style.display = data.question ? '' : 'none';
       if (question.textContent !== data.question) { question.textContent = data.question; input.value = ''; }
       if (!ctx.busy && data.revision > Number(sessionStorage.getItem('redline:revision'))) {
         sessionStorage.setItem('redline:revision', String(data.revision)); location.reload();
       }
-    } catch { status.textContent = 'not connected'; }
+    } catch {
+      status.textContent = 'not connected';
+      setSubmitState(false);
+    }
   }
   const poll = async () => { await refresh(); if (!ctx.life.ended) setTimeout(poll, 800); };
   void poll();
-  return h('span', { class: 'review' }, submit, status);
-}
+  return { review: { toolbar: h('span', { class: 'review' }, toolbarSubmit, status), panelSubmit } };
+};

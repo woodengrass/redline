@@ -1,22 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import os from 'node:os';
-import { cli, upstreamFixtures } from './fixtures.ts';
-import { comment, gesture, recorded, ui } from './helpers.ts';
+import { upstreamFixtures } from './fixtures.ts';
+import { comment, gesture, recorded, ui, withClient } from './helpers.ts';
 
-async function withClient(run: (client: Client, dir: string) => Promise<void>) {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'redline-review-'));
-  const client = new Client({ name: 'reviewer', version: '1' });
-  try {
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp', dir], env: { BROWSER: 'true' } }));
-    await run(client, dir);
-  } finally { await client.close(); await rm(dir, { recursive: true, force: true }); }
-}
-
-test('SvelteKit SSR review wakes the waiting agent, delivers the answer and refreshes on completion', async ({ page }) => {
+test('SvelteKit SSR review submits from Notes, delivers the answer and refreshes on completion', async ({ page }) => {
   await withClient(async (client, dir) => {
     const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
     const opened = await call('open_review', { url: upstreamFixtures.sveltekit.url });
@@ -34,11 +22,17 @@ test('SvelteKit SSR review wakes the waiting agent, delivers the answer and refr
     await page.getByLabel('Replacement text').fill('Review title');
     const live = await recorded(page, () => page.keyboard.press('Enter'));
     await expect(svelteTitle).toHaveText('Review title');
-    await page.getByRole('button', { name: 'Submit batch' }).click();
+    await ui(page, '.bar').getByRole('button', { name: /Notes/ }).click();
+    const panelSubmit = ui(page, '.panel').getByRole('button', { name: 'Submit batch' });
+    const toolbarSubmit = ui(page, '.bar').getByRole('button', { name: 'Submit batch' });
+    await expect(panelSubmit).toHaveAttribute('title', 'Send all open notes from this app');
+    await panelSubmit.click();
     expect((await waiting).structuredContent).toMatchObject({ version: 1, notes: [
       { id: saved.id, body: 'Use a shorter label', target: { testid: 'card-action' }, screenshot: saved.screenshot },
       { id: live.id, changes: [{ target: 0, property: 'text', before: 'SvelteKit fixture', after: 'Review title' }] },
     ] });
+    await expect(panelSubmit).toBeDisabled();
+    await expect(toolbarSubmit).toBeDisabled();
     await call('report_progress', { message: 'Editing label' });
     await expect(ui(page, '[role=status]')).toHaveText('working: Editing label');
     const question = call('ask_user', { question: 'Which word?' });
