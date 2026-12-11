@@ -112,9 +112,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
       m.body));
   }
 
-  // A store with threads (`transport.message`) gets a reply box on every card.
   function replyBox(n: StoredNote) {
-    if (!transport.message) return null;
     const ta = h('textarea', { class: 'reply-box', rows: '1', placeholder: t('replyPlaceholder') });
     const go = async () => {
       const body = ta.value.trim();

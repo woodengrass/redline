@@ -7,7 +7,7 @@ import { h, inFrame, Life, storage } from './dom.ts';
 import { captureErrors } from './errors.ts';
 import { shieldApp } from './shield.ts';
 import { CSS } from './styles.ts';
-import { httpTransport, type LiveConnection, type LiveQuery, type StoredNote } from './transport.ts';
+import { transport, type LiveConnection, type LiveQuery, type StoredNote } from './transport.ts';
 import { gatedFeed } from './feed.ts';
 import { answer } from './live.ts';
 import { ICON, type Ctx, type Layers, type Mode, type ViewState } from './context.ts';
@@ -28,7 +28,6 @@ import { visualEditor } from './visual-editor.ts';
 const DEFAULTS: OverlayConfig = { hotkey: 'alt+shift+r', launcher: true, draggable: true, dir: '.redline' };
 
 export async function mount() {
-  const transport = httpTransport();
   const ns = 'redline';
   const life = new Life();
   let fetched: Partial<OverlayConfig> = {};
@@ -142,7 +141,6 @@ function core(ctx: Ctx, keyNow: () => string) {
     return true;
   }
   async function sendMessage(id: string, body: string) {
-    if (!ctx.transport.message) return false;
     try { await ctx.transport.message(id, body); }
     catch (e) { ctx.toast(ctx.t('sendFailed', { error: errorMessage(e) }), true); return false; }
     await poll(true);
@@ -218,9 +216,9 @@ function startLoop(ctx: Ctx) {
   const t = ctx.transport;
   let conn: LiveConnection | null = null, sent = '';
   const where = (): LiveQuery => ({ page: ctx.page, path: location.pathname + location.search, title: document.title });
-  const feed = ctx.config.live && t.live && !inFrame() ? gatedFeed({
+  const feed = ctx.config.live && !inFrame() ? gatedFeed({
     open(up) {
-      const c: LiveConnection = t.live!(where(), {
+      const c: LiveConnection = t.live(where(), {
         up,
         ask: a => c.reply(a.req, answer(a, ctx.errors)),
       });

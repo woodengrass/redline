@@ -9,7 +9,7 @@ import type { Mark } from './capture.ts';
 import type { SketchLayer } from './sketch.ts';
 import type { OverlayConfig } from './options.ts';
 import type { Translate } from './strings.ts';
-import type { RedlineTransport, StoredNote } from './transport.ts';
+import type { transport, StoredNote } from './transport.ts';
 
 export interface ToastAction { label: string; title?: string; primary?: boolean; onClick(): void }
 export type Mode = 'idle' | 'text' | 'comment' | 'sketch' | 'edit';
@@ -33,7 +33,7 @@ export interface Layers {
 export interface Ctx {
   /* fixed for the overlay's life */
   config: OverlayConfig;
-  transport: RedlineTransport;
+  transport: typeof transport;
   store: Store;
   life: Life;
   shield: Shield;
