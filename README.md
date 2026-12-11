@@ -14,6 +14,6 @@ Click the launcher or press **Alt+Shift+R**. Press **C** to pin a comment, **T**
 
 - [Agent setup](docs/SETUPS.md) · [Reviewer and agent workflow](docs/USAGE.md)
 - [Frameworks and target information](docs/FRAMEWORKS.md) · [Commands and defaults](docs/OPTIONS.md)
-- [Current scope and limitations](docs/STATE.md) · [Contributor guide](CLAUDE.md)
+- [Current scope and limitations](docs/STATE.md) · [Contributor guide](AGENTS.md)
 
 MIT licensed.

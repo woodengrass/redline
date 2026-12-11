@@ -2,12 +2,12 @@
 //   • line caps per file
 //   • docs/*.md carry "Last updated: YYYY-MM-DD"
 //   • relative markdown links resolve
-//   • CLAUDE.md's docs map links every docs/*.md
+//   • AGENTS.md's docs map links every docs/*.md
 //   • DECISIONS/LEARNINGS entries are numbered without gaps or duplicates
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
-const CAPS = { 'CLAUDE.md': 120, 'README.md': 200, 'skill/SKILL.md': 120, 'docs/STATE.md': 150, 'docs/OPTIONS.md': 150, 'docs/FRAMEWORKS.md': 150, 'docs/DECISIONS.md': 200, 'docs/LEARNINGS.md': 200 };
+const CAPS = { 'AGENTS.md': 120, 'README.md': 200, 'skill/SKILL.md': 120, 'docs/STATE.md': 150, 'docs/OPTIONS.md': 150, 'docs/FRAMEWORKS.md': 150, 'docs/DECISIONS.md': 200, 'docs/LEARNINGS.md': 200 };
 const DEFAULT_DOC_CAP = 200;
 const errors = [];
 const read = f => readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
@@ -37,8 +37,8 @@ for (const file of files) {
   }
 }
 
-const claude = read('CLAUDE.md');
-for (const d of docs) if (!claude.includes(`](${d})`)) errors.push(`CLAUDE.md: docs map doesn't link ${d}`);
+const agents = read('AGENTS.md');
+for (const d of docs) if (!agents.includes(`](${d})`)) errors.push(`AGENTS.md: docs map doesn't link ${d}`);
 
 for (const [file, prefix] of [['docs/DECISIONS.md', 'D'], ['docs/LEARNINGS.md', 'L']]) {
   const nums = [...read(file).matchAll(new RegExp(`^## ${prefix}(\\d+) `, 'gm'))].map(m => +m[1]);
