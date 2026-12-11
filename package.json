@@ -1,24 +1,21 @@
 {
   "name": "@umage.ai/redline",
   "version": "0.11.3",
+  "private": true,
   "description": "Dev-only UI feedback overlay: pin comments, sketches and text changes on any web UI, saved as markdown an AI agent can work through.",
   "type": "module",
   "license": "MIT",
-  "author": "umage.ai <morten@umage.ai>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/umage-ai/redline.git"
+    "url": "git+https://github.com/woodengrass/redline.git"
   },
-  "homepage": "https://github.com/umage-ai/redline#readme",
-  "bugs": "https://github.com/umage-ai/redline/issues",
+  "homepage": "https://github.com/woodengrass/redline#readme",
+  "bugs": "https://github.com/woodengrass/redline/issues",
   "keywords": [
     "annotation",
     "visual-editing",
     "mcp"
   ],
-  "publishConfig": {
-    "access": "public"
-  },
   "bin": {
     "redline": "dist/cli.js"
   },
@@ -38,7 +35,6 @@
     "test:e2e": "npm run build && playwright test",
     "check:docs": "node scripts/check-docs.mjs",
     "check": "npm run typecheck && npm test && npm run test:e2e",
-    "prepublishOnly": "npm run check",
     "prepack": "npm run build"
   },
   "devDependencies": {

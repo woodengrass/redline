@@ -4,7 +4,7 @@ Last updated: 2026-12-11
 
 Start the app normally. Register Redline once with the agent that will edit the project. The entry point is `node dist/cli.js mcp [project-directory]`. With no directory argument, the stdio server uses its current working directory. No setup command needs to run in the reviewed repository.
 
-Run `npm ci && npm run build` in the Redline checkout, then replace `/absolute/path/to/redline` in the examples with the path to that checkout.
+Run `npm ci && npm run build` in the `woodengrass/redline` checkout, then replace `/absolute/path/to/redline` in the examples with its path. Register the built CLI directly; this fork does not publish to npm.
 
 **OpenCode V2** — merge into `~/.config/opencode/opencode.json`:
 
