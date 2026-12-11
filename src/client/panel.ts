@@ -5,7 +5,7 @@ import type { NoteType } from '../shared/types.ts';
 import { isStale, relativeAge, STALE_DAYS } from '../shared/age.ts';
 import { clip } from './anchor.ts';
 import { startTabCapture, stopTabCapture } from './capture.ts';
-import { esc, h, safely, inFrame } from './dom.ts';
+import { esc, h, inFrame } from './dom.ts';
 import type { Ctx, Part } from './context.ts';
 import type { StoredNote } from './transport.ts';
 
@@ -135,7 +135,6 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
     return h('div', { class: 'meta' }, age, rest);
   }
 
-  /** A note's screenshot: from `assetUrl`, or (header auth, D60) the transport's `assetSrc` once it has it. */
   function shot(rel: string): HTMLElement {
     return h('img', { src: assetUrl(rel) + `?v=${ctx.version}`, alt: t('screenshotAlt'), loading: 'lazy', onclick: () => zoom(assetUrl(rel)) });
   }

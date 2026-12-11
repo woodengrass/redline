@@ -3,7 +3,7 @@ import type { Note } from '../shared/types.ts';
 import { pageKey } from '../shared/page.ts';
 import { launcherPlace, launcherVars } from '../shared/place.ts';
 import { screenshot as builtInShot, stopTabCapture } from './capture.ts';
-import { h, inFrame, Life, safely, storage } from './dom.ts';
+import { h, inFrame, Life, storage } from './dom.ts';
 import { captureErrors } from './errors.ts';
 import { shieldApp } from './shield.ts';
 import { CSS } from './styles.ts';
@@ -44,8 +44,8 @@ export async function mount() {
   life.add(stopTabCapture);
 
   const state = store.session<ViewState>({ open: false, mode: 'idle', panel: false, scope: 'page', showDone: false });
-  // Sketches and extension modes don't survive a reload (their state, or the extension, is gone).
-  if (state.mode === 'sketch' || state.mode.startsWith('ext:')) state.mode = 'idle';
+  // Resume only modes whose state survives a reload.
+  if (!['idle', 'text', 'comment', 'edit'].includes(state.mode)) state.mode = 'idle';
 
   ui.style.setProperty('--launcher', `${launcherPx(config.launcherSize)}px`);
   for (const [k, v] of Object.entries(launcherVars(launcherPlace(config.launcherPosition)))) ui.style.setProperty(k, v);
@@ -74,7 +74,7 @@ export async function mount() {
   if (state.open) ctx.releaseTextFocus();   // reopened after a reload: the page's autofocus ran meanwhile
 }
 
-/** The launcher's size in px: a named size, or a number (also as text, from .NET) within 20–64. */
+/** The launcher's size in px: a named size, or a number (also as text) within 20–64. */
 export function launcherPx(v: OverlayConfig['launcherSize']): number {
   if (v === 'small') return 26;
   if (v === 'large') return 40;
@@ -124,38 +124,27 @@ function core(ctx: Ctx, keyNow: () => string) {
       ctx.notes = data.notes as StoredNote[];
       config.dir = data.root;
       ctx.renderAll();
-      loadFailed = '';
-    } catch (e) {
-      // Polling goes on quietly (a restarting dev server); `error` fires once per streak, and again
-      // if the reason changes (signed out → workspace gone).
-      const msg = (e as Error)?.message ?? String(e);
-      if (msg !== loadFailed) { loadFailed = msg; fail('load', e); }
-    }
-  }
-  let loadFailed = '';
-
-  function fail(op: string, e: unknown, id?: string): Error {
-    const error = e instanceof Error ? e : new Error(String(e));
-    return error;
+    } catch { /* Keep the last notes while the server is unreachable. */ }
   }
 
-  /* ---------- store calls from the UI (v4): one place for the events, errors and reload ---------- */
+  const errorMessage = (e: unknown) => e instanceof Error ? e.message : String(e);
+
   async function updateNote(id: string, patch: Partial<Note>) {
     try { await ctx.transport.update(id, patch); }
-    catch (e) { ctx.toast(ctx.t('updateFailed', { error: fail('update', e, id).message }), true); return false; }
+    catch (e) { ctx.toast(ctx.t('updateFailed', { error: errorMessage(e) }), true); return false; }
     await poll(true);
     return true;
   }
   async function removeNote(id: string) {
     try { await ctx.transport.remove(id); }
-    catch (e) { ctx.toast(ctx.t('deleteFailed', { error: fail('remove', e, id).message }), true); return false; }
+    catch (e) { ctx.toast(ctx.t('deleteFailed', { error: errorMessage(e) }), true); return false; }
     await poll(true);
     return true;
   }
   async function sendMessage(id: string, body: string) {
     if (!ctx.transport.message) return false;
     try { await ctx.transport.message(id, body); }
-    catch (e) { ctx.toast(ctx.t('sendFailed', { error: fail('message', e, id).message }), true); return false; }
+    catch (e) { ctx.toast(ctx.t('sendFailed', { error: errorMessage(e) }), true); return false; }
     await poll(true);
     return true;
   }
@@ -203,7 +192,7 @@ function core(ctx: Ctx, keyNow: () => string) {
     return true;
   }
 
-  return { poll, fail, updateNote, removeNote, sendMessage, pageNotes, numberOf, openCount, releaseTextFocus, setOpen, setMode, renderAll, checkPage };
+  return { poll, updateNote, removeNote, sendMessage, pageNotes, numberOf, openCount, releaseTextFocus, setOpen, setMode, renderAll, checkPage };
 }
 
 /** Pins follow scrolling; route changes and the store are watched (change feed, then polling). */

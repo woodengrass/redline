@@ -43,10 +43,10 @@ export interface Ctx {
   el: Layers;
   /** This app's notes are pinned and numbered; others are only listed (D17). */
   app: string;
-  /** Storage prefix and `data-<ns>-open` trigger attribute (MountOptions.namespace). */
+  /** Storage prefix and `data-<ns>-open` trigger attribute. */
   ns: string;
   errors(): string[];
-  /** UI text (strings.ts), with the caller's replacements. */
+  /** Localized UI text with interpolated values. */
   t: Translate;
   shoot(mark: Mark): Promise<string | undefined>;
 
@@ -57,7 +57,7 @@ export interface Ctx {
   draft: Draft | null;
   page: string;
   focusId: string | null;
-  /** A save or source write is running: picking pauses. */
+  /** A save is running: picking pauses. */
   busy: boolean;
 
   /* core (mount.ts) */
@@ -73,12 +73,10 @@ export interface Ctx {
   pageNotes(p?: string, a?: string): StoredNote[];
   numberOf(n: Note): number;
   openCount(): number;
-  /** Store calls from the UI (v4): emit noteUpdated/noteRemoved/messageSent or error, toast on failure, then reload. True when it worked. */
+  /** Store calls from the UI: toast on failure, reload on success. */
   updateNote(id: string, patch: NoteUpdateRequest): Promise<boolean>;
   removeNote(id: string): Promise<boolean>;
   sendMessage(id: string, body: string): Promise<boolean>;
-  /** Reports a failed store call: the `error` event (and the console). */
-  fail(op: string, error: unknown, id?: string): Error;
 
   /* toast.ts */
   /** Returns close. With `actions` (v7): clickable, 8 s by default, paused on hover, with ✕. */

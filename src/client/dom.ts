@@ -21,10 +21,10 @@ function setProp(el: HTMLElement, k: string, v: unknown) {
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
-/** Per-viewer settings under `<namespace>:` (localStorage) and the open/mode state (sessionStorage). */
 /** This document is inside a frame (an iframe, or a frame set). */
 export const inFrame = () => { try { return window.top !== window; } catch { return true; } };
 
+/** Per-viewer settings under `<namespace>:` (localStorage) and the open/mode state (sessionStorage). */
 export function storage(ns: string) {
   return {
     get: (k: string, d: string) => { try { return localStorage.getItem(`${ns}:${k}`) ?? d; } catch { return d; } },
@@ -50,11 +50,6 @@ export class Life {
     this.ended = true;
     for (const fn of this.fns.splice(0).reverse()) { try { fn(); } catch (err) { console.warn('[redline] unmount step failed:', err); } }
   }
-}
-
-/** Extension and hook code must never break the overlay. */
-export function safely<T>(fn: () => T, fallback: T): T {
-  try { return fn(); } catch (err) { console.warn('[redline] extension failed:', err); return fallback; }
 }
 
 const editable = (n: unknown) => n instanceof HTMLElement && (n.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName));

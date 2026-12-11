@@ -5,7 +5,7 @@
 // while (or it is no longer wanted), and reopens when the tab comes back, with a catch-up. A stall check
 // probes the server once a stream is opening: when a plain request can't get through either, the
 // connections are used up; the stream lets go of its own and the caller explains (a toast).
-// Used by the overlay (live pages + change feed), and by the agent toolbar and its CLI window.
+// The overlay uses this for its live-page stream.
 
 export interface GatedFeed {
   /** Checks again whether the stream should be open (call when `want` may have changed). */

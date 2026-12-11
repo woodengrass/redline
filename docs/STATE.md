@@ -20,6 +20,8 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 
 The dev server remains independent. OpenCode and Claude Code can wait for batches and answers in a single tool call. The proxy and batch/question state live only in memory; saved notes and assets survive process exit. Browser target resolution uses runtime metadata and DOM locators. Framework-generated file locations are optional.
 
+Saved Markdown notes retain unrecognized anchor fields when rewritten, including metadata from retired integrations.
+
 Strict application CSP can prevent a same-origin overlay script from running. Absolute HMR URLs explicitly hard-coded in a dev server's config may connect directly to that server. Only local, trusted HTTPS upstream certificates are supported. DOM captures can miss video, cross-origin tiles and WebGL; use tab capture where available. Chromium is the tested browser.
 
 Direct edits replay against DOM locators, not component state. A missing or ambiguous locator after a substantial redesign can require re-selection. Drawings are anchored to document coordinates, so a responsive layout change may move content relative to them. See [review gestures](USAGE.md).
