@@ -2,13 +2,13 @@
 
 Last updated: 2026-12-11
 
-Redline runs as a local reverse proxy built from this checkout. Historical framework integrations describe a different launch model.
+The coding agent starts Redline's local reverse proxy with `open_review` over stdio MCP. Historical framework integrations describe a different launch model.
 
 | Working flow | Coverage |
 |---|---|
 | Static HTML injection; element and page comments, text suggestions, sketches, screenshots, mobile input and notes panel | `test/e2e/overlay.spec.ts`, `mobile.spec.ts`, `capture.spec.ts` |
 | React/Vite HMR through the proxy WebSocket without losing the app counter | `test/e2e/review.spec.ts` |
-| SSR SvelteKit review: stdio client opens proxy, waits for batch, posts progress, asks a question and finishes | `test/e2e/review.spec.ts` |
+| SSR SvelteKit review: stdio client opens proxy, receives a batch from the Notes panel, posts progress, asks a question and finishes | `test/e2e/review.spec.ts` |
 | Long stdio waits keep other tools responsive, send tokened progress and release on cancellation; batches and answers can arrive between calls | `test/unit/mcp.test.ts` |
 | Redirects, cookie headers, compressed pages and streaming SSE | `test/unit/proxy.test.ts` |
 | Markdown round-trip, replies, note tools and attached screenshots | `test/unit/format.test.ts`, `mcp.test.ts` |

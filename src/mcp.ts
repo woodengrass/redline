@@ -185,7 +185,7 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
         if (opening) throw new Error('A review is opening.');
         opening = true;
         try {
-          const next = await openReview(field(args, 'url'), opts.root, opts.cwd, true);
+          const next = await openReview(field(args, 'url'), opts.root, opts.cwd);
           session?.close(); session = next; return jsonContent({ url: next.url });
         } finally { opening = false; }
       }

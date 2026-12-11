@@ -9,8 +9,8 @@ type Retry = { retry: string };
 const WAIT_LIMIT_MS = 11 * 60 * 60 * 1000;
 const PROGRESS_INTERVAL_MS = 15_000;
 
-export function reviewSession(connected: boolean) {
-  let state = connected ? 'ready' : 'not connected', message = '', revision = 0;
+export function reviewSession() {
+  let state = 'ready', message = '', revision = 0;
   let pending: Batch | undefined;
   let answer = '', question = '';
   let settle: (() => void) | undefined;

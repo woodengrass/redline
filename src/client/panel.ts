@@ -1,5 +1,4 @@
-// The notes panel: filters, note cards, and the footer (agent prompt,
-// tab capture).
+// The notes panel: filters, note cards, batch submission and tab capture.
 
 import type { Change, Note } from '../shared/types.ts';
 import type { NoteType } from '../shared/types.ts';
@@ -221,16 +220,9 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
 
   function footer(): HTMLElement {
     const file = ctx.pageNotes()[0]?.file;
-    const open = state.scope === 'page' ? ctx.pageNotes().filter(n => !n.done).length : ctx.openCount();
-    const prompt = agentPrompt(ctx, file, open);
     return h('footer', {},
       h('div', { class: 'file' }, file && state.scope === 'page' ? file : `${config.dir}/INDEX.md`),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn primary', disabled: !open, onclick: async () => {
-          try { await navigator.clipboard.writeText(prompt); ctx.toast(t('promptCopied')); }
-          catch { ctx.toast(prompt, false, 8000); }
-        } }, t('copyPrompt')),
-      ),
+      h('div', { class: 'row' }, ctx.review.panelSubmit),
       tabCaptureToggle(),
     );
   }
@@ -267,12 +259,3 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
 
   return { renderPanel, togglePanel };
 };
-
-/** The text "Copy prompt" puts on the clipboard. Works in any agent: names the installed guide, or spells out the contract (D16). */
-function agentPrompt(ctx: Ctx, file: string | undefined, open: number): string {
-  const { config, state, t } = ctx;
-  const how = t('promptHow');
-  return state.scope === 'page' && file
-    ? t('promptPage', { file, n: open, how })
-    : t('promptAll', { dir: config.dir, n: ctx.openCount(), how });
-}

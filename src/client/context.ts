@@ -91,6 +91,8 @@ export interface Ctx {
   panelState(): { open: boolean; width: number };
   showHl(el: Element, label: string | null, cls?: string): void;
   hideHl(): void;
+  /* review.ts */
+  review: { toolbar: HTMLSpanElement; panelSubmit: HTMLButtonElement };
   /* drag.ts */
   placeLauncher(): void;
   placeBar(): void;

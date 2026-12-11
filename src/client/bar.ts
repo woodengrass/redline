@@ -1,12 +1,10 @@
 // The launcher button, the toolbar, the hover highlight, and the panel's footprint.
 
 import { esc, h, safely } from './dom.ts';
-import { reviewControls } from './review.ts';
 import { ICON, type Mode, type Part } from './context.ts';
 
 export const barPart: Part<'renderBar' | 'renderLauncher' | 'syncPanel' | 'panelState' | 'showHl' | 'hideHl'> = ctx => {
   const { el, ui, config, state } = ctx;
-  const review = reviewControls(ctx);
   function renderLauncher() {
     el.launcher.style.display = !state.open && config.launcher ? '' : 'none';
     ctx.placeLauncher();
@@ -32,7 +30,7 @@ export const barPart: Part<'renderBar' | 'renderLauncher' | 'syncPanel' | 'panel
         btn('text', t('text'), 'T', t('textHow')),
         btn('sketch', t('sketch'), 'S', t('sketchHow')),
       ]),
-      review,
+      ctx.review.toolbar,
       h('div', { class: 'sep' }),
       h('button', { class: state.panel ? 'on' : '', title: t('notesTitle'), onclick: () => ctx.togglePanel() }, t('notes'), h('span', { class: 'count' }, String(ctx.openCount()))),
       h('button', { title: t('close', { hotkey: config.hotkey }), onclick: () => ctx.setOpen(false) }, '✕'),

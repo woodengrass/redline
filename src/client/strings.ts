@@ -42,15 +42,9 @@ export const STRINGS = {
   updateFailed: 'Update failed: {error}',
   deleteFailed: 'Delete failed: {error}',
   sendFailed: 'Could not send: {error}',
-  copyPrompt: 'Copy prompt for your agent',
-  promptCopied: 'Prompt copied — paste it into your coding agent',
   tabCapture: 'Pixel-perfect screenshots (tab capture)',
   tabCaptureTitle: 'Capture the real pixels of this tab (needed for WebGL/maps/video). Chrome asks for permission once per page load.',
   tabCaptureDenied: 'Tab capture was not allowed',
-  // the prompt copied for an agent (the server's `prompt` option replaces it whole)
-  promptHow: 'For each open "### [ ]" note: make the change, tick it "### [x]" and add a one-line "> " reply saying what changed (or a question, leaving it open). Never edit the <!-- redline … --> lines.',
-  promptPage: 'Apply the open Redline notes in {file} ({n} open). {how}',
-  promptAll: 'Apply the open Redline UI feedback in {dir}/INDEX.md ({n} open). {how}',
   // the popover
   placeholderComment: 'What should change here?',
   placeholderText: 'Optional: why / anything else…',

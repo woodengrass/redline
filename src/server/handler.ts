@@ -8,9 +8,9 @@ import { reviewSession } from './review.ts';
 import { openBrowser, openProxy } from './proxy.ts';
 import type { NewNoteRequest, Target } from '../shared/types.ts';
 
-export async function openReview(address: string, root: string, cwd: string, connected = false) {
+export async function openReview(address: string, root: string, cwd: string) {
   const store = createStore({ root });
-  const review = reviewSession(connected), live = liveHub(), app = appOf(root, cwd);
+  const review = reviewSession(), live = liveHub(), app = appOf(root, cwd);
   function normaliseTargets(targets: (Target | undefined)[]) {
     for (const target of targets) {
       const source = target?.source;
@@ -23,7 +23,7 @@ export async function openReview(address: string, root: string, cwd: string, con
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (route === '/client.js') { res.setHeader('content-type', 'text/javascript'); res.end(await readFile(new URL('./client.js', import.meta.url))); return; }
       if (route === '/config') return json(res, 200, { app, live: true });
-      if (route === '/review') return json(res, 200, { ...review.status(), connected });
+      if (route === '/review') return json(res, 200, review.status());
       if (route === '/live') return live.open(req, res, url.searchParams);
       if (route === '/notes') {
         const version = await store.version();
@@ -59,7 +59,6 @@ export async function openReview(address: string, root: string, cwd: string, con
             return json(res, 201, await store.create(data));
           }
           case '/submit':
-            if (!connected) return json(res, 409, { error: 'Use open_review in the agent session to submit a batch.' });
             review.submit((await store.list()).filter(n => !n.done && (n.app || '') === app));
             break;
           case '/answer': review.answer(body.answer); break;

@@ -30,9 +30,7 @@ npm test                    # unit tests and documentation checks
 npm run check:docs
 npm run test:e2e            # rebuild and test Chrome through the proxy
 npm run check               # full check: typecheck, unit, docs, build, e2e
-node dist/cli.js open http://localhost:5173
 node dist/cli.js mcp [project-directory]
-npm run smoke -- <proxy-url> '<selector>'
 ```
 
 E2e uses an unmodified static page, Vite React and SvelteKit (ports 5199–5201). `PW_PORT_OFFSET` moves the upstream ports. `PW_CHROMIUM=1` uses Playwright's bundled browser. Proxies use ephemeral ports.
@@ -41,7 +39,7 @@ CI runs `npm run check` on every pull request and push to `main`. Wait for the `
 
 ## Architecture and invariants
 
-- `src/cli.ts` starts a standalone proxy or `src/mcp.ts` on stdio. Stdout in MCP mode carries only JSON-RPC. MCP calls can overlap: a waiting call must not block other messages.
+- `src/cli.ts` starts `src/mcp.ts` on stdio. Stdout carries only JSON-RPC. MCP calls can overlap: a waiting call must not block other messages.
 - `src/server/proxy.ts` owns the loopback listener and upgrade forwarding. Stream non-HTML bodies, including SSE. Only HTML responses are buffered for injection. Bind and validate the local Host; `/__redline/` is reserved for the overlay.
 - `src/server/handler.ts` owns the note and page endpoints. Mutations need `x-redline: 1`. `review.ts` owns pending batches, questions, progress and completion; `live.ts` lets open tabs answer console/DOM queries.
 - `src/server/store.ts` serializes read–modify–write mutations in `.redline/`. `format.ts` keeps markdown round-trippable: hand-edited checkboxes and replies survive the next overlay write.
