@@ -85,3 +85,9 @@ Both Submit buttons count and send the current app's open notes across all its p
 ## D89 — Keep review actions together and expose crowded notes on demand (2026-12-12)
 
 Let tool modes and review actions wrap as groups rather than scrolling the entire toolbar. Notes and Close keep their space; the status uses one line with the full message available on demand. Separate nearby pins in note order when there is room and use a count with a list when it would take too much space to show each pin.
+
+## D90 — Complete only the delivered instruction (2026-12-12)
+
+Compare the `wait_for_batch` snapshot with the stored instruction, targets, annotations and changes inside the serialized mutation. Replies and completion flags are not instructions. Keep the agent's reply, but only close and retire a matching revision. Saving a revision after completion reopens it. This uses the existing batch rather than requiring agents or older markdown to supply a revision ID.
+
+In a tab, the pencil and selection editor share one owner per note. Trying the other editor returns to the current draft. Removing the note releases its editor; discarding a reverted edit warns before losing an unsent reply.

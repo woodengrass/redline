@@ -52,6 +52,15 @@ const stamp = (d = new Date()) => {
 export const newId = () => Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
 export { stamp };
 
+function selection(n: Note) {
+  return [n.whole, n.targets ?? (n.target ? [n.target] : []), n.regions ?? [], n.drawings ?? []];
+}
+
+// Compare reviewer intent, not the reply or completion metadata written by the agent.
+function instruction(n: Note) {
+  return JSON.stringify([n.type, n.body, n.from, n.to, selection(n), n.changes, n.sketch]);
+}
+
 /** The default store: markdown under <root>/.redline/ (D2). */
 export function createStore(opts: StoreOptions) {
   const dirRel = opts.dir ?? '.redline';
@@ -124,6 +133,7 @@ export function createStore(opts: StoreOptions) {
     await fs.mkdir(assetsDir, { recursive: true });
     await fs.writeFile(path.join(assetsDir, `${n.id}.png`), Buffer.from(data.slice(22), 'base64'));
     n.screenshot = `../assets/${n.id}.png`;
+    delete n.screenshotOriginal;
     return true;
   }
 
@@ -154,7 +164,7 @@ export function createStore(opts: StoreOptions) {
           let changed = false;
           for (const n of notes) {
             const snapshot = edits.get(n.id);
-            if (!snapshot || n.previewFinished || JSON.stringify(snapshot.changes) !== JSON.stringify(n.changes)) continue;
+            if (!snapshot || n.previewFinished || instruction(snapshot) !== instruction(n)) continue;
             n.previewFinished = true; changed = true;
           }
           if (changed) await writeFile(file, notes);
@@ -181,13 +191,14 @@ export function createStore(opts: StoreOptions) {
       });
     },
 
-    update(id: string, patch: NotePatch): Promise<Note | null> {
+    update(id: string, patch: NotePatch, delivered?: Note[]): Promise<Note | null> {
       return serial(async () => {
         const hit = await findNote(id);
         if (!hit) return null;
         const n = hit.notes[hit.i];
+        const before = instruction(n);
         if (patch.afterValues) {
-          if (n.type !== 'edit' || n.previewFinished || n.changes?.length !== patch.afterValues.length)
+          if (n.type !== 'edit' || n.changes?.length !== patch.afterValues.length)
             throw new Error('This edit changed while it was open. Close it and try again.');
           const changes = revisedChanges(n.changes, patch.afterValues);
           if (!changes.length) {
@@ -211,24 +222,28 @@ export function createStore(opts: StoreOptions) {
               n.target = n.targets[0];
               n.changes = changes.map(c => ({ ...c, target: used.indexOf(c.target) }));
             }
-            if (revised) {
-              if (await saveScreenshot(n, patch.screenshotData)) delete n.screenshotOriginal;
-              else if (n.screenshot) n.screenshotOriginal = true;
-            }
+            if (revised && !await saveScreenshot(n, patch.screenshotData) && n.screenshot) n.screenshotOriginal = true;
           }
         }
         if (typeof patch.body === 'string') n.body = patch.body;
         if (typeof patch.reply === 'string') n.reply = patch.reply;
         if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
-        if (typeof patch.done === 'boolean') n.done = patch.done;
         if (n.type === 'comment') {
+          const original = JSON.stringify(selection(n));
           if (patch.targets) { n.targets = patch.targets; n.target = patch.targets[0]; delete n.whole; }
           if (patch.regions) n.regions = patch.regions;
           if (patch.drawings) n.drawings = patch.drawings;
           if (patch.scroll) n.scroll = patch.scroll;
           if (patch.viewport) n.viewport = patch.viewport;
-          await saveScreenshot(n, patch.screenshotData);
+          if (!await saveScreenshot(n, patch.screenshotData) && n.screenshot && original !== JSON.stringify(selection(n)))
+            n.screenshotOriginal = true;
         }
+        if (!patch.discardEdit && before !== instruction(n)) {
+          n.done = false;
+          delete n.previewFinished;
+        }
+        if (typeof patch.done === 'boolean' && (!patch.done || !delivered?.length ||
+          delivered.some(note => note.id === id && before === instruction(note)))) n.done = patch.done;
         if (patch.message) n.messages = [...(Array.isArray(n.messages) ? n.messages : []), withTime(patch.message)];
         await writeFile(hit.file, hit.notes);
         await writeIndex();

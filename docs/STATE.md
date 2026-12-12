@@ -15,7 +15,7 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Redirects, cookie headers, compressed pages and streaming SSE | `test/unit/proxy.test.ts` |
 | Markdown round-trip, replies, note tools and attached screenshots | `test/unit/format.test.ts`, `mcp.test.ts` |
 | Compound selection and individual part removal, marquee, points/regions, label/pen/arrow/line, draft-preserving retargeting, instruction validation/focus, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
-| Comment, sketch label and reply draft protection; app-wide submission and resubmission; revision, retargeted pins, zoom refresh and revised captures | `test/e2e/notes.spec.ts` |
+| Comment, sketch label, reply and held nudge protection; mobile draft focus, app-wide submission, revisions before and after completion, exclusive note editors, zoom refresh and revised captures | `test/e2e/notes.spec.ts`, `test/unit/format.test.ts` |
 | Browser text, colours, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts` |
 | Native colour picker previews the whole selection; closing saves one edit and screenshot before Submit or leaving Edit, and Escape cancels | `test/e2e/review.spec.ts` |
 | Transparent, translucent and mixed colour swatches | `test/e2e/overlay.spec.ts` |

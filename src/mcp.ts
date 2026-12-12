@@ -186,7 +186,7 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
         opening = true;
         try {
           const next = await openReview(field(args, 'url'), opts.root, opts.cwd);
-          session?.close(); session = next; return jsonContent({ url: next.url });
+          session?.close(); session = next; submitted = []; return jsonContent({ url: next.url });
         } finally { opening = false; }
       }
       if (!session) throw new Error('Call open_review first.');
@@ -196,6 +196,7 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
           const message = field(args, 'message');
           if (name === 'finish_batch' && session.review.status().state === 'working') {
             await session.store.finishPreviews(submitted);
+            submitted = [];
           }
           session.review.report(message, name === 'finish_batch'); return jsonContent(session.review.status());
         }
@@ -256,7 +257,11 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
       const task = id != null && msg.method === 'tools/call' && (name === 'wait_for_batch' || name === 'ask_user')
         ? serveWait(id, name, msg.params)
         : handleMcpMessage(msg, {
-          backend: async () => session ? { ...files, list: session.store.list, update: session.store.update } : files,
+          backend: async () => {
+            if (!session) return files;
+            const { store } = session;
+            return { ...files, list: store.list, update: (id, patch) => store.update(id, patch, submitted) };
+          },
           extra, version: opts.version,
         }).then(r => { if (r) send(r); });
       pending.add(task);

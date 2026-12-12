@@ -81,7 +81,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
   const replyDrafts = new Map<string, string>();
   try { for (const [id, body] of JSON.parse(sessionStorage.getItem(replyKey) ?? '[]')) replyDrafts.set(id, body); } catch { /* storage unavailable */ }
   const sending = new Set<string>();
-  let revision: { focus(): void } | undefined;
+  let revision: { id: string; focus(): void } | undefined;
   let zoomDialog: HTMLDialogElement | undefined;
   let zoomTrigger: HTMLButtonElement | undefined;
   let refreshAfterZoom = false;
@@ -199,7 +199,10 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
       h('span', { class: 'num', title: n.type }, String(ctx.numberOf(n))),
       h('span', { class: 'loc', title: tg?.selector ?? '' }, `${TYPE_ICON[n.type]}  ${loc}`),
       h('span', { class: 'acts' },
-        here && n.type === 'comment' ? action('Edit selection and drawings', '⌖', () => ctx.editSelection(n)) : null,
+        here && n.type === 'comment' ? action('Edit selection and drawings', '⌖', () => {
+          if (revision?.id === n.id) revision.focus();
+          else ctx.editSelection(n);
+        }) : null,
         !here || (!n.whole && tg) || n.regions?.length
           ? action(here ? t('showOnPage') : t('openPage'), here ? '◎' : '↗', () => goTo(n, here)) : null,
         action(n.done ? t('reopen') : t('markDone'), n.done ? '↺' : '✓', () => patch(n.id, { done: !n.done })),
@@ -278,6 +281,8 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
   }
 
   function editCard(c: HTMLElement, n: StoredNote) {
+    const retarget = ctx.visualDraftFocus(n.id);
+    if (retarget) { retarget(); return; }
     if (revision) { revision.focus(); return; }
     const ta = h('textarea', { 'aria-label': 'Note text' });
     ta.value = n.body;
@@ -291,7 +296,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     const cancel = h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'Cancel');
     const discard = h('button', { class: 'btn', type: 'button', onclick: () => void saveRevision(true) }, 'Discard edit');
     const confirmation = h('div', { hidden: true },
-      h('p', {}, 'All changes are back to their original values. Discard this edit and restore the page? Any discussion stays in Notes.'),
+      h('p', {}, 'All changes are back to their original values. Discard this edit and restore the page? Sent discussion stays in Notes. An unsent reply will be lost if the note is removed.'),
       discard);
     form.append(save, cancel, confirmation);
 
@@ -327,6 +332,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
           screenshotData = await ctx.captureRevision({ ...n, changes: revised }).catch(() => undefined);
         }
         saved = await ctx.updateNote(n.id, { body, afterValues, screenshotData, discardEdit });
+        if (saved && discardEdit && !ctx.notes.some(note => note.id === n.id) && replyDrafts.delete(n.id)) saveReplyDrafts();
       } finally {
         saving = false;
         ctx.busy = false;
@@ -345,7 +351,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     });
     const old = c.querySelector('.body');
     if (old) old.replaceWith(form); else c.querySelector('.top')!.after(form);
-    revision = { focus: () => ta.focus() };
+    revision = { id: n.id, focus: () => ta.focus() };
     ta.focus();
   }
 
@@ -419,6 +425,10 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
   }
 
   function renderPanel(force = false) {
+    if (revision && !ctx.notes.some(n => n.id === revision?.id)) {
+      revision = undefined;
+      force = true;
+    }
     const shown = state.open && state.panel;
     panel.style.display = shown ? '' : 'none';
     if (!shown) { closeZoom(); return; }

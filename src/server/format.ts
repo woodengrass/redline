@@ -28,7 +28,8 @@ export const PAGE_PREAMBLE = `<!--
   Apply changes to source in order: each changes[].target indexes targets; before/after
   describe text, deletion (display:none), movement, dimensions, colours or sibling index.
   Interpret regions and drawings in document coordinates together with the instruction.
-  Apply submitted notes, check the heading and add a one-line "> " reply. Ask via ask_user.
+  Apply submitted notes with update_note for completion. Leave later revisions open.
+  When working by hand, check only matching headings and add a one-line "> " reply. Ask via ask_user.
   Never edit or delete the <!-- redline … --> comment; never reorder notes.
 -->`;
 

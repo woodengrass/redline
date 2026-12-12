@@ -607,6 +607,7 @@ export function visualEditor(ctx: Ctx) {
     const open = ctx.state.open && ctx.state.mode === 'edit';
     if (open !== active || page !== ctx.page) { void finishColour(); finishNudge(); }
     preview.reconcile();
+    if (page === ctx.page && selection.id && !ctx.notes.some(n => n.id === selection.id)) reset();
     if (open === active && page === ctx.page) {
       if (active) {
         if (notesVersion !== ctx.version && ![...controls.querySelectorAll('input')].some(pickerOpen)) render();
@@ -628,11 +629,14 @@ export function visualEditor(ctx: Ctx) {
     surface.focus(); render();
   }
   let notesVersion = '';
-  function visualDraftFocus() {
+  function visualDraftFocus(noteId?: string) {
+    if (noteId && noteId !== selection.id) return;
     if (colour) return () => colour?.input.focus();
+    if (nudge || nudgeQueue.length) return () => surface.focus();
     if (!textInput && !selection.id && !selection.body.trim()) return;
     return () => {
       if (!active && !ctx.setMode('edit')) return;
+      if (ctx.state.panel) ctx.togglePanel(false);
       (textInput ?? instruction).focus();
     };
   }

@@ -58,3 +58,7 @@ A selected card can start in view and move below the visible Notes list once thu
 ## L64 — An up-to-date notes response can still leave a stale panel (2026-12-12)
 
 The poll updates its version while screenshot zoom is open, so the next request can return 304 even though the card was never repainted. Apply the skipped render when zoom closes and restore focus if the thumbnail still exists. `notes.spec.ts` marks a note done through MCP while its screenshot is zoomed.
+
+## L65 — Completion can arrive on either side of Save (2026-12-12)
+
+Checking only an ID can close an unseen revision; checking only `previewFinished` can reject a valid new edit. Compare the delivered instruction inside the store queue for both completion writes. `notes.spec.ts` submits both orderings through MCP, checks editor ownership and deletion, holds a key across completion, and hit-tests a draft under a phone-sized panel. `format.test.ts` checks old and replacement captures after retargeting.
