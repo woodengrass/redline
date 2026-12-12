@@ -8,13 +8,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import type { Note, NewNoteRequest, NoteMessage } from '../shared/types.ts';
 import { pageFile, parsePage, serializeIndex, serializePage } from './format.ts';
+import { equivalent, revisedChanges } from '../shared/changes.ts';
 
 export interface StoreOptions {
   root: string;     // project root
   dir?: string;     // folder for notes, relative to root (default .redline)
 }
 
-export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to' | 'targets' | 'regions' | 'drawings' | 'scroll' | 'viewport'>> & { message?: NoteMessage; afterValues?: string[]; screenshotData?: string };
+export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to' | 'targets' | 'regions' | 'drawings' | 'scroll' | 'viewport'>> & { message?: NoteMessage; afterValues?: string[]; screenshotData?: string; discardEdit?: boolean };
 
 /** Keep only the fields a patch may carry, with the right types (the API takes them from the page). */
 export function cleanPatch(p: unknown): NotePatch {
@@ -31,6 +32,7 @@ export function cleanPatch(p: unknown): NotePatch {
   if (Array.isArray(src.drawings)) out.drawings = src.drawings;
   if (Array.isArray(src.afterValues) && src.afterValues.every(v => typeof v === 'string')) out.afterValues = src.afterValues;
   if (typeof src.screenshotData === 'string') out.screenshotData = src.screenshotData;
+  if (src.discardEdit === true) out.discardEdit = true;
   if (Array.isArray(src.scroll) && src.scroll.length === 2 && src.scroll.every(Number.isFinite)) out.scroll = [src.scroll[0], src.scroll[1]];
   if (Array.isArray(src.viewport) && src.viewport.length === 3 && src.viewport.every(Number.isFinite)) out.viewport = [src.viewport[0], src.viewport[1], src.viewport[2]];
   return out;
@@ -118,10 +120,11 @@ export function createStore(opts: StoreOptions) {
   }
 
   async function saveScreenshot(n: Note, data?: string) {
-    if (!data?.startsWith('data:image/png;base64,')) return;
+    if (!data?.startsWith('data:image/png;base64,')) return false;
     await fs.mkdir(assetsDir, { recursive: true });
     await fs.writeFile(path.join(assetsDir, `${n.id}.png`), Buffer.from(data.slice(22), 'base64'));
     n.screenshot = `../assets/${n.id}.png`;
+    return true;
   }
 
   const store = {
@@ -183,13 +186,34 @@ export function createStore(opts: StoreOptions) {
         const hit = await findNote(id);
         if (!hit) return null;
         const n = hit.notes[hit.i];
+        if (patch.afterValues) {
+          if (n.type !== 'edit' || n.previewFinished || n.changes?.length !== patch.afterValues.length)
+            throw new Error('This edit changed while it was open. Close it and try again.');
+          const changes = revisedChanges(n.changes, patch.afterValues);
+          if (!changes.length) {
+            if (!patch.discardEdit) throw new Error('Confirm discarding the reverted edit.');
+            if (n.reply || n.messages?.length) {
+              n.type = 'comment'; n.done = true; delete n.changes;
+              if (n.screenshot) n.screenshotOriginal = true;
+            } else {
+              hit.notes.splice(hit.i, 1);
+              await removeAssets(n);
+            }
+          } else {
+            if (patch.discardEdit) throw new Error('This edit has changes to keep.');
+            const revised = changes.length !== n.changes.length ||
+              changes.some((c, i) => !equivalent(c.property, c.after, n.changes![i].after));
+            n.changes = changes;
+            if (revised) {
+              if (await saveScreenshot(n, patch.screenshotData)) delete n.screenshotOriginal;
+              else if (n.screenshot) n.screenshotOriginal = true;
+            }
+          }
+        }
         if (typeof patch.body === 'string') n.body = patch.body;
         if (typeof patch.reply === 'string') n.reply = patch.reply;
         if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
         if (typeof patch.done === 'boolean') n.done = patch.done;
-        if (patch.afterValues && n.changes?.length === patch.afterValues.length) {
-          n.changes.forEach((c, i) => { c.after = patch.afterValues![i]; });
-        }
         if (n.type === 'comment') {
           if (patch.targets) { n.targets = patch.targets; n.target = patch.targets[0]; delete n.whole; }
           if (patch.regions) n.regions = patch.regions;

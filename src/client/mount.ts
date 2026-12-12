@@ -70,7 +70,7 @@ export async function mount() {
 
   await ctx.poll(true);
   ctx.renderAll();
-  if (state.open) ctx.releaseTextFocus();   // reopened after a reload: the page's autofocus ran meanwhile
+  if (!ctx.restoreDraft() && state.open) ctx.releaseTextFocus();   // the page's autofocus ran meanwhile
 }
 
 /** The launcher's size in px: a named size, or a number (also as text) within 20–64. */
@@ -160,23 +160,36 @@ function core(ctx: Ctx, keyNow: () => string) {
   }
 
   function setOpen(v: boolean) {
+    if (!v && keepDraft('closing Redline')) return;
     state.open = v;
     if (v) releaseTextFocus();
     if (!v) { ctx.cancelDraft(); state.mode = 'idle'; state.panel = false; ctx.hideHl(); }
     ctx.persist(); ctx.renderAll();
   }
 
+  function keepDraft(action: string) {
+    if (ctx.busy) return true;
+    const focus = ctx.draftFocus();
+    if (!focus) return false;
+    focus();
+    ctx.toast(`Save or cancel your draft before ${action}.`, true);
+    return true;
+  }
+
   function setMode(m: Mode) {
+    if (keepDraft('switching modes')) return false;
     if (ctx.draft) ctx.cancelDraft();
     if (m !== 'idle' && !state.open) { state.open = true; }
     state.mode = state.mode === m ? 'idle' : m;
     if (state.mode === 'sketch') ctx.startSketch();
     ctx.hideHl(); ctx.persist(); ctx.renderAll();
+    return true;
   }
 
   function renderAll() {
     if (ctx.life.ended) return;
     checkPage();
+    ctx.review.renderScope();
     ctx.renderLauncher(); ctx.renderBar(); ctx.renderPanel(); ctx.syncPanel();
     ctx.syncLoop(ctx.renderPins());
     ctx.syncEditor();

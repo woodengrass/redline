@@ -184,15 +184,19 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .card .acts a.out:hover { background: var(--bg-3); color: var(--fg); }
 .card .loc { flex: 1; min-width: 0; font: 11.5px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .acts { display: flex; gap: 2px; opacity: 0; transition: opacity .1s; }
-.card:hover .acts, .card.focus .acts { opacity: 1; }
-.card .acts button { padding: 2px 6px; border-radius: 5px; color: var(--fg-2); font-size: 12px; }
+.card:hover .acts, .card.focus .acts, .card:focus-within .acts { opacity: 1; }
+.card .acts button { min-width: 28px; min-height: 28px; padding: 2px 6px; border-radius: 5px; color: var(--fg-2); font-size: 12px; }
 .card .acts button:hover { background: var(--bg-3); color: var(--fg); }
+.card button:focus-visible, .card textarea:focus-visible, .zoom-close:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .card .body { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .card .body.muted { color: var(--fg-3); font-style: italic; }
 .card .diff { margin-top: 6px; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; }
 .card .diff .del { color: #ff8a9d; text-decoration: line-through; }
 .card .diff .ins { color: #7ee2b0; }
-.card img { display: block; margin-top: 8px; max-width: 100%; max-height: 140px; border-radius: 6px; border: 1px solid var(--line); cursor: zoom-in; }
+.card .change-summary { font: inherit; }
+.card .colour-swatch { display: inline-block; width: 1em; height: 1em; vertical-align: -.13em; border-radius: 3px; border: 1px solid var(--line); }
+.card .shot { display: block; max-width: 100%; margin-top: 8px; padding: 0; border-radius: 6px; cursor: zoom-in; }
+.card .shot img { display: block; max-width: 100%; max-height: 140px; border-radius: 6px; border: 1px solid var(--line); }
 .card .reply { margin-top: 8px; padding: 6px 9px; border-left: 2px solid var(--ok); background: rgba(62,207,142,.07); border-radius: 0 6px 6px 0; color: var(--fg); white-space: pre-wrap; }
 .card .reply::before { content: attr(data-who); display: block; font-size: 10.5px; font-weight: 700; color: var(--ok); text-transform: uppercase; letter-spacing: .05em; }
 .card .msg { margin-top: 6px; padding: 6px 9px; border-radius: 8px; background: var(--bg-3); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -211,8 +215,9 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .panel > footer label { color: var(--fg-2); font-size: 12px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
 
 /* zoomed image */
-.zoom { position: fixed; inset: 0; background: rgba(0,0,0,.8); display: grid; place-items: center; pointer-events: auto; cursor: zoom-out; }
+.zoom { position: fixed; inset: 0; margin: 0; padding: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; background: rgba(0,0,0,.8); display: grid; place-items: center; pointer-events: auto; cursor: zoom-out; }
 .zoom img { max-width: 92vw; max-height: 92vh; border-radius: 8px; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+.zoom-close { position: absolute; top: 12px; right: 12px; background: var(--bg); color: var(--fg); }
 
 /* toast */
 .toast { position: fixed; z-index: 4; left: calc((100vw - var(--panel-w, 0px)) / 2); bottom: max(calc(64px + var(--lift, 0px)), var(--toast-above, 0px)); transform: translateX(-50%); padding: 8px 14px; border-radius: 9px; background: var(--bg);
@@ -247,7 +252,10 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
   .seg button { padding: 7px 10px; }
   .pop footer input, .filters input, .panel > footer input { width: 18px; height: 18px; }
 }
-@media (hover: none) { .card .acts { opacity: 1; } }
+@media (hover: none), (pointer: coarse) {
+  .card .acts { opacity: 1; }
+  .card .acts button { min-width: 40px; min-height: 40px; }
+}
 
 /* phones: fit everything inside the viewport */
 @media (max-width: 560px) {

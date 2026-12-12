@@ -40,3 +40,9 @@ An intermediate `change` saved and rebuilt the input while Chrome still showed `
 ## L57 — Screenshot-backed saves consumed keyboard repeats (2026-12-12)
 
 Keydown began a save as soon as it moved the selection, and the save lock discarded later keydowns. Preview each repeat, use keyup at the shield's window boundary, and keep unposted gestures in the preview until the serial save reaches them. `overlay.spec.ts` holds the first POST and checks the second gesture is visible and both screenshots are recorded.
+
+## L60 — Rebuilding the overlay can erase a draft or accidentally save it (2026-12-12)
+Retarget only the comment header and highlight so the browser keeps its textarea, selection and checkbox. Reply text belongs to the note ID rather than the current card. The revision form saves explicitly: removing its focused editor no longer triggers a blur-driven PATCH. `notes.spec.ts` exercises those transitions plus the completion reload and both Submit buttons through the proxy.
+
+## L61 — Revised edit assets must show which state they depict (2026-12-12)
+Capture with the revised changes in the same live preview stack, then restore that stack until the patch succeeds. A capture outside the current viewport or page may be unavailable; label the retained image instead. `notes.spec.ts` checks that the PNG changes following a colour revision; `format.test.ts` checks the original-capture label round-trips without going into the note body.

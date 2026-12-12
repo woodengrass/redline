@@ -28,6 +28,7 @@ export function livePreview(ctx: Ctx) {
   const orders = new Map<Element, { original: Element[]; preview: Element[] }>();
   let pending: Note | undefined;
   let queued: Note[] = [];
+  let revising: Note | undefined;
   let page = ctx.page;
   // These Next.js boot markers are present in the HTML before the client scripts run.
   const nextRoot = Array.isArray((window as Window & { __next_f?: unknown }).__next_f)
@@ -38,7 +39,7 @@ export function livePreview(ctx: Ctx) {
     if (page !== ctx.page) { located.clear(); page = ctx.page; }
     const wanted = new Map<HTMLElement, Map<EditProperty, string>>();
     const orderEdits = new Map<Element, Map<Element, number>[]>();
-    const notes = ctx.pageNotes();
+    const notes = ctx.pageNotes().map(n => n.id === revising?.id ? revising : n);
     if (pending && !notes.some(n => n.id === pending!.id)) notes.push(pending);
     const saved = new Set(notes.map(n => n.id));
     notes.push(...queued.filter(n => n.page === page && !saved.has(n.id)));
@@ -122,5 +123,23 @@ export function livePreview(ctx: Ctx) {
   const observer = new MutationObserver(reconcile);
   observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
   ctx.life.add(() => { observer.disconnect(); clearTimeout(hydrationCheck); });
-  return { reconcile, pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
+  async function captureRevision(n: Note) {
+    const visible = n.changes?.some(c => {
+      const key = `${n.id}:${c.target}`, anchor = n.targets?.[c.target];
+      const el = located.get(key) ?? (anchor && resolve(anchor));
+      if (!el?.isConnected) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+    });
+    if (!visible) return;
+    revising = n;
+    try {
+      reconcile();
+      return await ctx.shoot({ crop: false });
+    } finally {
+      revising = undefined;
+      reconcile();
+    }
+  }
+  return { reconcile, captureRevision, pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
 }

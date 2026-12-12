@@ -1,0 +1,291 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { NewNoteRequest, Note } from '../../src/shared/types.ts';
+import { upstreamFixtures } from './fixtures.ts';
+import { comment, mouseAt, ui, withClient } from './helpers.ts';
+
+async function review(page: Page, run: (call: (name: string, args?: object) => ReturnType<Client['callTool']>) => Promise<void>) {
+  await withClient(async client => {
+    const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
+    const opened = await call('open_review', { url: upstreamFixtures.vanilla.url });
+    await page.goto((opened.structuredContent as { url: string }).url);
+    await ui(page, '.launcher').click();
+    await run(call);
+  });
+}
+
+const notes = (page: Page) => ui(page, '.panel');
+const target = (page: Page) => page.getByTestId('agent-save');
+const draft = (page: Page) => ui(page, '.pop textarea');
+const openNotes = (page: Page) => ui(page, '.bar').getByRole('button', { name: /^Notes/ }).click();
+
+async function startComment(page: Page, text: string) {
+  await page.keyboard.press('c');
+  await mouseAt(page, target(page));
+  await draft(page).fill(text);
+}
+
+async function seed(page: Page, override: Partial<NewNoteRequest['note']>, screenshot?: string): Promise<Note> {
+  const r = await page.request.post(new URL('/__redline/notes', page.url()).href, {
+    headers: { 'x-redline': '1' },
+    data: { note: { type: 'comment', body: 'Keep this', page: '/', url: page.url(), ...override }, screenshot },
+  });
+  expect(r.status()).toBe(201);
+  return r.json();
+}
+
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=';
+const editTarget = { testid: 'agent-save', selector: '[data-testid="agent-save"]' };
+
+test('Parent and Page keep the same comment field, selection, screenshot choice and position', async ({ page }) => {
+  await review(page, async () => {
+    await startComment(page, 'Keep my exact text');
+    const pop = ui(page, '.pop'), field = draft(page);
+    const position = () => pop.evaluate(el => [(el as HTMLElement).style.left, (el as HTMLElement).style.top]);
+    const before = await position();
+    await pop.getByRole('checkbox').uncheck();
+    await field.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(3, 7));
+    for (const label of ['Parent', 'Page']) {
+      await pop.getByRole('button', { name: new RegExp(`${label}$`) }).click();
+      await expect(field).toHaveValue('Keep my exact text', { timeout: 800 });
+      expect(await field.evaluate(el => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd])).toEqual([3, 7]);
+      expect(await position()).toEqual(before);
+      await expect(pop.getByRole('checkbox')).not.toBeChecked();
+    }
+    await expect(ui(page, '.hl')).toBeHidden();
+  });
+});
+
+test('switching modes asks the reviewer to finish a nonempty draft', async ({ page }) => {
+  await review(page, async () => {
+    await startComment(page, 'Finish this first');
+    const text = ui(page, '.bar').getByRole('button', { name: /^Text/ });
+    await text.click();
+    await expect(draft(page)).toHaveValue('Finish this first', { timeout: 800 });
+    await expect(draft(page)).toBeFocused();
+    await ui(page, '.pop').getByRole('button', { name: 'Cancel' }).click();
+    await text.click();
+    await expect(text).toHaveClass('on');
+  });
+});
+
+test('both Submit buttons focus an unsaved comment without sending', async ({ page }) => {
+  await review(page, async () => {
+    await comment(page, target(page), 'Saved item');
+    await openNotes(page);
+    await startComment(page, 'Not saved yet');
+    const requests: string[] = [];
+    await page.route('**/__redline/submit', route => { requests.push(route.request().method()); return route.abort(); });
+    for (const container of [ui(page, '.bar'), notes(page)]) {
+      await container.getByRole('button', { name: /^Submit/ }).click();
+      await expect(ui(page, '.toast')).toContainText('Save or cancel your draft before submitting.', { timeout: 800 });
+      await expect(draft(page)).toBeFocused();
+      expect(requests).toEqual([]);
+    }
+  });
+});
+
+test('a comment started while the agent works survives the completion reload', async ({ page }) => {
+  await review(page, async call => {
+    await comment(page, target(page), 'First batch');
+    const batch = call('wait_for_batch');
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    await batch;
+    await startComment(page, 'Continue after reload');
+    await ui(page, '.pop').getByRole('checkbox').uncheck();
+    await Promise.all([page.waitForEvent('load'), call('finish_batch', { message: 'Finished' })]);
+    await expect(draft(page)).toHaveValue('Continue after reload', { timeout: 1200 });
+    await expect(ui(page, '.pop').getByRole('checkbox')).not.toBeChecked();
+    const saved = page.waitForResponse(r => r.url().endsWith('/__redline/notes') && r.request().method() === 'POST');
+    await draft(page).press('Control+Enter');
+    expect(await (await saved).json()).toMatchObject({ body: 'Continue after reload', target: { testid: 'agent-save' } });
+  });
+});
+
+test('reply drafts survive the filter, refresh, panel close, and a failed send', async ({ page }) => {
+  await review(page, async () => {
+    const n = await comment(page, target(page), 'Thread');
+    await openNotes(page);
+    const panel = notes(page), card = panel.locator(`[data-id="${n.id}"]`), reply = card.locator('.reply-box');
+    await reply.fill('Later reply');
+    await panel.getByRole('button', { name: /^All/ }).click();
+    await expect(reply).toHaveValue('Later reply', { timeout: 800 });
+    await panel.getByTitle(/^Close panel/).click();
+    await openNotes(page);
+    await page.reload();
+    await expect(reply).toHaveValue('Later reply');
+    const route = '**/__redline/notes/' + n.id;
+    await page.route(route, r => r.fulfill({ status: 500, json: { error: 'Offline' } }), { times: 1 });
+    await card.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(ui(page, '.toast')).toContainText('Offline');
+    await expect(reply).toHaveValue('Later reply');
+    await reply.press('Control+Enter');
+    await expect(card.locator('.msg')).toHaveText(/Later reply/);
+    await expect(reply).toHaveValue('');
+  });
+});
+
+for (const structured of [false, true]) {
+  test(`${structured ? 'structured revision' : 'note text'} cancels on Escape and saves exactly once on Ctrl+Enter`, async ({ page }) => {
+    await review(page, async () => {
+      await seed(page, structured ? { type: 'edit', target: editTarget, targets: [editTarget], changes: [{ target: 0, property: 'width', before: '100px', after: '120px' }] } : {});
+      await openNotes(page);
+      const card = notes(page).locator('.card'), edit = card.getByTitle('Edit', { exact: true });
+      const patches: string[] = [];
+      page.on('request', r => { if (r.method() === 'PATCH') patches.push(r.postData()!); });
+      await edit.click();
+      const body = card.locator('textarea:not(.reply-box)');
+      await body.fill('Cancelled');
+      await body.press('Escape');
+      await expect(card.locator('.body')).toHaveText('Keep this', { timeout: 800 });
+      expect(patches).toEqual([]);
+      await edit.click();
+      await body.fill('Exactly once');
+      await body.press('Control+Enter');
+      await expect(card.locator('.body')).toHaveText('Exactly once', { timeout: 800 });
+      expect(patches.map(p => JSON.parse(p).body)).toEqual(['Exactly once']);
+    });
+  });
+}
+
+test('revision drops normalized no-ops and offers to discard a fully reverted edit with its discussion intact', async ({ page }) => {
+  await review(page, async () => {
+    const n = await seed(page, { type: 'edit', target: editTarget, targets: [editTarget], changes: [
+      { target: 0, property: 'siblingIndex', before: '03', after: '4' },
+      { target: 0, property: 'display', before: 'inline-block', after: 'none' },
+    ], messages: [{ body: 'Keep this reply' }] });
+    await openNotes(page);
+    const card = notes(page).locator('.card');
+    await card.getByTitle('Edit', { exact: true }).click();
+    const position = card.locator('input[type=number]');
+    await position.fill((await position.getAttribute('min')) === '0' ? '3' : '4');
+    const update = page.waitForResponse(r => r.url().endsWith(n.id) && r.request().method() === 'PATCH');
+    await card.getByRole('button', { name: 'Save changes' }).click();
+    expect((await (await update).json()).changes).toEqual([{ target: 0, property: 'display', before: 'inline-block', after: 'none' }]);
+    await card.getByTitle('Edit', { exact: true }).click();
+    await card.getByLabel(/Remove/).uncheck();
+    await card.getByRole('button', { name: 'Save changes' }).click();
+    await card.getByRole('button', { name: 'Discard edit' }).click();
+    await expect(target(page)).toBeVisible();
+    await notes(page).getByLabel(/Show done/).check();
+    await expect(card.locator('.msg')).toHaveText(/Keep this reply/);
+    await expect(card.locator('.diff')).toHaveCount(0);
+  });
+});
+
+test('revising an edit replaces its screenshot or labels the unavailable recapture', async ({ page }) => {
+  await review(page, async () => {
+    const n = await seed(page, { type: 'edit', target: editTarget, targets: [editTarget], changes: [
+      { target: 0, property: 'background-color', before: '#ffffff', after: '#ff0000' },
+    ] }, png);
+    await openNotes(page);
+    const card = notes(page).locator('.card'), asset = new URL(`/__redline/assets/${n.id}.png`, page.url()).href;
+    const before = await (await page.request.get(asset)).body();
+    await card.getByTitle('Edit', { exact: true }).click();
+    await card.locator('.revise-edit input[type=color]').fill('#adeacf');
+    await card.getByRole('button', { name: 'Save changes' }).click();
+    await expect(card.locator('.revise-edit')).toHaveCount(0);
+    await expect(target(page)).toHaveCSS('background-color', 'rgb(173, 234, 207)');
+    const after = await (await page.request.get(asset)).body();
+    expect(after.equals(before)).toBe(false);
+    const bounds = (await target(page).boundingBox())!;
+    const pixel = await card.locator('img').evaluate(async (element, [x, y]) => {
+      const image = element as HTMLImageElement;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const scale = image.naturalWidth / innerWidth;
+      return [...context.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data];
+    }, [bounds.x + 8, bounds.y + 6]);
+    expect(pixel).toEqual([173, 234, 207, 255]);
+
+    await target(page).evaluate(el => el.remove());
+    await card.getByTitle('Edit', { exact: true }).click();
+    await card.locator('.revise-edit input[type=color]').fill('#115533');
+    await card.getByRole('button', { name: 'Save changes' }).click();
+    await expect(card.getByText('Original capture', { exact: true })).toBeVisible();
+    expect((await (await page.request.get(asset)).body()).equals(after)).toBe(true);
+  });
+});
+
+test('edit summaries use ordinals, movement directions and colour swatches without changing batch values', async ({ page }) => {
+  await review(page, async call => {
+    const changes = [
+      { target: 0, property: 'siblingIndex', before: '3', after: '4' },
+      { target: 0, property: 'translate', before: 'none', after: '13px 25px' },
+      { target: 0, property: 'color', before: '#000000', after: '#ff0000' },
+    ] as const;
+    await seed(page, { type: 'edit', target: editTarget, targets: [editTarget], changes: [...changes] });
+    await openNotes(page);
+    await expect(notes(page).locator('.card')).toHaveCount(1);
+    await expect(notes(page)).toContainText('Move from 4th to 5th', { timeout: 800 });
+    await expect(notes(page)).toContainText('Right 13px, down 25px');
+    await expect(notes(page).locator('.colour-swatch')).toHaveCount(2);
+    const batch = call('wait_for_batch');
+    await notes(page).getByRole('button', { name: /^Submit/ }).click();
+    expect((await batch).structuredContent).toMatchObject({ notes: [{ changes }] });
+  });
+});
+
+test('keyboard focus reveals named note actions with a visible ring and a comfortable target', async ({ page }) => {
+  await review(page, async () => {
+    await seed(page, { target: editTarget });
+    await openNotes(page);
+    const panel = notes(page), action = panel.getByTitle('Edit', { exact: true });
+    await page.mouse.move(20, 400);
+    await action.locator('xpath=preceding-sibling::button[1]').focus();
+    await page.keyboard.press('Tab');
+    await expect(action).toBeFocused();
+    await expect(panel.locator('.acts')).toHaveCSS('opacity', '1', { timeout: 800 });
+    await expect(action).toHaveAccessibleName('Edit');
+    expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(28);
+    expect(await action.evaluate(e => getComputedStyle(e).outlineStyle)).not.toBe('none');
+  });
+});
+
+test('whole-page notes have no jump here; a region note scrolls and highlights', async ({ page }) => {
+  await review(page, async () => {
+    const whole = await seed(page, { whole: true }), region = await seed(page, { regions: [[90, 1100, 50, 60]] });
+    await page.locator('body').evaluate(el => el.style.minHeight = '1500px');
+    await openNotes(page);
+    const here = notes(page).locator(`[data-id="${whole.id}"]`), there = notes(page).locator(`[data-id="${region.id}"]`);
+    await expect(here).toBeVisible();
+    await expect.soft(here.getByTitle('Show on page')).toHaveCount(0, { timeout: 800 });
+    await there.getByTitle('Show on page').click();
+    await expect.poll(() => page.evaluate(() => scrollY), { timeout: 1200 }).toBeGreaterThan(400);
+    await expect(ui(page, '.hl')).toBeVisible();
+    await expect(ui(page, '.hl')).toHaveCSS('width', '50px');
+  });
+});
+
+test('Escape dismisses screenshot zoom before Notes and restores keyboard focus', async ({ page }) => {
+  await review(page, async () => {
+    await seed(page, { whole: true }, png);
+    await openNotes(page);
+    const panel = notes(page);
+    await panel.locator('.card img').click();
+    await expect(ui(page, '.zoom')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(ui(page, '.zoom')).toBeHidden({ timeout: 800 });
+    await expect(panel).toBeVisible();
+    const thumb = panel.getByRole('button', { name: /Enlarge screenshot/ });
+    await expect(thumb).toBeFocused();
+    await thumb.press('Enter');
+    await expect(ui(page, '.zoom')).toBeVisible();
+  });
+});
+
+test('both Submit buttons show the app-wide note and page totals even on the This page filter', async ({ page }) => {
+  await review(page, async () => {
+    await seed(page, { whole: true });
+    await seed(page, { whole: true, page: '/second', url: new URL('/second', page.url()).href });
+    await seed(page, { whole: true, page: '/second', url: new URL('/second', page.url()).href });
+    await openNotes(page);
+    await expect(notes(page).locator('.card')).toHaveCount(1);
+    for (const container of [ui(page, '.bar'), notes(page)]) {
+      await expect(container.getByRole('button', { name: /^Submit/ })).toHaveText('Submit 3 notes · 2 pages', { timeout: 800 });
+    }
+  });
+});

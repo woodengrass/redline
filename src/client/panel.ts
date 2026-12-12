@@ -3,6 +3,7 @@
 import type { Change, Note } from '../shared/types.ts';
 import type { NoteType } from '../shared/types.ts';
 import { isStale, relativeAge, STALE_DAYS } from '../shared/age.ts';
+import { equivalent, pickerColour, revisedChanges, translation } from '../shared/changes.ts';
 import { clip } from './anchor.ts';
 import { startTabCapture, stopTabCapture } from './capture.ts';
 import { esc, h, inFrame } from './dom.ts';
@@ -11,39 +12,99 @@ import type { StoredNote } from './transport.ts';
 
 const TYPE_ICON: Record<NoteType, string> = { comment: '💬', text: 'T', sketch: '✎', edit: '↔' };
 
+function ordinal(index: string) {
+  const n = Number(index) + 1;
+  const last = n % 100;
+  return `${n}${last >= 11 && last <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] ?? 'th')}`;
+}
+
+function colourSwatch(value: string) {
+  const swatch = h('span', { class: 'colour-swatch', role: 'img', title: value, 'aria-label': value });
+  swatch.style.backgroundColor = value;
+  return swatch;
+}
+
+function summary(c: Change) {
+  switch (c.property) {
+    case 'siblingIndex': return [`Move from ${ordinal(c.before)} to ${ordinal(c.after)}`];
+    case 'translate': {
+      const [x, y] = translation(c.after).map(parseFloat), [left, top] = translation(c.before).map(parseFloat);
+      const dx = +(x - left).toFixed(3), dy = +(y - top).toFixed(3);
+      const distance = [dx && `${dx < 0 ? 'left' : 'right'} ${Math.abs(dx)}px`, dy && `${dy < 0 ? 'up' : 'down'} ${Math.abs(dy)}px`]
+        .filter(Boolean).join(', ');
+      return [distance ? distance[0].toUpperCase() + distance.slice(1) : 'Move'];
+    }
+    case 'color': case 'background-color':
+      return [c.property === 'color' ? 'Text colour: ' : 'Background colour: ', colourSwatch(c.before), ' → ', colourSwatch(c.after)];
+    case 'display': return [c.after === 'none' ? 'Remove element' : 'Show element'];
+    case 'width': case 'height': return [`${c.property === 'width' ? 'Width' : 'Height'}: ${c.before} → ${c.after}`];
+    case 'text': return [`Text: “${c.before}” → “${c.after}”`];
+  }
+}
+
 function editValue(form: HTMLElement, c: Change, name: string): () => string {
   const number = (label: string, value: string) => {
     const field = h('input', { type: 'number', step: 'any', required: true, value: parseFloat(value) || 0 });
-    form.append(h('label', {}, `${name} ${label} `, field));
+    form.append(h('label', {}, `${name ? `${name} · ` : ''}${label} `, field));
     return field;
   };
   if (c.property === 'translate') {
-    const [x, y] = c.after.split(' ');
+    const [x, y] = translation(c.after);
     const left = number('Horizontal (px)', x), top = number('Vertical (px)', y);
-    return () => `${left.value}px ${top.value}px`;
+    return () => Number(left.value) === parseFloat(x) && Number(top.value) === parseFloat(y)
+      ? c.after : `${left.value}px ${top.value}px`;
   }
   if (c.property === 'width' || c.property === 'height' || c.property === 'siblingIndex') {
     const order = c.property === 'siblingIndex';
-    const field = number(order ? 'Position (from 0)' : `${c.property} (px)`, c.after);
-    field.min = order ? '0' : '1';
+    const field = number(order ? 'Position' : c.property === 'width' ? 'Width (px)' : 'Height (px)',
+      order ? String(Number(c.after) + 1) : c.after);
+    field.min = '1';
     if (order) field.step = '1';
-    return () => field.value + (order ? '' : 'px');
+    return () => order ? String(Number(field.value) - 1) : `${field.value}px`;
   }
   if (c.property === 'display') {
     const field = h('input', { type: 'checkbox', checked: c.after === 'none' });
     form.append(h('label', {}, field, ` Remove ${name || 'element'}`));
     return () => field.checked ? 'none' : c.before;
   }
-  const field = h('input', { type: c.property === 'text' ? 'text' : 'color', value: c.after });
-  form.append(h('label', {}, `${name} ${c.property === 'background-color' ? 'Background' : c.property} `, field));
-  return () => field.value;
+  const text = c.property === 'text', hex = pickerColour(c.after);
+  const field = h('input', { type: text ? 'text' : 'color', value: text ? c.after : hex });
+  const initial = field.value;
+  form.append(h('label', {}, `${name ? `${name} · ` : ''}${text ? 'Text' : c.property === 'color' ? 'Text colour' : 'Background colour'} `, field));
+  return () => field.value === initial ? c.after : field.value;
 }
 
-export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
+export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'panelDraft' | 'canReloadPanel'> = ctx => {
   const { el, state, config, transport, t } = ctx;
   const panel = el.panel;
+  const replyKey = `${ctx.ns}:replies:${ctx.app}`;
+  const replyDrafts = new Map<string, string>();
+  try { for (const [id, body] of JSON.parse(sessionStorage.getItem(replyKey) ?? '[]')) replyDrafts.set(id, body); } catch { /* storage unavailable */ }
+  const sending = new Set<string>();
+  let revision: { focus(): void } | undefined;
+  let zoomDialog: HTMLDialogElement | undefined;
+  let zoomTrigger: HTMLButtonElement | undefined;
+  let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function saveReplyDrafts() {
+    try { sessionStorage.setItem(replyKey, JSON.stringify([...replyDrafts])); } catch { /* keep the in-memory drafts */ }
+  }
+
+  function panelDraft() {
+    if (revision) return () => { if (!state.panel) togglePanel(true); revision?.focus(); };
+    const note = ctx.notes.find(n => replyDrafts.get(n.id)?.trim());
+    if (!note) return;
+    return () => {
+      if (!ctx.pageNotes().includes(note)) state.scope = 'all';
+      if (note.done) state.showDone = true;
+      togglePanel(true);
+      renderPanel(true);
+      panel.querySelector<HTMLElement>(`[data-id="${CSS.escape(note.id)}"] .reply-box`)?.focus();
+    };
+  }
 
   function togglePanel(v = !state.panel) {
+    if (!v) closeZoom();
     state.panel = v; if (v) state.open = true; ctx.persist(); ctx.renderAll();
   }
 
@@ -64,40 +125,73 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
       return;
     }
     const target = ctx.targetOf(n);
+    const region = !target && n.regions?.[0];
+    if (region) {
+      const [x, y, width, height] = region;
+      window.scrollTo({ left: Math.max(0, x - (innerWidth - width) / 2), top: Math.max(0, y - (innerHeight - height) / 2), behavior: 'instant' });
+      ctx.hideHl();
+      Object.assign(el.hl.style, { display: '', left: `${x - scrollX}px`, top: `${y - scrollY}px`,
+        width: `${Math.max(8, width)}px`, height: `${Math.max(8, height)}px` });
+      el.hl.className = 'hl';
+      clearTimeout(highlightTimer);
+      highlightTimer = setTimeout(() => { if (!ctx.draft) ctx.hideHl(); }, 1800);
+      return;
+    }
     if (!target) { ctx.toast(t('elementNotFound'), true); return; }
     target.scrollIntoView({ block: 'center', behavior: 'smooth' });
     setTimeout(() => ctx.showHl(target, null), 350);
-    setTimeout(() => { if (!ctx.draft) ctx.hideHl(); }, 1800);
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => { if (!ctx.draft) ctx.hideHl(); }, 1800);
   }
 
-  function zoom(src: string) {
-    const z = h('div', { class: 'zoom', onclick: () => z.remove() }, h('img', { src }));
+  function closeZoom() {
+    if (!zoomDialog) return false;
+    zoomDialog.close(); zoomDialog.remove(); zoomDialog = undefined;
+    zoomTrigger?.focus(); zoomTrigger = undefined;
+    return true;
+  }
+
+  function zoom(src: string, label: string, button: HTMLButtonElement) {
+    const close = h('button', { class: 'btn zoom-close', 'aria-label': 'Close screenshot', onclick: closeZoom }, '✕');
+    const z = h('dialog', { class: 'zoom', 'aria-label': label,
+      onclick: (e: MouseEvent) => { if (e.target === z) closeZoom(); },
+    }, h('img', { src, alt: label }), close);
+    z.addEventListener('cancel', e => { e.preventDefault(); closeZoom(); });
+    zoomDialog = z; zoomTrigger = button;
     ctx.ui.append(z);
+    z.showModal();
+    close.focus();
+  }
+
+  function action(label: string, icon: string, onclick: (e: Event) => void) {
+    return h('button', { title: label, 'aria-label': label, onclick }, icon);
   }
 
   /** ✕ asks "Delete?" first; a second press within 2.5 s deletes. */
   function deleteButton(id: string) {
     let armed = false;
-    return h('button', { title: t('delete'), onclick: (e: Event) => {
+    return action(t('delete'), '✕', e => {
       const b = e.currentTarget as HTMLButtonElement;
       if (armed) { remove(id); return; }
       armed = true; b.textContent = t('deleteConfirm'); b.style.color = '#ff6b85';
-      setTimeout(() => { armed = false; b.textContent = '✕'; b.style.color = ''; }, 2500);
-    } }, '✕');
+      b.setAttribute('aria-label', t('deleteConfirm'));
+      setTimeout(() => { armed = false; b.textContent = '✕'; b.style.color = ''; b.setAttribute('aria-label', t('delete')); }, 2500);
+    });
   }
 
   function cardTop(c: () => HTMLElement, n: StoredNote, here: boolean) {
     const tg = n.target;
-    const loc = n.whole || !tg ? t('wholePage')
+    const loc = n.whole || !tg ? n.regions?.length ? 'Page region' : t('wholePage')
       : `${tg.tag ?? ''}${tg.text ? ` “${clip(tg.text, 28)}”` : ''}${tg.source ? ` · ${tg.source.file.split('/').pop()}:${tg.source.line ?? ''}` : ''}`;
     return h('div', { class: 'top' },
       h('span', { class: 'num', title: n.type }, String(ctx.numberOf(n))),
       h('span', { class: 'loc', title: tg?.selector ?? '' }, `${TYPE_ICON[n.type]}  ${loc}`),
       h('span', { class: 'acts' },
-        here && n.type === 'comment' ? h('button', { title: 'Edit selection and drawings', onclick: () => ctx.editSelection(n) }, '⌖') : null,
-        h('button', { title: here ? t('showOnPage') : t('openPage'), onclick: () => goTo(n, here) }, here ? '◎' : '↗'),
-        h('button', { title: n.done ? t('reopen') : t('markDone'), onclick: () => patch(n.id, { done: !n.done }) }, n.done ? '↺' : '✓'),
-        h('button', { title: t('edit'), onclick: () => editCard(c(), n) }, '✎'),
+        here && n.type === 'comment' ? action('Edit selection and drawings', '⌖', () => ctx.editSelection(n)) : null,
+        !here || (!n.whole && tg) || n.regions?.length
+          ? action(here ? t('showOnPage') : t('openPage'), here ? '◎' : '↗', () => goTo(n, here)) : null,
+        action(n.done ? t('reopen') : t('markDone'), n.done ? '↺' : '✓', () => patch(n.id, { done: !n.done })),
+        action(t('edit'), '✎', () => editCard(c(), n)),
         deleteButton(n.id),
       ),
     );
@@ -113,16 +207,26 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
   }
 
   function replyBox(n: StoredNote) {
-    const ta = h('textarea', { class: 'reply-box', rows: '1', placeholder: t('replyPlaceholder') });
+    const ta = h('textarea', { class: 'reply-box', rows: '1', placeholder: t('replyPlaceholder'), disabled: sending.has(n.id) });
+    ta.value = replyDrafts.get(n.id) ?? '';
+    ta.addEventListener('input', () => {
+      if (ta.value) replyDrafts.set(n.id, ta.value); else replyDrafts.delete(n.id);
+      saveReplyDrafts();
+    });
     const go = async () => {
       const body = ta.value.trim();
-      if (!body) return;
-      ta.disabled = true;
-      if (await ctx.sendMessage(n.id, body)) ta.value = '';
-      ta.disabled = false; renderPanel(true);
+      if (!body || sending.has(n.id)) return;
+      sending.add(n.id);
+      ta.disabled = send.disabled = true;
+      const sent = await ctx.sendMessage(n.id, body);
+      if (sent) { replyDrafts.delete(n.id); ta.value = ''; saveReplyDrafts(); }
+      sending.delete(n.id);
+      ta.disabled = send.disabled = false;
+      renderPanel(true);
     };
+    const send = h('button', { class: 'btn', disabled: sending.has(n.id), onclick: go }, t('send'));
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void go(); } });
-    return h('div', { class: 'reply-row' }, ta, h('button', { class: 'btn', onclick: go }, t('send')));
+    return h('div', { class: 'reply-row' }, ta, send);
   }
 
   function cardMeta(n: StoredNote, here: boolean) {
@@ -133,17 +237,24 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
     return h('div', { class: 'meta' }, age, rest);
   }
 
-  function shot(rel: string): HTMLElement {
-    return h('img', { src: assetUrl(rel) + `?v=${ctx.version}`, alt: t('screenshotAlt'), loading: 'lazy', onclick: () => zoom(assetUrl(rel)) });
+  function shot(rel: string, original?: boolean): HTMLElement {
+    const src = assetUrl(rel) + `?v=${ctx.version}`;
+    const label = original ? 'Original capture' : t('screenshotAlt');
+    const button = h('button', { class: 'shot', 'aria-label': original ? 'Enlarge screenshot (original capture)' : 'Enlarge screenshot',
+      onclick: () => zoom(src, label, button),
+    }, h('img', { src, alt: label, loading: 'lazy' }));
+    return h('div', {}, button, original && h('div', { class: 'meta' }, label));
   }
 
   function card(n: StoredNote, here: boolean): HTMLElement {
     const c: HTMLElement = h('div', { class: `card${n.done ? ' done' : ''}${ctx.focusId === n.id ? ' focus' : ''}`, 'data-id': n.id },
       cardTop(() => c, n, here),
-      ...(n.changes ?? []).map(c => h('div', { class: 'diff' }, `${n.targets?.[c.target]?.tag}: ${c.property} ${c.before} → ${c.after}`)),
+      ...(n.changes ?? []).map(c => h('div', { class: 'diff change-summary' },
+        (n.targets?.[c.target]?.name || n.targets?.[c.target]?.text) ? `${clip(n.targets[c.target].name || n.targets[c.target].text!, 28)} · ` : null,
+        ...summary(c))),
       n.type === 'text' ? h('div', { class: 'diff', html: `<div class="del">${esc(n.from ?? '')}</div><div class="ins">${esc(n.to ?? '')}</div>` }) : null,
       n.body ? h('div', { class: 'body' }, n.body) : n.type === 'sketch' ? h('div', { class: 'body muted' }, t('seeSketch')) : null,
-      n.screenshot ? shot(n.screenshot) : null,
+      n.screenshot ? shot(n.screenshot, n.screenshotOriginal) : null,
       n.reply ? h('div', { class: 'reply', 'data-who': t('agent') }, n.reply) : null,
       ...thread(n),
       replyBox(n),
@@ -155,28 +266,75 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
   }
 
   function editCard(c: HTMLElement, n: StoredNote) {
-    const ta = h('textarea', {}) as HTMLTextAreaElement;
+    if (revision) { revision.focus(); return; }
+    const ta = h('textarea', { 'aria-label': 'Note text' });
     ta.value = n.body;
-    const old = c.querySelector('.body');
-    if (old) old.replaceWith(ta); else c.querySelector('.top')!.after(ta);
-    ta.focus();
-    if (n.changes && !n.previewFinished) {
-      const form = h('form', { class: 'revise-edit' });
-      const fields = n.changes.map(change => editValue(form, change, n.targets?.[change.target]?.name || ''));
-      form.append(h('button', { class: 'btn', type: 'submit' }, 'Save changes'),
-        h('button', { class: 'btn', type: 'button', onclick: () => renderPanel(true) }, 'Cancel'));
-      form.onsubmit = async e => {
-        e.preventDefault();
-        if (await ctx.updateNote(n.id, { body: ta.value.trim(), afterValues: fields.map(value => value()) })) renderPanel(true);
-      };
-      ta.after(form);
-      return;
-    }
-    ta.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) patch(n.id, { body: ta.value.trim() });
-      if (e.key === 'Escape') renderPanel(true);
+    const form = h('form', { class: 'revise-edit' }, ta);
+    const changes = n.previewFinished ? undefined : n.changes;
+    const fields = changes?.map(change => {
+      const target = n.targets?.[change.target];
+      return editValue(form, change, target?.name || clip(target?.text ?? '', 28));
     });
-    ta.addEventListener('blur', () => { if (ta.value.trim() !== n.body) patch(n.id, { body: ta.value.trim() }); else renderPanel(true); });
+    const save = h('button', { class: 'btn', type: 'submit' }, 'Save changes');
+    const cancel = h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'Cancel');
+    const discard = h('button', { class: 'btn', type: 'button', onclick: () => void saveRevision(true) }, 'Discard edit');
+    const confirmation = h('div', { hidden: true },
+      h('p', {}, 'All changes are back to their original values. Discard this edit and restore the page? Any discussion stays in Notes.'),
+      discard);
+    form.append(save, cancel, confirmation);
+
+    let saving = false;
+    function close() {
+      if (saving) return;
+      revision = undefined;
+      renderPanel(true);
+      panel.querySelector<HTMLElement>(`[data-id="${CSS.escape(n.id)}"] button[title="${CSS.escape(t('edit'))}"]`)?.focus();
+    }
+
+    async function saveRevision(discardEdit = false) {
+      if (saving || ctx.busy) return;
+      const body = ta.value.trim();
+      const afterValues = fields?.map(read => read());
+      const revised = afterValues && revisedChanges(changes!, afterValues);
+      if (revised && !revised.length && !discardEdit) {
+        confirmation.hidden = false;
+        discard.focus();
+        return;
+      }
+      const visualChange = revised && (revised.length !== changes!.length ||
+        revised.some((change, i) => !equivalent(change.property, change.after, changes![i].after)));
+      saving = true;
+      ctx.busy = true;
+      const controls = [...c.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>(
+        'input:not(:disabled), textarea:not(:disabled), button:not(:disabled)')];
+      controls.forEach(control => { control.disabled = true; });
+      let saved = false;
+      try {
+        let screenshotData: string | undefined;
+        if (n.screenshot && visualChange && revised?.length && !n.done && ctx.pageNotes().some(note => note.id === n.id)) {
+          screenshotData = await ctx.captureRevision({ ...n, changes: revised }).catch(() => undefined);
+        }
+        saved = await ctx.updateNote(n.id, { body, afterValues, screenshotData, discardEdit });
+      } finally {
+        saving = false;
+        ctx.busy = false;
+        controls.forEach(control => { control.disabled = false; });
+        if (saved) close(); else ta.focus();
+      }
+    }
+
+    form.addEventListener('input', () => { confirmation.hidden = true; });
+    form.addEventListener('submit', e => { e.preventDefault(); void saveRevision(); });
+    form.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault(); e.stopPropagation(); form.requestSubmit();
+      }
+    });
+    const old = c.querySelector('.body');
+    if (old) old.replaceWith(form); else c.querySelector('.top')!.after(form);
+    revision = { focus: () => ta.focus() };
+    ta.focus();
   }
 
   const visible = (n: Note) => state.showDone || !n.done;
@@ -203,14 +361,23 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
   }
 
   function filters(): HTMLElement {
+    const filter = (change: () => void) => {
+      if (revision) { revision.focus(); ctx.toast('Save or cancel your draft before changing filters.', true); return; }
+      change(); ctx.persist(); renderPanel(true);
+    };
     const scope = (s: 'page' | 'all', label: string) =>
-      h('button', { class: state.scope === s ? 'on' : '', onclick: () => { state.scope = s; ctx.persist(); renderPanel(true); } }, label);
+      h('button', { class: state.scope === s ? 'on' : '', onclick: () => filter(() => { state.scope = s; }) }, label);
     return h('div', { class: 'filters' },
       h('div', { class: 'seg' },
         scope('page', t('thisPage', { n: ctx.pageNotes().filter(n => !n.done).length })),
         scope('all', t('all', { n: ctx.openCount() })),
       ),
-      h('label', {}, h('input', { type: 'checkbox', ...(state.showDone ? { checked: true } : {}), onchange: (e: Event) => { state.showDone = (e.target as HTMLInputElement).checked; ctx.persist(); ctx.renderAll(); } }), t('showDone')),
+      h('label', {}, h('input', { type: 'checkbox', checked: state.showDone, onchange: (e: Event) => {
+        const field = e.target as HTMLInputElement;
+        filter(() => { state.showDone = field.checked; });
+        field.checked = state.showDone;
+        ctx.renderPins();
+      } }), t('showDone')),
     );
   }
 
@@ -242,17 +409,20 @@ export const panelPart: Part<'renderPanel' | 'togglePanel'> = ctx => {
   function renderPanel(force = false) {
     const shown = state.open && state.panel;
     panel.style.display = shown ? '' : 'none';
-    if (!shown) return;
+    if (!shown) { closeZoom(); return; }
+    if (zoomDialog || revision) return;
     const active = ctx.shadow.activeElement;
-    if (!force && panel.contains(active) && (active?.tagName === 'TEXTAREA' || active?.closest('.revise-edit'))) return;
+    if (!force && panel.contains(active) && active?.tagName === 'TEXTAREA') return;
+    const scroll = panel.querySelector('.list')?.scrollTop ?? 0;
     panel.replaceChildren(
       h('header', {}, h('h2', {}, t('notes')), h('button', { title: t('closePanel'), onclick: () => togglePanel(false) }, '✕')),
       filters(),
       list(),
       footer(),
     );
+    panel.querySelector('.list')!.scrollTop = scroll;
     if (ctx.focusId) scrollCardIntoView();
   }
 
-  return { renderPanel, togglePanel };
+  return { renderPanel, togglePanel, closeZoom, panelDraft, canReloadPanel: () => !revision && !sending.size };
 };

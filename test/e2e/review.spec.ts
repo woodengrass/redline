@@ -24,8 +24,8 @@ test('SvelteKit SSR review submits from Notes, delivers the answer and refreshes
     const live = await recorded(page, () => page.keyboard.press('Enter'));
     await expect(svelteTitle).toHaveText('Review title');
     await ui(page, '.bar').getByRole('button', { name: /Notes/ }).click();
-    const panelSubmit = ui(page, '.panel').getByRole('button', { name: 'Submit batch' });
-    const toolbarSubmit = ui(page, '.bar').getByRole('button', { name: 'Submit batch' });
+    const panelSubmit = ui(page, '.panel').getByRole('button', { name: /^Submit/ });
+    const toolbarSubmit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
     await expect(panelSubmit).toHaveAttribute('title', 'Send all open notes from this app');
     await panelSubmit.click();
     expect((await waiting).structuredContent).toMatchObject({ version: 1, notes: [
@@ -257,7 +257,7 @@ test('React live edits survive refresh and reload, reach one batch and give way 
       const instruction = page.getByLabel('Instruction', { exact: true });
       await instruction.fill('Align with this point');
       const annotation = await recorded(page, () => instruction.press('Enter'));
-      await page.getByRole('button', { name: 'Submit batch' }).click();
+      await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
       const batch = (await waiting).structuredContent as { notes: typeof text[] };
       expect(batch.notes.map(n => [n.id, n.changes])).toEqual([background, colour, move, nudge, resize, text, reorder, deletion, annotation].map(n => [n.id, n.changes]));
       expect(batch.notes.at(-1)).toMatchObject({ body: 'Align with this point', regions: [[760, 300, 0, 0]] });

@@ -92,10 +92,12 @@ export function installInput(ctx: Ctx) {
 
 function onKey(ctx: Ctx, e: KeyboardEvent) {
   const { state } = ctx;
+  if (e.defaultPrevented) return;
+  if (e.key === 'Escape' && ctx.closeZoom()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (matchHotkey(e, ctx.config.hotkey)) { e.preventDefault(); e.stopImmediatePropagation(); ctx.setOpen(!state.open); return; }
   if (!state.open || e.ctrlKey && e.key !== 'z' || e.metaKey || e.altKey) return;
   if (ctx.sketchKey(e)) return;
-  if (isTyping(e, ctx.shadow) || e.ctrlKey) return;
+  if (isTyping(e, ctx.shadow) || ctx.shadow.activeElement?.closest('.revise-edit') || e.ctrlKey) return;
   const k = e.key.toLowerCase();
   if (k === 'escape') escape(ctx);
   else if (k === 'e') ctx.setMode('edit');

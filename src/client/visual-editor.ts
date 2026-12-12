@@ -611,8 +611,8 @@ export function visualEditor(ctx: Ctx) {
   ctx.life.add(() => watchLayout(false));
   function editSelection(n: Note) {
     if (saving || colour) return;
+    if (!active && !ctx.setMode('edit')) return;
     ctx.togglePanel(false);
-    if (!active) ctx.setMode('edit');
     if (selection.id === n.id) { surface.focus(); return; }
     if (selection.id && !window.confirm('Discard your changes to the current note and edit another?')) return;
     if (!selection.id && (count() || selection.body)) suspended = selection;
@@ -621,5 +621,5 @@ export function visualEditor(ctx: Ctx) {
     selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : selection.regions[0]?.slice(0, 2) as Point ?? [10, 10];
     picker.value = 'Select'; surface.focus(); render();
   }
-  return { syncEditor, editSelection };
+  return { syncEditor, editSelection, captureRevision: preview.captureRevision };
 }

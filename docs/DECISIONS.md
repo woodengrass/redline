@@ -77,3 +77,7 @@ Preview each repeated keydown. Save one movement when the held arrows are releas
 ## D87 — Keep the contextual controls accessible (2026-12-12)
 
 Place the menu beside the visible selection if that leaves the resize handle, toolbar and Notes panel clear; otherwise dock it by the toolbar. A dragged menu keeps its position until that position is obstructed or the selection is cleared.
+
+## D88 — Keep draft work in the tab and show the actual batch scope (2026-12-12)
+
+Both Submit buttons count and send the current app's open notes across all its pages. The filter only changes the list. Preserve comments for the completion reload, keep unsent replies per note, and wait to reload when a draft still needs its live controls. Revisions need explicit save or cancel; discarding an entirely reverted edit retains its discussion as a closed comment. Human summaries belong to the browser; the batch keeps exact change values.
