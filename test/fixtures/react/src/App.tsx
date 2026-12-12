@@ -25,6 +25,10 @@ export function App() {
           <button key={index} data-testid={`choice-${choice}`}>Choose {choice}</button>)}
         <button onClick={() => setReversed(!reversed)}>Reverse choices</button>
       </section>
+      <section aria-label="Choices without IDs">
+        {(reversed ? ['B', 'A'] : ['A', 'B']).map((choice, index) =>
+          <button key={index}>Choose {choice}</button>)}
+      </section>
     </main>
   );
 }
