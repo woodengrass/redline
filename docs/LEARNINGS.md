@@ -49,11 +49,17 @@ Capture with the revised changes in the same live preview stack, then restore th
 
 ## L62 — A toolbar can fit the viewport while its controls are clipped (2026-12-12)
 
-The old phone toolbar fit at 390 px, but Notes and Close fell outside its hidden horizontal scroll area. A Playwright tap can scroll a clipped button into view, so `mobile.spec.ts` also checks hit-testing before any tap. The SSR review test checks that long agent progress stays compact and can be opened in full.
+The old phone toolbar fit at 390 px, but Notes and Close fell outside its hidden horizontal scroll area. A Playwright tap can scroll a clipped button into view, so `mobile.spec.ts` also checks hit-testing before any tap. At 320 px the progress label itself shrank to zero; reserve space for it and let the Submit label truncate too. `accessibility.spec.ts` checks the visible status width, opens the full message, and hit-tests Notes and Close before clicking.
 
 ## L63 — Selecting a cluster note must reveal its card (2026-12-12)
 
 A selected card can start in view and move below the visible Notes list once thumbnails above it load. Re-reveal it as thumbnails load unless the list has scrolled. `overlay.spec.ts` delays the thumbnails and checks that each cluster choice brings its matching card into view.
+
+A pin can clear its own target and still cover another control, especially when controls wrap to the next row. Check the whole pin rectangle against nearby controls when trying slots; keep the cluster if the notes cannot fit separately. `accessibility.spec.ts` checks the Save draft pin against the disabled Delete control at 320 px.
+
+Pin clusters and full progress use native popovers where supported. Their fallback shares outside-press dismissal and Escape handling and restores focus to the invoking button. `accessibility.spec.ts` removes the API before mount and exercises a single pin, a cluster choice, and full progress.
+
+Use contrasting foregrounds on solid accent fills and distinguish done cards by their colors instead of fading the whole card. Parent opacity dims the text even when its CSS foreground token is unchanged. `accessibility.spec.ts` measures computed colors and accounts for opacity.
 
 ## L64 — An up-to-date notes response can still leave a stale panel (2026-12-12)
 

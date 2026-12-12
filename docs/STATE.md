@@ -10,7 +10,7 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | React/Vite HMR through the proxy WebSocket without losing the app counter | `test/e2e/review.spec.ts` |
 | Next.js 16 HMR through a loopback IP URL without losing the app counter; dev-overlay font loads | `test/e2e/review.spec.ts`; Chrome 158 on a Next.js 16 dev site |
 | SSR SvelteKit review: stdio client opens proxy, receives a batch from the Notes panel, posts progress, asks a question and finishes | `test/e2e/review.spec.ts` |
-| Nearby pins separate or open a list of clustered notes; narrow toolbars keep Notes and Close reachable and long progress opens in a disclosure | `test/e2e/overlay.spec.ts`, `mobile.spec.ts`, `review.spec.ts` |
+| Pins leave nearby controls clear when space allows and cluster when they cannot separate. At 320 px the toolbar shows truncated progress and keeps Notes and Close reachable. Cluster lists and full progress work with and without native popovers. Pin and card text meet 4.5:1 contrast in open and done states. | `test/e2e/accessibility.spec.ts`, `overlay.spec.ts`, `mobile.spec.ts`, `review.spec.ts` |
 | Long stdio waits keep other tools responsive, send tokened progress and release on cancellation; batches and answers can arrive between calls | `test/unit/mcp.test.ts` |
 | Revision tokens protect delayed completions across batches and MCP restarts; finishing and agent questions are exclusive | `test/unit/mcp.test.ts` |
 | Redirects, cookie headers, compressed pages and streaming SSE | `test/unit/proxy.test.ts` |
