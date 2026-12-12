@@ -262,7 +262,7 @@ test('same-target pins stay off the control and open every note when clustered',
   expect.soft(boxes.slice(1).some(pin => overlaps([boxes[0], pin])), 'Pins leave the app button clear').toBe(false);
   for (const body of ['Third change', 'Fourth change']) notes.push(await comment(page, target, body));
 
-  const cluster = page.getByRole('button', { name: '4 notes' });
+  const cluster = page.getByRole('button', { name: '4 notes', exact: true });
   await expect(cluster).toBeVisible({ timeout: 2000 });
   let loadThumbnails!: () => void;
   const thumbnails = new Promise<void>(resolve => { loadThumbnails = resolve; });
