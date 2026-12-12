@@ -290,6 +290,67 @@ for (const next of ['Which label?', 'Which colour?']) {
   });
 }
 
+test('a delayed status response leaves the next question and its typed answer intact', async ({ page }) => {
+  await review(page, async call => {
+    await comment(page, target(page), 'First batch');
+    const batch = call('wait_for_batch');
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    await batch;
+    const first = call('ask_user', { question: 'First question?' });
+    const answer = page.getByLabel('Answer', { exact: true });
+    const form = ui(page, '.review-question');
+    await expect(form).toContainText('First question?');
+
+    let captured!: () => void, releaseStatus!: () => void, releaseAnswer!: () => void;
+    let polledAgain!: () => void, releaseNext!: () => void;
+    const capturedStatus = new Promise<void>(resolve => { captured = resolve; });
+    const heldStatus = new Promise<void>(resolve => { releaseStatus = resolve; });
+    const heldAnswer = new Promise<void>(resolve => { releaseAnswer = resolve; });
+    const nextPoll = new Promise<void>(resolve => { polledAgain = resolve; });
+    const heldNext = new Promise<void>(resolve => { releaseNext = resolve; });
+    let requests = 0;
+    await page.route('**/__redline/review', async route => {
+      const number = ++requests;
+      if (number === 1) {
+        const response = await route.fetch();
+        expect((await response.json()).question).toBe('First question?');
+        captured();
+        await heldStatus;
+        await route.fulfill({ response });
+      } else {
+        // Hold the next poll before it can cover up a repaint from the stale response.
+        if (number === 3) { polledAgain(); await heldNext; }
+        await route.continue();
+      }
+    });
+    await page.route('**/__redline/answer', async route => {
+      const response = await route.fetch();
+      await heldAnswer;
+      await route.fulfill({ response });
+    });
+    try {
+      await capturedStatus;
+      await answer.fill('First answer');
+      await page.getByText('Send answer').click();
+      expect((await first).structuredContent).toEqual({ answer: 'First answer' });
+      const second = call('ask_user', { question: 'Second question?' });
+      void second.catch(() => {}); // The stdio client closes if an assertion fails before answering.
+      const status = new URL('/__redline/review', page.url()).href;
+      await expect.poll(async () => (await (await page.request.get(status)).json()).question).toBe('Second question?');
+      releaseAnswer();
+      await expect(form).toContainText('Second question?');
+      await answer.fill('Second answer');
+      releaseStatus();
+      await nextPoll;
+      await expect(form).toContainText('Second question?', { timeout: 1500 });
+      await expect(answer).toHaveValue('Second answer');
+      releaseNext();
+      await page.getByText('Send answer').click();
+      expect((await second).structuredContent).toEqual({ answer: 'Second answer' });
+    } finally { releaseStatus(); releaseAnswer(); releaseNext(); }
+  });
+});
+
 test('Parent and Page keep the same comment field, selection, screenshot choice and position', async ({ page }) => {
   await review(page, async () => {
     await startComment(page, 'Keep my exact text');
@@ -843,6 +904,32 @@ test('a sketch label being typed survives batch completion and can still be save
     await page.keyboard.press('Enter');
     const saved = await recorded(page, () => draft(page).press('Control+Enter'));
     expect(saved).toMatchObject({ type: 'sketch', sketch: expect.any(String) });
+  });
+});
+
+test('the first rectangle survives completion while the drawing pointer is held', async ({ page }) => {
+  await review(page, async call => {
+    await comment(page, target(page), 'First batch');
+    const batch = call('wait_for_batch');
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    const { id: batchId } = (await batch).structuredContent as DeliveredBatch;
+    await page.keyboard.press('s');
+    const outline = ui(page, '.rl-sketch path').last();
+    await page.mouse.move(820, 225);
+    await page.mouse.down();
+    await page.mouse.move(940, 315);
+    await expect(outline).toHaveAttribute('d', 'M820 225h120v90h-120Z');
+    await call('finish_batch', { batchId, message: 'Finished' });
+    await expect(ui(page, '[role=status]')).toHaveText('done: Finished');
+    await page.mouse.up();
+    await expect(outline).toHaveAttribute('d', 'M820 225h120v90h-120Z', { timeout: 1500 });
+    await page.keyboard.press('Enter');
+    const loaded = page.waitForEvent('load');
+    const saved = await recorded(page, () => draft(page).press('Control+Enter'));
+    expect(saved).toMatchObject({ type: 'sketch', sketch: expect.any(String) });
+    const svg = await page.request.get(new URL(`/__redline/assets/${saved.sketch!.split('/').pop()}`, page.url()).href);
+    expect(await svg.text()).toContain('M820 225h120v90h-120Z');
+    await loaded;
   });
 });
 
