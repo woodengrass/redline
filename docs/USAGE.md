@@ -9,7 +9,7 @@ Last updated: 2026-12-12
 
 ## Edit the page directly
 
-Press **E** or click **Edit** to work on the page; press **E** again to browse. The app does not receive your editing gestures. The tool menu starts beside the toolbar, then follows the selection.
+Press **E** or click **Edit** to work on the page; press **E** again to browse. The app does not receive your editing gestures. The tool menu sits beside the selection when there is room and docks by the toolbar otherwise. Drag its dotted grip to move it out of the way.
 
 | Gesture | Result |
 |---|---|

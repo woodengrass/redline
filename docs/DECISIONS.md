@@ -73,3 +73,7 @@ Keep one new-note draft in the tab while editing a saved note. **Update note** a
 ## D86 — Releasing the arrow keys commits a movement gesture (2026-12-12)
 
 Preview each repeated keydown. Save one movement when the held arrows are released, with later gestures queued separately so screenshot capture and saving cannot drop input.
+
+## D87 — Keep the contextual controls accessible (2026-12-12)
+
+Place the menu beside the visible selection if that leaves the resize handle, toolbar and Notes panel clear; otherwise dock it by the toolbar. A dragged menu keeps its position until that position is obstructed or the selection is cleared.

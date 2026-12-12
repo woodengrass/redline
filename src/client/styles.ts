@@ -23,10 +23,12 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .edit-outlines svg { stroke-linejoin:round; stroke-linecap:round; }
 .edit-workspace[aria-busy=true] .edit-surface { cursor:progress; }
 .edit-menu, .edit-text { pointer-events:auto; position:fixed; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px; }
-.edit-menu { max-width:calc(100vw - 12px); box-shadow:0 3px 16px #0005; }
-.edit-row { display:flex; gap:5px; align-items:center; }
+.edit-menu { width:max-content; max-width:calc(100vw - 12px); overflow:auto; box-shadow:0 3px 16px #0005; }
+.edit-row { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
 .edit-row[hidden], .edit-menu [hidden], .edit-row:empty { display:none; }
 .edit-row + .edit-row:not(:empty) { margin-top:4px; }
+.edit-grip { flex:none; padding:0 3px; color:var(--fg-2); font-weight:bold; cursor:grab; touch-action:none; user-select:none; }
+.edit-grip:active { cursor:grabbing; }
 .edit-menu input, .edit-menu select { min-width:0; max-width:165px; font:inherit; }
 .edit-menu input[type=color] { width:25px; height:20px; vertical-align:middle; padding:0; }
 .edit-colour { display:inline-flex; align-items:center; gap:3px; font-size:11px; line-height:1.2; }
@@ -38,7 +40,10 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .edit-colour-chip:focus-within { outline:2px solid var(--ink); }
 .revise-edit label { display:block; margin:5px 0; }
 .revise-edit input[type=number] { width:75px; }
-.resize-handle { position:fixed; pointer-events:auto; width:14px; height:14px; background:var(--ink); border:2px solid white; cursor:nwse-resize; touch-action:none; }
+.resize-handle { position:fixed; pointer-events:auto; width:28px; height:28px; padding:0; cursor:nwse-resize; touch-action:none; }
+.resize-handle::after { content:""; position:absolute; inset:50% auto auto 50%; transform:translate(-50%, -50%);
+  width:10px; height:10px; background:var(--ink); border:2px solid white; }
+@media (any-pointer:coarse) { .resize-handle { width:44px; height:44px; } }
 .launcher {
   /* where: the launcherPosition option sets these (place.ts); a dragged launcher is placed inline instead */
   position: fixed; left: var(--l-left, auto); right: var(--l-right, 16px); top: var(--l-top, auto); bottom: var(--l-bottom, 16px); transform: var(--l-shift, none);

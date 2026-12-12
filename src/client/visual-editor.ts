@@ -3,19 +3,27 @@ import { describe, labelFor, resolve } from './anchor.ts';
 import type { Ctx } from './context.ts';
 import { h } from './dom.ts';
 import { currentValue, livePreview } from './preview.ts';
-import { shapeSvg } from './sketch.ts';
+import { bboxOf, shapeSvg } from './sketch.ts';
 
 type Tool = 'Select' | 'Marquee' | 'Point' | 'Region' | 'Arrow' | 'Line' | 'Pen' | 'Label' | 'Reorder';
 type Point = [number, number];
 const arrows: Partial<Record<string, Point>> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 interface Selection {
   targets: Target[]; regions: Rect[]; drawings: Drawing[]; body: string; anchor: Point; id?: string;
+  menuPosition?: Point;
 }
 interface ColourAdjustment {
   input: HTMLInputElement; initial: string; note: Note; before: Change[]; cancelled: boolean;
 }
 const empty = (): Selection => ({ targets: [], regions: [], drawings: [], body: '', anchor: [10, 10] });
 const point = (e: MouseEvent): Point => [e.clientX + scrollX, e.clientY + scrollY];
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
+const overlaps = (a: DOMRect, b: DOMRect) =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+function viewport() {
+  const vv = window.visualViewport;
+  return new DOMRect(vv?.offsetLeft ?? 0, vv?.offsetTop ?? 0, vv?.width ?? innerWidth, vv?.height ?? innerHeight);
+}
 function rectangle(a: Point, b: Point): Rect {
   return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])];
 }
@@ -24,7 +32,10 @@ export function visualEditor(ctx: Ctx) {
   const preview = livePreview(ctx);
   const surface = h('div', { class: 'edit-surface', tabindex: '-1', 'aria-label': 'Visual editing canvas' });
   const outlines = h('div', { class: 'edit-outlines' });
+  const handle = h('button', { class: 'resize-handle', title: 'Drag to resize', hidden: true });
+  outlines.append(handle);
   const menu = h('div', { class: 'edit-menu' });
+  const grip = ctx.config.draggable ? h('span', { class: 'edit-grip', title: 'Drag editing menu', 'aria-hidden': 'true' }, '⋮⋮') : null;
   const picker = h('select', { 'aria-label': 'Selection tool' });
   const instruction = h('input', { 'aria-label': 'Instruction', placeholder: 'Instruction…' });
   const controls = h('div', { class: 'edit-row' });
@@ -36,12 +47,13 @@ export function visualEditor(ctx: Ctx) {
   const clearButton = btn('Clear', () => { if (!saving) { reset(); surface.focus(); } });
   const noteRow = h('div', { class: 'edit-row' }, instruction, saveButton);
   const parts = h('select', { 'aria-label': 'Remove target or drawing' });
-  const toolRow = h('div', { class: 'edit-row' }, picker, parts);
+  const toolRow = h('div', { class: 'edit-row' }, grip, picker, parts);
   menu.append(toolRow, noteRow, controls);
   const layer = h('div', { class: 'edit-workspace', hidden: true }, surface, outlines, menu);
   ctx.ui.insertBefore(layer, ctx.el.bar);
   let selection = empty(), active = false, page = '', saving = false;
   let suspended: Selection | undefined;
+  let bounds: DOMRect[] = [];
   let drag: { start: Point; end: Point; tool: Tool | 'Move' | 'Resize'; hit: HTMLElement | null; points: Point[]; additive: boolean } | undefined;
   let dragNote: Note | undefined;
   let baseline: Change[] = [];
@@ -116,30 +128,69 @@ export function visualEditor(ctx: Ctx) {
       if (r.width || r.height) rects.push([r.x + scrollX, r.y + scrollY, r.width, r.height]);
     }
     const shapes = [...selection.drawings];
+    const drawings = bboxOf(shapes);
+    bounds = (drawings ? [...rects, drawings] : rects).map(([x, y, w, h]) =>
+      new DOMRect(x - scrollX, y - scrollY, Math.max(4, w), Math.max(4, h)));
     if (temporary) Array.isArray(temporary) ? rects.push(temporary) : shapes.push(temporary);
     svg.innerHTML = rects.map(box).join('') + shapes.map(s => shapeSvg(s)).join('');
-    outlines.replaceChildren(svg);
-    const first = els[0];
-    if (first?.getClientRects().length && !textInput) {
-      const r = first.getBoundingClientRect();
-      const handle = h('button', { class: 'resize-handle', title: 'Drag to resize', style: `left:${Math.min(innerWidth - 15, r.right - 7)}px;top:${Math.min(innerHeight - 15, r.bottom - 7)}px` });
-      handle.onpointerdown = e => begin(e, 'Resize');
-      outlines.append(handle);
+    outlines.querySelector('svg')?.remove();
+    outlines.prepend(svg);
+    const view = viewport(), first = els[0]?.getBoundingClientRect();
+    handle.hidden = !first || !overlaps(view, first) || !!textInput;
+    if (!handle.hidden && first) {
+      const half = handle.offsetWidth / 2;
+      handle.style.left = `${clamp(first.right - half, view.left, view.right - 2 * half)}px`;
+      handle.style.top = `${clamp(first.bottom - half, view.top, view.bottom - 2 * half)}px`;
     }
   }
+  handle.onpointerdown = e => begin(e, 'Resize');
   function place() {
-    if (!count() && !textInput) {
-      const bar = ctx.el.bar.getBoundingClientRect();
-      menu.style.left = `${Math.max(6, bar.left)}px`;
-      menu.style.top = `${Math.max(6, bar.top - menu.offsetHeight - 6)}px`;
-      return;
+    const view = viewport(), edge = 6, gap = 10;
+    const bar = ctx.el.bar.getBoundingClientRect(), panel = ctx.el.panel.getBoundingClientRect();
+    menu.style.maxWidth = `${view.width - 2 * edge}px`;
+    menu.style.maxHeight = `${view.height - 2 * edge}px`;
+    const { width: w, height: h } = menu.getBoundingClientRect();
+    const keepOnScreen = ([x, y]: Point): Point => [
+      clamp(x, view.left + edge, view.right - w - edge),
+      clamp(y, view.top + edge, view.bottom - h - edge),
+    ];
+    const adjacent = (r: DOMRect): Point[] => [
+      [r.left, r.top - h - gap], [r.left, r.bottom + gap],
+      [r.right + gap, r.top], [r.left - w - gap, r.top],
+    ];
+    const obstacles = [bar, panel, handle.getBoundingClientRect()].filter(r => r.width && r.height);
+    const visible = bounds.filter(r => overlaps(view, r));
+    let selected: DOMRect | undefined;
+    if (visible.length) {
+      const left = Math.max(view.left, Math.min(...visible.map(r => r.left)));
+      const top = Math.max(view.top, Math.min(...visible.map(r => r.top)));
+      selected = new DOMRect(left, top,
+        Math.min(view.right, Math.max(...visible.map(r => r.right))) - left,
+        Math.min(view.bottom, Math.max(...visible.map(r => r.bottom))) - top);
     }
-    const [x, y] = selection.anchor;
-    const w = menu.offsetWidth, height = menu.offsetHeight;
-    const left = x - scrollX, top = y - scrollY;
-    menu.style.left = `${Math.max(6, left + 18 + w < innerWidth ? left + 18 : left - w - 18)}px`;
-    menu.style.top = `${Math.max(6, top + 16 + height < innerHeight ? top + 16 : top - height - 16)}px`;
+    const clear = ([x, y]: Point, avoid: DOMRect[]) => {
+      const rect = new DOMRect(x, y, w, h);
+      return avoid.every(r => !overlaps(rect, r));
+    };
+    const manual = selection.menuPosition && keepOnScreen(selection.menuPosition);
+    const context = selected && adjacent(selected).map(keepOnScreen).find(pos => clear(pos, [...obstacles, selected!]));
+    const dock = [...adjacent(bar), [panel.left - w - gap, bar.top - h - gap],
+      [view.left + edge, bar.top - h - gap], [view.left + edge, view.top + edge]] as Point[];
+    const [x, y] = (manual && clear(manual, obstacles) ? manual : undefined)
+      ?? context ?? dock.map(keepOnScreen).find(pos => clear(pos, obstacles)) ?? keepOnScreen(dock[0]);
+    menu.style.left = `${x}px`; menu.style.top = `${y}px`;
   }
+  if (grip) grip.onpointerdown = e => {
+    if (e.button !== 0) return;
+    const r = menu.getBoundingClientRect(), sx = e.clientX, sy = e.clientY;
+    grip.setPointerCapture(e.pointerId);
+    grip.onpointermove = move => {
+      selection.menuPosition = [r.left + move.clientX - sx, r.top + move.clientY - sy];
+      place();
+    };
+    grip.onlostpointercapture = () => { grip.onpointermove = null; persist(); };
+    e.preventDefault(); // Keep the same focused control while moving the menu.
+  };
   function render() {
     if (!active || colour) return;
     watchLayout(selection.targets.length > 0);
@@ -460,7 +511,7 @@ export function visualEditor(ctx: Ctx) {
     drag.points.push(drag.end);
     if (dragNote) {
       preview.pending({ ...dragNote, changes: dragChanges(drag.end[0] - drag.start[0], drag.end[1] - drag.start[1]) });
-      draw();
+      draw(); place();
     } else if (['Pen', 'Arrow', 'Line'].includes(drag.tool)) draw(drawing());
     else draw(rectangle(drag.start, drag.end));
   };
@@ -510,7 +561,9 @@ export function visualEditor(ctx: Ctx) {
     drag = undefined; ctx.hideHl(); render();
   };
   surface.ondblclick = e => { if (picker.value === 'Select') { e.preventDefault(); startText(false); } };
-  surface.oncontextmenu = e => { e.preventDefault(); selection.anchor = point(e); place(); picker.focus(); };
+  surface.oncontextmenu = e => {
+    e.preventDefault(); selection.menuPosition = [e.clientX + 12, e.clientY + 12]; place(); persist(); picker.focus();
+  };
   surface.onkeydown = e => {
     if ((e.metaKey || e.ctrlKey) && ['z', 'y'].includes(e.key.toLowerCase())) void history(e.shiftKey || e.key.toLowerCase() === 'y');
     else if (e.key === 'Delete' || e.key === 'Backspace') void edit('Delete', changes('display', () => 'none'));
@@ -523,7 +576,7 @@ export function visualEditor(ctx: Ctx) {
     const open = ctx.state.open && ctx.state.mode === 'edit';
     if (open !== active || page !== ctx.page) { clearColour(); finishNudge(); }
     preview.reconcile();
-    if (open === active && page === ctx.page) return;
+    if (open === active && page === ctx.page) { if (active) place(); return; }
     active = open; layer.hidden = !active;
     if (page !== ctx.page) { redo = []; page = ctx.page; }
     if (!active) { watchLayout(false); return; }
@@ -537,10 +590,16 @@ export function visualEditor(ctx: Ctx) {
   }
   ctx.life.on(window, 'scroll', () => { if (active) { draw(); place(); } }, true);
   ctx.life.on(window, 'resize', () => { if (active) { draw(); place(); } });
+  for (const event of ['resize', 'scroll']) ctx.life.on(window.visualViewport, event, () => {
+    if (active) { draw(); place(); }
+  });
+  const toolbarMoved = new MutationObserver(() => { if (active) place(); });
+  toolbarMoved.observe(ctx.el.bar, { attributes: true, attributeFilter: ['style'] });
+  ctx.life.add(() => toolbarMoved.disconnect());
   let frame = 0, observing = false;
   const layoutChanged = new MutationObserver(() => {
     if (drag || frame) return;
-    frame = requestAnimationFrame(() => { frame = 0; draw(); });
+    frame = requestAnimationFrame(() => { frame = 0; draw(); place(); });
   });
   function watchLayout(watch: boolean) {
     if (watch === observing) return;
