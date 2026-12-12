@@ -21,6 +21,27 @@ async function fitsViewport(l: Locator) {
   expect(b.x + b.width).toBeLessThanOrEqual(W);
 }
 
+test('Notes and Close are tappable without scrolling the toolbar at 390px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openByTap(page);
+  const bar = ui(page, '.bar');
+  const notes = bar.getByRole('button', { name: /Notes/ });
+  const close = bar.getByTitle(/^Close/);
+  for (const action of [notes, close]) {
+    const tappable = await action.evaluate(button => {
+      const r = button.getBoundingClientRect();
+      const hit = (button.getRootNode() as ShadowRoot).elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return button.contains(hit);
+    });
+    expect.soft(tappable, `Tap reaches ${await action.textContent()} without scrolling`).toBe(true);
+  }
+  await notes.tap();
+  await expect(ui(page, '.panel')).toBeVisible();
+  await ui(page, '.panel > header button').tap();
+  await close.tap();
+  await expect(bar).toBeHidden();
+});
+
 test('toolbar and popover fit a phone; tap to comment, the app never sees the tap', async ({ page }) => {
   await openByTap(page);
   await fitsViewport(ui(page, '.bar'));

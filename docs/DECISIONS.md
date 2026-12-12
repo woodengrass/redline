@@ -81,3 +81,7 @@ Place the menu beside the visible selection if that leaves the resize handle, to
 ## D88 — Keep draft work in the tab and show the actual batch scope (2026-12-12)
 
 Both Submit buttons count and send the current app's open notes across all its pages. The filter only changes the list. Preserve comments for the completion reload, keep unsent replies per note, and wait to reload when a draft still needs its live controls. Revisions need explicit save or cancel; discarding an entirely reverted edit retains its discussion as a closed comment. Human summaries belong to the browser; the batch keeps exact change values.
+
+## D89 — Keep review actions together and expose crowded notes on demand (2026-12-12)
+
+Let tool modes and review actions wrap as groups rather than scrolling the entire toolbar. Notes and Close keep their space; the status uses one line with the full message available on demand. Separate nearby pins in note order when there is room and use a count with a list when it would take too much space to show each pin.

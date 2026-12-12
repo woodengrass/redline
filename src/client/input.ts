@@ -109,9 +109,11 @@ function onKey(ctx: Ctx, e: KeyboardEvent) {
   e.preventDefault(); e.stopImmediatePropagation();
 }
 
-/** Esc steps back one level: draft, mode, panel, overlay. */
+/** Esc steps back one level: disclosure, draft, mode, panel, overlay. */
 function escape(ctx: Ctx) {
-  if (ctx.draft) ctx.cancelDraft();
+  const disclosure = ctx.shadow.querySelector<HTMLElement>('[popover]:popover-open');
+  if (disclosure) disclosure.hidePopover();
+  else if (ctx.draft) ctx.cancelDraft();
   else if (ctx.state.mode !== 'idle') ctx.setMode('idle');
   else if (ctx.state.panel) ctx.togglePanel(false);
   else ctx.setOpen(false);

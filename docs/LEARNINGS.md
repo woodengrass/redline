@@ -46,3 +46,11 @@ Retarget only the comment header and highlight so the browser keeps its textarea
 
 ## L61 — Revised edit assets must show which state they depict (2026-12-12)
 Capture with the revised changes in the same live preview stack, then restore that stack until the patch succeeds. A capture outside the current viewport or page may be unavailable; label the retained image instead. `notes.spec.ts` checks that the PNG changes following a colour revision; `format.test.ts` checks the original-capture label round-trips without going into the note body.
+
+## L62 — A toolbar can fit the viewport while its controls are clipped (2026-12-12)
+
+The old phone toolbar fit at 390 px, but Notes and Close fell outside its hidden horizontal scroll area. A Playwright tap can scroll a clipped button into view, so `mobile.spec.ts` also checks hit-testing before any tap. The SSR review test checks that long agent progress stays compact and can be opened in full.
+
+## L63 — Selecting a cluster note must reveal its card (2026-12-12)
+
+A selected card can start in view and move below the visible Notes list once thumbnails above it load. Re-reveal it as thumbnails load unless the list has scrolled. `overlay.spec.ts` delays the thumbnails and checks that each cluster choice brings its matching card into view.

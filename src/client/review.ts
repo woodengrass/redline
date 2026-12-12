@@ -6,6 +6,15 @@ export const reviewPart: Part<'review'> = ctx => {
   const connectedTitle = 'Send all open notes from this app';
   const disconnectedTitle = 'Ask the agent to open a review to submit a batch.';
   const status = h('span', { role: 'status' }, 'not connected');
+  const progress = h('div', { class: 'progress-detail', popover: 'auto', role: 'region', 'aria-label': 'Agent progress' }, status.textContent);
+  const showProgress = h('button', {
+    type: 'button', class: 'progress-toggle', 'aria-label': 'Show full progress', title: 'Show full progress',
+  }, status, h('span', { 'aria-hidden': 'true' }, '▴'));
+  showProgress.popoverTargetElement = progress;
+  function setStatus(message: string) {
+    if (status.textContent === message) return;
+    status.textContent = progress.textContent = message;
+  }
   const submitButton = (className?: string) => h('button', {
     class: className, title: disconnectedTitle, disabled: true, onclick: () => post('submit', {}),
   }, 'Submit batch');
@@ -53,7 +62,7 @@ export const reviewPart: Part<'review'> = ctx => {
       const response = await fetch('/__redline/review');
       if (!response.ok) throw new Error('Review not connected');
       const data = await response.json();
-      status.textContent = [data.state, data.message].filter(Boolean).join(': ');
+      setStatus([data.state, data.message].filter(Boolean).join(': '));
       setSubmitState(true, data.queued || ['asking', 'answered', 'working'].includes(data.state));
       form.style.display = data.question ? '' : 'none';
       if (question.textContent !== data.question) { question.textContent = data.question; input.value = ''; }
@@ -62,11 +71,11 @@ export const reviewPart: Part<'review'> = ctx => {
         sessionStorage.setItem('redline:revision', String(data.revision)); location.reload();
       }
     } catch {
-      status.textContent = 'not connected';
+      setStatus('not connected');
       setSubmitState(false);
     }
   }
   const poll = async () => { await refresh(); if (!ctx.life.ended) setTimeout(poll, 800); };
   void poll();
-  return { review: { toolbar: h('span', { class: 'review' }, toolbarSubmit, status), panelSubmit, renderScope } };
+  return { review: { toolbar: h('span', { class: 'review' }, toolbarSubmit, showProgress, progress), panelSubmit, renderScope } };
 };

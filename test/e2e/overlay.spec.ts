@@ -247,6 +247,46 @@ test('never ends up in a printout: launcher, toolbar, pins and panel hide for pr
   await expect(ui(page, '.bar')).toBeVisible();
 });
 
+test('same-target pins stay off the control and open every note when clustered', async ({ page }) => {
+  await openOverlay(page, f);
+  const target = page.getByTestId('agent-save');
+  const notes = [];
+  for (const body of ['First change', 'Second change']) notes.push(await comment(page, target, body));
+  const pins = ui(page, '.pin');
+  await expect(pins).toHaveCount(2);
+  const boxes = (await Promise.all([target, pins.nth(0), pins.nth(1)].map(node => node.boundingBox())))
+    .map(box => box!);
+  const overlaps = ([a, b]: typeof boxes) =>
+    a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+  expect.soft(overlaps(boxes.slice(1)), 'Two notes have distinct pin hit areas').toBe(false);
+  expect.soft(boxes.slice(1).some(pin => overlaps([boxes[0], pin])), 'Pins leave the app button clear').toBe(false);
+  for (const body of ['Third change', 'Fourth change']) notes.push(await comment(page, target, body));
+
+  const cluster = page.getByRole('button', { name: '4 notes' });
+  await expect(cluster).toBeVisible({ timeout: 2000 });
+  let loadThumbnails!: () => void;
+  const thumbnails = new Promise<void>(resolve => { loadThumbnails = resolve; });
+  await page.route('**/__redline/assets/**', async route => {
+    await thumbnails;
+    await route.continue();
+  });
+  for (const [index, note] of notes.entries()) {
+    await cluster.click();
+    await page.getByRole('button', { name: `${index + 1} ${note.body}` }).click();
+    const selected = ui(page, '.card.focus');
+    await expect(selected).toHaveAttribute('data-id', note.id);
+    if (index === notes.length - 1) {
+      loadThumbnails();
+      await expect.poll(() => ui(page, '.card img').evaluateAll(images =>
+        images.filter(img => (img as HTMLImageElement).naturalWidth > 0).length)).toBe(4);
+    }
+    await expect(selected).toBeInViewport({ ratio: 0.5 });
+    await ui(page, '.panel > header button').click();
+  }
+  await target.click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { clicked?: number }).clicked)).toBe(1);
+});
+
 test('comment: app never sees the click; note has anchors, screenshot, index', async ({ page }) => {
   await openOverlay(page, f);
   await page.keyboard.press('c');

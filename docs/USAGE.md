@@ -7,6 +7,8 @@ Last updated: 2026-12-12
 3. **T** suggests replacement text. Enter confirms the edit for a note. **S** draws a sketch: box, arrow, pen or text, with colour and undo. Attach a screenshot if helpful. **N** lists notes; edit, reply, reopen or remove them there.
 4. **Submit** in the toolbar or Notes panel lists how many open notes and pages it will send. It sends the entire app's open notes, regardless of the Notes filter, and focuses an unsaved draft if one needs your attention. Both buttons are disabled while the agent works. Answer agent questions in the form on the page. Completion reloads the page and restores a comment you started in the meantime; it waits for an in-progress text edit, sketch or revision that cannot be restored.
 
+Select a numbered pin to open its note. Where pins crowd together, a ringed pin shows the number of notes; select it and then choose a note from the list. In a narrow toolbar the modes and review actions can sit on separate rows, with **Notes** and **Close** always together. Select the progress text to read the full agent message.
+
 ## Edit the page directly
 
 Press **E** or click **Edit** to work on the page; press **E** again to browse. The app does not receive your editing gestures. The tool menu sits beside the selection when there is room and docks by the toolbar otherwise. Drag its dotted grip to move it out of the way.
