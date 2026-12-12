@@ -124,8 +124,12 @@ TypeScript checks the policy matrix and command identities. Browser globals can 
 ## D94 — Resolve and render the same preview snapshot (2026-12-12)
 Source: user
 
-Only page bindings resolve locator evidence. Carry the note ID and target index even for live queries; use D91’s pick identity when present. Text, inline declarations and sibling order each restore only what they still own. Movement, revision fields and summaries share transition-free layout probes.
+Only page bindings resolve locator evidence for previews, pins, outlines and live queries, including SVG targets; direct mutation remains HTML-only. Carry the note ID and target index even for live queries; use D91’s pick identity when present. For legacy targets, key bound identity by note and locator evidence so compaction can change the target index without changing its binding. This supersedes D91’s use of the index as the legacy identity.
+
+Text, inline declarations and sibling order each restore only what they still own. Plan visible text replacements per text node, with descendants claiming shared nodes first. Leave SVG and hidden descendants alone; use pre-preview text for binding labels, including referenced names, while a preview still owns those writes. An unchanged stack makes no further app DOM writes. Movement, revision fields and summaries share transition-free layout probes.
 
 Normalize changed targets at both store entry points. Capture a requested preview stack, distinguishing a fresh image from a retained or unavailable one. A downloaded version is not an applied view version. Keep completion visible independently of the next waiter.
 
 Use multiline instruction fields and compare picker choices against each target’s original colour, never a mixed or transparent stand-in. Native Popover access belongs to `disclosure()`; ast-grep enforces that boundary.
+
+Pin placement hit-tests candidate positions near visible anchors. Sampling protects the nearby controls it detects and can miss very small or narrowly intersecting hit areas; when no clear slot is found, keep the pin or cluster reachable at its fallback position.
