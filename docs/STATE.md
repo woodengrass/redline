@@ -9,14 +9,14 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Static HTML injection; element and page comments, text suggestions, sketches, screenshots, mobile input and notes panel | `test/e2e/overlay.spec.ts`, `mobile.spec.ts`, `capture.spec.ts` |
 | React/Vite HMR through the proxy WebSocket without losing the app counter | `test/e2e/review.spec.ts` |
 | Next.js 16 HMR through a loopback IP URL without losing the app counter; dev-overlay font loads | `test/e2e/review.spec.ts`; Chrome 158 on a Next.js 16 dev site |
-| SSR SvelteKit review: stdio client opens proxy, receives a batch from the Notes panel, posts progress, asks a question and finishes | `test/e2e/review.spec.ts` |
+| SSR SvelteKit review: stdio client opens proxy, receives a batch from the Notes panel, posts progress, asks a question, then finishes and waits again with the result still visible | `test/e2e/review.spec.ts` |
 | Nearby pins separate or open a list of clustered notes; narrow toolbars keep Notes and Close reachable and long progress opens in a disclosure | `test/e2e/overlay.spec.ts`, `mobile.spec.ts`, `review.spec.ts` |
 | Long stdio waits keep other tools responsive, send tokened progress and release on cancellation; batches and answers can arrive between calls | `test/unit/mcp.test.ts` |
-| Revision tokens protect delayed completions across batches and MCP restarts; finishing and agent questions are exclusive | `test/unit/mcp.test.ts` |
+| Revision tokens protect delayed completions across batches and MCP restarts; finishing and agent questions are exclusive; delayed answers cannot satisfy a later question | `test/unit/mcp.test.ts` |
 | Redirects, cookie headers, compressed pages and streaming SSE | `test/unit/proxy.test.ts` |
 | Markdown round-trip, replies, note tools and attached screenshots | `test/unit/format.test.ts`, `mcp.test.ts` |
 | Compound selection and individual part removal, marquee, points/regions, label/pen/arrow/line, draft-preserving retargeting, instruction validation/focus, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
-| Comment, sketch label, reply and held nudge protection; mobile draft focus, app-wide submission, revisions before and after completion, tab conflicts, exclusive note editors across routes, zoom refresh and revised captures | `test/e2e/notes.spec.ts`, `test/unit/format.test.ts` |
+| Comment, sketch label, reply and held nudge protection; mobile draft focus, app-wide draft checks and submission, multiline retargeting, revisions before and after completion, tab conflicts, exclusive note editors across routes, zoom refresh and revised captures | `test/e2e/notes.spec.ts`, `test/unit/format.test.ts` |
 | Browser text on repeated labels, colours, changed-target pins, movement summaries, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts`, `notes.spec.ts` |
 | Preview anchors survive source normalization and revisions; edits follow IDs through recycled React nodes, preserve replacement markup, and move by the requested distance from percentage and `calc()` offsets | `test/e2e/notes.spec.ts` |
 | Positional legacy edits replay once; ambiguous React and SvelteKit replacements suspend, and `note_dom` sees the same element as the preview | `test/e2e/preview.spec.ts` |

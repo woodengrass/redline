@@ -70,7 +70,7 @@ export interface Ctx {
   syncLoop(hasPins: boolean): void;
   syncEditor(): void;
   finishColour(): Promise<boolean> | undefined;
-  visualDraftFocus(note?: StoredNote): (() => void) | undefined;
+  visualDraftFocus(note?: StoredNote, allPages?: boolean): (() => void) | undefined;
   captureRevision(note: Note): Promise<string | undefined>;
   previewTarget(target: Target, noteId?: string, index?: number): HTMLElement | undefined;
   editSelection(note: StoredNote): void;
@@ -107,7 +107,7 @@ export interface Ctx {
   renderPins(): boolean;
   targetOf(n: Note): Element | null;
   /* panel.ts */
-  renderPanel(force?: boolean): void;
+  renderPanel(): void;
   togglePanel(v?: boolean): void;
   closeZoom(): boolean;
   panelDraft(): (() => void) | undefined;

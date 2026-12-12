@@ -47,6 +47,7 @@ export async function openReview(address: string, root: string, cwd: string, sto
       try {
         if (id && req.method === 'PATCH') {
           const patch = cleanPatch(body);
+          if (patch.done !== undefined && !patch.revision) throw new RevisionConflict();
           normaliseTargets(patch.targets ?? []);
           const n = await store.update(id, patch); return json(res, n ? 200 : 404, n);
         }
@@ -72,7 +73,10 @@ export async function openReview(address: string, root: string, cwd: string, sto
             review.assertCanSubmit();
             review.submit(openNotesForApp(await store.list(), app));
             break;
-          case '/answer': review.answer(body.answer); break;
+          case '/answer':
+            if (typeof body.answer !== 'string' || !body.answer.trim()) return json(res, 400, { error: 'Write an answer first.' });
+            if (!review.answer(body.questionId, body.answer)) return json(res, 409, { error: 'That question is closed. Check the current question.' });
+            break;
           case '/live/reply': live.reply(body.req, body.data); break;
           case '/live/moved': live.moved(body.conn, body.page, body.path, body.title); break;
           default: return json(res, 404, { error: 'not found' });

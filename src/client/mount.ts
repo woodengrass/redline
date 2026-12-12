@@ -144,7 +144,14 @@ function core(ctx: Ctx, keyNow: () => string) {
 
   async function updateNote(id: string, patch: NoteUpdateRequest) {
     try { await ctx.transport.update(id, patch); }
-    catch (e) { await refreshOnConflict(e); ctx.toast(ctx.t('updateFailed', { error: errorMessage(e) }), true); return false; }
+    catch (e) {
+      await refreshOnConflict(e);
+      const toggle = patch.done !== undefined && patch.body === undefined;
+      const error = toggle && e instanceof NoteRequestError && e.status === 409
+        ? 'This note changed. Review the latest instruction and try again.' : errorMessage(e);
+      ctx.toast(ctx.t('updateFailed', { error }), true);
+      return false;
+    }
     await poll(true);
     return true;
   }

@@ -107,11 +107,11 @@ async function liveReview(t: TestContext) {
   const note = await store.create({
     note: { type: 'comment', page: '/', url: upstream, body: 'Use a shorter label.' },
   });
-  async function post(route: string, body: object = {}) {
+  async function post(route: string, body: object = {}, expected = 200) {
     const response = await fetch(new URL(`/__redline/${route}`, url), {
       method: 'POST', headers: { 'x-redline': '1', 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
-    assert.equal(response.status, 200, await response.text());
+    assert.equal(response.status, expected, await response.text());
   }
   const status = async () => (await fetch(new URL('/__redline/review', url))).json();
   const batch = async () => {
@@ -165,6 +165,14 @@ test('mcp: finish claims the batch before an overlapping question can interrupt 
   assert.match((await asking).content[0].text!, /No active batch/);
   assert.equal((await status()).revision, 1);
   assert.equal((await store.list()).find(n => n.id === edit.id)?.previewFinished, true);
+});
+
+test('mcp: finish without a batch id tells the agent where to get it', { timeout: 3_000 }, async t => {
+  const { c, batch } = await liveReview(t);
+  await batch();
+  const result = await c.call('finish_batch', { message: 'Finished' });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text!, /Pass .*batchId.* from wait_for_batch/);
 });
 
 test('mcp: the original wait receives a late submission while other calls still work', { timeout: 3_000 }, async t => {
@@ -233,13 +241,35 @@ test('mcp: a cancelled question keeps an answer received between calls', { timeo
   const cancelledId = c.id;
   c.cancel(cancelledId);
   await c.rpc('ping');
-  assert.equal((await status()).question, question);
-  await post('answer', { answer: 'Count' });
+  const open = await status();
+  assert.equal(open.question, question);
+  await post('answer', { answer: 'Count', questionId: open.questionId });
   const answered = await status();
   assert.equal(answered.state, 'answered');
   assert.equal(answered.question, '', 'the answer form must not remain visible after answering');
   assert.deepEqual((await c.call('ask_user', { question })).structuredContent, { answer: 'Count' });
   assert.equal(c.messages.some(m => m.id === cancelledId), false);
+});
+
+test('mcp: a delayed answer cannot satisfy a later question with the same wording', { timeout: 3_000 }, async t => {
+  const { c, batch, post, status } = await liveReview(t);
+  await batch();
+  const question = 'Which label?';
+  const first = c.call('ask_user', { question });
+  await c.rpc('ping');
+  const previous = (await status()).questionId;
+  await post('answer', { questionId: previous, answer: 'Count' });
+  assert.deepEqual((await first).structuredContent, { answer: 'Count' });
+  const second = c.call('ask_user', { question });
+  await c.rpc('ping');
+  const current = (await status()).questionId;
+  await post('answer', { questionId: previous, answer: 'Delayed' }, 409);
+  assert.equal(typeof current, 'string');
+  assert.notEqual(previous, current);
+  assert.equal((await status()).questionId, current);
+  await post('answer', { questionId: current, answer: 'Total' });
+  assert.deepEqual((await second).structuredContent, { answer: 'Total' });
+  await post('answer', { questionId: current, answer: 'Again' }, 409);
 });
 
 test('mcp: stdio disconnect closes a blocked review without writing its reply', { timeout: 3_000 }, async t => {

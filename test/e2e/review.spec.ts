@@ -58,9 +58,17 @@ test('SvelteKit SSR review submits from Notes, delivers the answer and refreshes
     await page.getByRole('textbox', { name: 'Answer' }).fill('Count');
     await page.getByRole('button', { name: 'Send answer' }).click();
     expect((await question).structuredContent).toEqual({ answer: 'Count' });
-    await Promise.all([page.waitForEvent('load'), call('finish_batch', { batchId: batch.id, message: 'Label updated' })]);
-    await expect(ui(page, '[role=status]')).toHaveText('done: Label updated');
-    await expect(svelteTitle).toHaveText('SvelteKit fixture');
+    const reloading = page.waitForEvent('load');
+    await call('finish_batch', { batchId: batch.id, message: 'Label updated' });
+    const next = call('wait_for_batch');
+    try {
+      await reloading;
+      await expect(ui(page, '[role=status]')).toHaveText('done: Label updated', { timeout: 2500 });
+      await expect(svelteTitle).toHaveText('SvelteKit fixture');
+    } finally {
+      await call('close_review');
+      await next;
+    }
   });
 });
 

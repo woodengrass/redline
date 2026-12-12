@@ -31,6 +31,7 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .edit-grip { flex:none; padding:0 3px; color:var(--fg-2); font-weight:bold; cursor:grab; touch-action:none; user-select:none; }
 .edit-grip:active { cursor:grabbing; }
 .edit-menu input, .edit-menu select { min-width:0; max-width:165px; font:inherit; }
+.edit-menu textarea { width:165px; max-width:100%; min-width:0; font:inherit; resize:vertical; }
 .edit-menu input[type=color] { width:25px; height:20px; vertical-align:middle; padding:0; }
 .edit-colour { display:inline-flex; align-items:center; gap:3px; font-size:11px; line-height:1.2; }
 .edit-colour small { display:block; color:var(--fg-2); }

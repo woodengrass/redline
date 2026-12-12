@@ -88,7 +88,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
   const replyDrafts = new Map<string, string>();
   try { for (const [id, body] of JSON.parse(sessionStorage.getItem(replyKey) ?? '[]')) replyDrafts.set(id, body); } catch { /* storage unavailable */ }
   const sending = new Set<string>();
-  let revision: { id: string; focus(): void } | undefined;
+  let revision: { id: string; form: HTMLFormElement; focus(): void; saving: boolean } | undefined;
   let zoomDialog: HTMLDialogElement | undefined;
   let zoomTrigger: HTMLButtonElement | undefined;
   let refreshAfterZoom = false;
@@ -106,7 +106,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
       if (!ctx.pageNotes().includes(note)) state.scope = 'all';
       if (note.done) state.showDone = true;
       togglePanel(true);
-      renderPanel(true);
+      renderPanel();
       panel.querySelector<HTMLElement>(`[data-id="${CSS.escape(note.id)}"] .reply-box`)?.focus();
     };
   }
@@ -122,7 +122,6 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
 
   const assetUrl = (rel?: string) => rel ? transport.assetUrl(rel) : '';
 
-  const patch = (id: string, p: Partial<Note>) => ctx.updateNote(id, p);
   function pencilFocus(n: StoredNote) {
     if (revision?.id !== n.id) return;
     return () => { if (!state.panel) togglePanel(true); revision?.focus(); };
@@ -132,6 +131,12 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     if (!here) {
       const url = new URL(n.url, location.href);
       if (!['http:', 'https:'].includes(url.protocol)) return;
+      if (revision) {
+        if (revision.saving || !window.confirm('Discard your unsaved note revision and open another page?')) {
+          revision.focus();
+          return;
+        }
+      }
       location.href = (n.app ?? '') === ctx.app ? location.origin + url.pathname + url.search + url.hash : url.href;
       return;
     }
@@ -162,7 +167,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     zoomTrigger = undefined;
     if (refreshAfterZoom) {
       refreshAfterZoom = false;
-      renderPanel(true);
+      renderPanel();
     }
     if (trigger?.isConnected) trigger.focus();
     else {
@@ -212,7 +217,9 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
         here && n.type === 'comment' ? action('Edit selection and drawings', '⌖', () => ctx.editSelection(n)) : null,
         !here || (!n.whole && tg) || n.regions?.length
           ? action(here ? t('showOnPage') : t('openPage'), here ? '◎' : '↗', () => goTo(n, here)) : null,
-        action(n.done ? t('reopen') : t('markDone'), n.done ? '↺' : '✓', () => patch(n.id, { done: !n.done })),
+        action(n.done ? t('reopen') : t('markDone'), n.done ? '↺' : '✓', () => {
+          void ctx.updateNote(n.id, { done: !n.done, revision: n.revision });
+        }),
         action(t('edit'), '✎', () => editCard(c(), n)),
         deleteButton(n),
       ),
@@ -244,7 +251,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
       if (sent) { replyDrafts.delete(n.id); ta.value = ''; saveReplyDrafts(); }
       sending.delete(n.id);
       ta.disabled = send.disabled = false;
-      renderPanel(true);
+      renderPanel();
     };
     const send = h('button', { class: 'btn', disabled: sending.has(n.id), onclick: go }, t('send'));
     ta.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void go(); } });
@@ -269,6 +276,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
   }
 
   function card(n: StoredNote, here: boolean): HTMLElement {
+    const editor = revision?.id === n.id ? revision : undefined;
     const c: HTMLElement = h('div', { class: `card${n.done ? ' done' : ''}${ctx.focusId === n.id ? ' focus' : ''}`, 'data-id': n.id },
       cardTop(() => c, n, here),
       ...(n.changes ?? []).map(c => h('div', { class: 'diff change-summary' },
@@ -276,22 +284,24 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
         ...summary(c, c.property === 'translate' && here && n.targets?.[c.target]
           ? ctx.previewTarget(n.targets[c.target], n.id, c.target) : undefined))),
       n.type === 'text' ? h('div', { class: 'diff', html: `<div class="del">${esc(n.from ?? '')}</div><div class="ins">${esc(n.to ?? '')}</div>` }) : null,
-      n.body ? h('div', { class: 'body' }, n.body) : n.type === 'sketch' ? h('div', { class: 'body muted' }, t('seeSketch')) : null,
+      editor ? editor.form : n.body ? h('div', { class: 'body' }, n.body)
+        : n.type === 'sketch' ? h('div', { class: 'body muted' }, t('seeSketch')) : null,
       n.screenshot ? shot(n.screenshot, n.screenshotOriginal) : null,
       n.reply ? h('div', { class: 'reply', 'data-who': t('agent') }, n.reply) : null,
       ...thread(n),
       replyBox(n),
       cardMeta(n, here),
     );
+    if (editor?.saving) for (const button of c.querySelectorAll<HTMLButtonElement>('.acts button')) button.disabled = true;
     c.addEventListener('mouseenter', () => { const target = here ? ctx.targetOf(n) : null; if (target && !ctx.draft) ctx.showHl(target, null); });
     c.addEventListener('mouseleave', () => { if (!ctx.draft) ctx.hideHl(); });
     return c;
   }
 
   function editCard(c: HTMLElement, n: StoredNote) {
+    if (revision) { revision.focus(); return; }
     const retarget = ctx.visualDraftFocus(n);
     if (retarget) { retarget(); return; }
-    if (revision) { revision.focus(); return; }
     const ta = h('textarea', { 'aria-label': 'Note text' });
     ta.value = n.body;
     const form = h('form', { class: 'revise-edit' }, ta);
@@ -310,16 +320,16 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
       discard);
     form.append(save, cancel, confirmation);
 
-    let saving = false;
+    const editor = { id: n.id, form, saving: false, focus: () => ta.focus() };
     function close() {
-      if (saving) return;
+      if (editor.saving) return;
       revision = undefined;
-      renderPanel(true);
+      renderPanel();
       panel.querySelector<HTMLElement>(`[data-id="${CSS.escape(n.id)}"] button[title="${CSS.escape(t('edit'))}"]`)?.focus();
     }
 
     async function saveRevision(discardEdit = false) {
-      if (saving || ctx.busy) return;
+      if (editor.saving || ctx.busy) return;
       const body = ta.value.trim();
       const afterValues = fields?.map(read => read());
       const revised = afterValues && revisedChanges(changes!, afterValues);
@@ -330,11 +340,12 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
       }
       const visualChange = revised && (revised.length !== changes!.length ||
         revised.some((change, i) => !equivalent(change.property, change.after, changes![i].after)));
-      saving = true;
+      editor.saving = true;
       ctx.busy = true;
-      const controls = [...c.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>(
-        'input:not(:disabled), textarea:not(:disabled), button:not(:disabled)')];
+      const controls = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>(
+        'input, textarea, button')];
       controls.forEach(control => { control.disabled = true; });
+      renderPanel();
       let saved = false;
       try {
         let screenshotData: string | undefined;
@@ -344,10 +355,10 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
         saved = await ctx.updateNote(n.id, { revision: n.revision, body, afterValues, screenshotData, discardEdit });
         if (saved && discardEdit && !ctx.notes.some(note => note.id === n.id) && replyDrafts.delete(n.id)) saveReplyDrafts();
       } finally {
-        saving = false;
+        editor.saving = false;
         ctx.busy = false;
         controls.forEach(control => { control.disabled = false; });
-        if (saved) close(); else ta.focus();
+        if (saved) close(); else { renderPanel(); ta.focus(); }
       }
     }
 
@@ -361,11 +372,11 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     });
     const old = c.querySelector('.body');
     if (old) old.replaceWith(form); else c.querySelector('.top')!.after(form);
-    revision = { id: n.id, focus: () => ta.focus() };
+    revision = editor;
     ta.focus();
   }
 
-  const visible = (n: Note) => state.showDone || !n.done;
+  const visible = (n: Note) => state.showDone || !n.done || revision?.id === n.id;
 
   function list(): HTMLElement {
     const listEl = h('div', { class: 'list' });
@@ -391,7 +402,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
   function filters(): HTMLElement {
     const filter = (change: () => void) => {
       if (revision) { revision.focus(); ctx.toast('Save or cancel your draft before changing filters.', true); return; }
-      change(); ctx.persist(); renderPanel(true);
+      change(); ctx.persist(); renderPanel();
     };
     const scope = (s: 'page' | 'all', label: string) =>
       h('button', { class: state.scope === s ? 'on' : '', onclick: () => filter(() => { state.scope = s; }) }, label);
@@ -428,24 +439,28 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
       h('input', { type: 'checkbox', ...(tab ? { checked: true } : {}), onchange: async (e: Event) => {
         const on = (e.target as HTMLInputElement).checked;
         ctx.store.set('tabcapture', on ? '1' : '0');
-        if (on) { if (!(await startTabCapture())) { ctx.store.set('tabcapture', '0'); ctx.toast(t('tabCaptureDenied'), true); renderPanel(true); } }
+        if (on) { if (!(await startTabCapture())) { ctx.store.set('tabcapture', '0'); ctx.toast(t('tabCaptureDenied'), true); renderPanel(); } }
         else stopTabCapture();
       } }),
       t('tabCapture'));
   }
 
-  function renderPanel(force = false) {
-    if (revision && !ctx.notes.some(n => n.id === revision?.id)) {
-      revision = undefined;
-      force = true;
+  function renderPanel() {
+    if (revision) {
+      const note = ctx.notes.find(n => n.id === revision?.id);
+      if (!note) revision = undefined;
+      else if (state.scope === 'page' && !ctx.pageNotes().includes(note)) {
+        state.scope = 'all';
+        ctx.persist();
+      }
     }
     const shown = state.open && state.panel;
     panel.style.display = shown ? '' : 'none';
     if (!shown) { closeZoom(); return; }
     if (zoomDialog) { refreshAfterZoom = true; return; }
-    if (revision) return;
     const active = ctx.shadow.activeElement;
-    if (!force && panel.contains(active) && active?.tagName === 'TEXTAREA') return;
+    const replyId = active?.matches('.reply-box') ? active.closest<HTMLElement>('.card')?.dataset.id : undefined;
+    const field = active instanceof HTMLTextAreaElement ? [active.selectionStart, active.selectionEnd, active.selectionDirection] as const : undefined;
     const scroll = panel.querySelector('.list')?.scrollTop ?? 0;
     panel.replaceChildren(
       h('header', {}, h('h2', {}, t('notes')), h('button', { title: t('closePanel'), onclick: () => togglePanel(false) }, '✕')),
@@ -454,6 +469,11 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
       footer(),
     );
     panel.querySelector('.list')!.scrollTop = scroll;
+    const focus = replyId
+      ? panel.querySelector<HTMLTextAreaElement>(`[data-id="${CSS.escape(replyId)}"] .reply-box`)
+      : active instanceof HTMLElement && panel.contains(active) ? active : undefined;
+    focus?.focus({ preventScroll: true });
+    if (field && focus instanceof HTMLTextAreaElement) focus.setSelectionRange(...field);
     if (ctx.focusId) scrollCardIntoView();
   }
 

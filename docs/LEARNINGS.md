@@ -82,3 +82,11 @@ Assigning an element's `textContent` detached React's children; Fast Refresh tri
 ## L70 — Transition frames and picker defaults aren't original values (2026-12-12)
 
 Immediate layout probes of `transition: all` can all measure the same position. Disable transitions around probes and preview declaration writes, and compare inline values and priorities to decide whether Undo still owns a declaration. Use the CSS transition's end value for the original swatch. Compare each picker choice against the element's actual colour: the grey stand-in for transparent is a valid replacement. `preview.spec.ts` checks movement, swatch, inline restoration and grey over transparent.
+
+## L71 — A draft or focused reply must not freeze Notes (2026-12-12)
+
+Keep the pencil form and unsent replies while updating route actions and displayed revisions. A done toggle races a newer instruction just like Save or Delete. `notes.spec.ts` holds a browser toggle across a second revision and checks that it is rejected. The same suite verifies that Submit's scope matches its draft check, including a suspended retarget on another route. Keep an empty visual instruction field compact: a taller menu can cover the next pick, as the compound selection test in `overlay.spec.ts` showed.
+
+## L72 — A new wait does not replace the result of the previous round (2026-12-12)
+
+The reviewer may poll only after the agent calls `wait_for_batch` again. Keep the finish message until the agent starts the next batch. A delayed answer must include the ID of its original question, so it cannot answer an identical prompt from a later turn. `review.spec.ts` starts the next wait immediately; `mcp.test.ts` sends the previous answer after the new prompt opens.
