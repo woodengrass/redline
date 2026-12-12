@@ -59,11 +59,22 @@ export function createStoreLock(base: string) {
     }
   }
 
+  async function reapCandidates() {
+    for (const entry of await fs.readdir(base, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const pid = /^\.write-([1-9]\d*)-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.exec(entry.name)?.[1];
+      if (pid && ownerExited(Number(pid))) await fs.rm(path.join(base, entry.name), { recursive: true, force: true });
+    }
+  }
+
   return {
     async run<T>(fn: () => Promise<T>): Promise<T> {
       // Rename publishes the nonempty lock and its owner together (D95).
       await acquire();
-      try { return await fn(); }
+      try {
+        await reapCandidates();
+        return await fn();
+      }
       finally {
         await fs.rmdir(staging);
         await removeEmptyLock(lock);
