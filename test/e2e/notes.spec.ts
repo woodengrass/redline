@@ -2,12 +2,13 @@ import { expect, test, type Page } from '@playwright/test';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { NewNoteRequest, Note } from '../../src/shared/types.ts';
 import { upstreamFixtures } from './fixtures.ts';
-import { comment, mouseAt, recorded, ui, withClient } from './helpers.ts';
+import { comment, gesture, mouseAt, recorded, ui, withClient } from './helpers.ts';
 
-async function review(page: Page, run: (call: (name: string, args?: object) => ReturnType<Client['callTool']>) => Promise<void>) {
+async function review(page: Page, run: (call: (name: string, args?: object) => ReturnType<Client['callTool']>) => Promise<void>,
+  fixture = upstreamFixtures.vanilla) {
   await withClient(async client => {
     const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
-    const opened = await call('open_review', { url: upstreamFixtures.vanilla.url });
+    const opened = await call('open_review', { url: fixture.url });
     await page.goto((opened.structuredContent as { url: string }).url);
     await ui(page, '.launcher').click();
     await run(call);
@@ -163,7 +164,7 @@ for (const saveFirst of [false, true]) test(`retarget saved ${saveFirst ? 'befor
   });
 });
 
-test('saving live text keeps the first of two identical buttons edited', async ({ page }) => {
+test('a follow-up gesture stays on the first duplicate after changing its text', async ({ page }) => {
   await review(page, async () => {
     const buttons = page.locator('main button:not([data-testid])');
     await buttons.first().evaluate(el => el.after(el.cloneNode(true)));
@@ -172,11 +173,75 @@ test('saving live text keeps the first of two identical buttons edited', async (
     await page.mouse.dblclick(b.x + 10, b.y + 10);
     await page.getByLabel('Replacement text').fill('Release');
     await expect(buttons).toHaveText(['Release', 'Publish']);
-    await recorded(page, () => page.keyboard.press('Enter'));
+    const text = await recorded(page, () => page.keyboard.press('Enter'));
+    expect(await buttons.allTextContents()).toEqual(['Release', 'Publish']);
+    const move = await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await expect(buttons.first()).toHaveCSS('translate', '1px', { timeout: 1000 });
+    expect(text.target?.anchorId).toBeTruthy();
+    expect(move.target?.anchorId).toBe(text.target?.anchorId);
+  });
+});
+
+test('source-normalized SvelteKit text saves and follow-up gestures keep the picked duplicate', async ({ page }) => {
+  await review(page, async () => {
+    const buttons = page.locator('.publish-actions button');
+    await expect.poll(() => buttons.first().evaluate(el => '__svelte_meta' in el)).toBe(true);
+    // Vite can report the source as an absolute file URL instead of a relative path.
+    await buttons.first().evaluate((el, dir) => {
+      const { loc } = (el as unknown as { __svelte_meta: { loc: { file: string } } }).__svelte_meta;
+      loc.file = `file://${dir}/src/lib/EditZone.svelte`;
+    }, upstreamFixtures.sveltekit.dir);
+    await page.keyboard.press('e');
+    const b = (await buttons.first().boundingBox())!;
+    await page.mouse.dblclick(b.x + 10, b.y + 10);
+    await page.getByLabel('Replacement text').fill('Release');
+    await expect(buttons).toHaveText(['Release', 'Publish']);
+    const request = page.waitForRequest(r => r.url().endsWith('/__redline/notes') && r.method() === 'POST');
+    const saved = await recorded(page, () => page.keyboard.press('Enter'));
+    const picked = (await request).postDataJSON().note.target;
+    expect(saved.target?.source?.file).not.toBe(picked.source.file);
     expect(await buttons.allTextContents()).toEqual(['Release', 'Publish']);
     await recorded(page, () => page.keyboard.press('ArrowRight'));
     await expect(buttons.first()).toHaveCSS('translate', '1px', { timeout: 1000 });
+    await expect(buttons.last()).toHaveCSS('translate', 'none');
+  }, upstreamFixtures.sveltekit);
+});
+
+test('replacing a duplicate with the requested text preserves its markup and movement', async ({ page }) => {
+  await review(page, async () => {
+    const buttons = page.locator('main button:not([data-testid])');
+    await buttons.first().evaluate(el => el.after(el.cloneNode(true)));
+    await page.keyboard.press('e');
+    const b = (await buttons.first().boundingBox())!;
+    await page.mouse.dblclick(b.x + 10, b.y + 10);
+    await page.getByLabel('Replacement text').fill('Release');
+    await recorded(page, () => page.keyboard.press('Enter'));
+    await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await buttons.first().evaluate(el => {
+      const replacement = document.createElement('button');
+      replacement.innerHTML = '<span>Release</span>';
+      el.replaceWith(replacement);
+    });
+    await expect(buttons.first()).toHaveCSS('translate', '1px', { timeout: 1200 });
+    await expect(buttons.last()).toHaveText('Publish');
+    await expect(buttons.last()).toHaveCSS('translate', 'none');
+    await expect(buttons.first().locator('span')).toHaveText('Release');
   });
+});
+
+test('a React sort that reuses the DOM nodes follows the recorded test ID', async ({ page }) => {
+  await review(page, async () => {
+    const a = page.getByTestId('choice-A'), b = page.getByTestId('choice-B');
+    const firstSlot = await a.elementHandle();
+    await page.keyboard.press('e');
+    await mouseAt(page, a);
+    await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await page.keyboard.press('Alt+Shift+KeyR');
+    await page.getByRole('button', { name: 'Reverse choices' }).click();
+    expect(await firstSlot!.getAttribute('data-testid')).toBe('choice-B');
+    await expect(a).toHaveCSS('translate', '1px', { timeout: 1200 });
+    await expect(b).toHaveCSS('translate', 'none');
+  }, upstreamFixtures.react);
 });
 
 test('the pencil and retarget editors return to the active draft in either order', async ({ page }) => {
@@ -303,14 +368,39 @@ test('deleting the note closes the pencil revision', async ({ page }) => {
   });
 });
 
-test('relative translation summary avoids a fabricated pixel distance', async ({ page }) => {
+test('nudging a percentage translate moves one pixel and revises in real pixels', async ({ page }) => {
   await review(page, async () => {
-    await target(page).evaluate(el => el.style.translate = '50%');
+    await target(page).evaluate(el => { el.style.width = '200px'; el.style.translate = '50%'; });
+    const left = (await target(page).boundingBox())!.x;
     await page.keyboard.press('e');
     await mouseAt(page, target(page));
-    await recorded(page, () => page.keyboard.press('ArrowRight'));
+    const saved = await recorded(page, () => page.keyboard.press('ArrowRight'));
+    expect((await target(page).boundingBox())!.x - left).toBeCloseTo(1);
+    expect(saved.changes?.[0].before).toBe('50%');
     await openNotes(page);
-    await expect(notes(page).locator('.change-summary')).toHaveText(/Move$/, { timeout: 1000 });
+    await expect(notes(page).locator('.change-summary')).toHaveText(/Right 1px$/, { timeout: 1000 });
+    const card = notes(page).locator(`[data-id="${saved.id}"]`);
+    await card.getByTitle('Edit', { exact: true }).click();
+    const horizontal = card.getByLabel('Horizontal (px)');
+    await expect(horizontal).toHaveValue('101');
+    await horizontal.fill('107');
+    await card.getByRole('button', { name: 'Save changes' }).click();
+    await expect(card.locator('.change-summary')).toHaveText(/Right 7px$/);
+    expect((await target(page).boundingBox())!.x - left).toBeCloseTo(7);
+  });
+});
+
+test('dragging a calc translate adds the pointer distance to the real offset', async ({ page }) => {
+  await review(page, async () => {
+    await target(page).evaluate(el => { el.style.width = '200px'; el.style.translate = 'calc(50% + 10px) 10%'; });
+    const b = (await target(page).boundingBox())!;
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    const saved = await recorded(page, () => gesture(page, [b.x + 20, b.y + 10], [b.x + 32, b.y + 18]));
+    const moved = (await target(page).boundingBox())!;
+    expect(moved.x - b.x).toBeCloseTo(12);
+    expect(moved.y - b.y).toBeCloseTo(8);
+    expect(saved.changes?.[0].before).toBe('calc(50% + 10px) 10%');
   });
 });
 
@@ -520,7 +610,9 @@ test('reverting the primary part moves the edit and its pin to the remaining tar
     const card = notes(page).locator(`[data-id="${saved.id}"]`);
     await card.getByTitle('Edit', { exact: true }).click();
     await card.locator('input[type=color]').first().fill('#ffffff');
+    const patched = page.waitForResponse(r => r.url().endsWith(`/__redline/notes/${saved.id}`) && r.request().method() === 'PATCH');
     await card.getByRole('button', { name: 'Save changes' }).click();
+    const revised = await (await patched).json();
     await expect(card.locator('.revise-edit')).toHaveCount(0);
     await expect.poll(async () => (await pin.boundingBox())!.x, { timeout: 1500 }).toBeGreaterThan(original.x + 30);
     const batch = call('wait_for_batch');
@@ -528,6 +620,9 @@ test('reverting the primary part moves the edit and its pin to the remaining tar
     expect((await batch).structuredContent).toMatchObject({ notes: [{
       target: { testid: 'agent-delete' }, changes: [{ property: 'background-color', after: '#123456' }],
     }] });
+    expect(saved.targets?.[1]?.anchorId).toBeTruthy();
+    expect(revised.target.anchorId).toBe(saved.targets?.[1]?.anchorId);
+    expect(revised.targets.map((target: { anchorId: string }) => target.anchorId)).toEqual([revised.target.anchorId]);
   });
 });
 

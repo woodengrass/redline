@@ -7,4 +7,5 @@
   <h2 data-testid="edit-heading">Static heading</h2>
   <p data-testid="edit-rich">Fish &amp; <b>chips</b> on the <a class="menu" href="#menu">menu</a> daily</p>
   <p data-testid="edit-dynamic">Count {n}</p>
+  <div class="publish-actions"><button>Publish</button><button>Publish</button></div>
 </section>

@@ -12,6 +12,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 
 export function App() {
   const [n, setN] = useState(0);
+  const [reversed, setReversed] = useState(false);
   return (
     <main>
       <h1>React fixture</h1>
@@ -19,6 +20,11 @@ export function App() {
         <button data-testid="card-action" onClick={() => setN(n + 1)}>Clicked {n}</button>
       </Card>
       <EditZone />
+      <section aria-label="Choices">
+        {(reversed ? ['B', 'A'] : ['A', 'B']).map((choice, index) =>
+          <button key={index} data-testid={`choice-${choice}`}>Choose {choice}</button>)}
+        <button onClick={() => setReversed(!reversed)}>Reverse choices</button>
+      </section>
     </main>
   );
 }
