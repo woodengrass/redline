@@ -52,7 +52,8 @@ export const reviewPart: Part<'review'> = ctx => {
       const r = await fetch(`/__redline/${route}`, { method: 'POST', headers: { 'x-redline': '1', 'content-type': 'application/json' }, body: JSON.stringify(body) });
       if (!r.ok) {
         if (r.status === 409) await refresh();
-        throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
+        const message = r.headers.get('content-type')?.includes('application/json') ? (await r.json()).error : await r.text();
+        throw new Error(message || r.statusText);
       }
       await refresh();
     } catch (e) { ctx.toast((e as Error).message, true); }
