@@ -50,6 +50,15 @@ test('a retained screenshot is identified as the original in markdown and round-
   assert.deepEqual(parsePage(md), [note]);
 });
 
+test('markdown from main preserves literal original capture images in the instruction', () => {
+  const body = 'Compare with this:\n![original capture](./before.png)';
+  const screenshot = '../assets/abc123.png';
+  const md = `### [ ] Comment · whole page\n<!-- redline {"id":"abc123","type":"comment","screenshot":"${screenshot}"} -->\n\n${body}\n\n![screenshot](${screenshot})\n`;
+  const [note] = parsePage(md);
+  assert.equal(note.body, body);
+  assert.deepEqual(parsePage(serializePage('/agents', undefined, [note])), [note]);
+});
+
 test('keeps agent edits: ticked box, replies, CRLF', () => {
   const md = serializePage('/x', undefined, [base({ body: 'Fix it' })])
     .replace(/^### \[ \]/m, '### [x]').replace('Fix it\n', 'Fix it\n\n> Done: renamed.\n> Second line.\n').replace(/\n/g, '\r\n');

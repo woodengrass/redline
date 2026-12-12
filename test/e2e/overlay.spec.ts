@@ -115,6 +115,52 @@ test('held arrows preview each repeat and a second gesture survives an in-flight
   ]);
 });
 
+test('each queued nudge captures its own position while the first note POST is held', async ({ page }) => {
+  await openOverlay(page, f);
+  const marker = page.locator('#nudge-marker');
+  await page.locator('body').evaluate(body => {
+    const marker = document.createElement('div');
+    marker.id = 'nudge-marker';
+    marker.style.cssText = 'position:fixed;left:900px;top:350px;width:8px;height:8px;background:rgb(255,0,211)';
+    body.append(marker);
+  });
+  await page.keyboard.press('e');
+  await mouseAt(page, marker);
+  const isSave = (r: { method(): string; url(): string }) => r.method() === 'POST' && r.url().endsWith('/__redline/notes');
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const saves: { note: { changes: { after: string }[] }; screenshot: string }[] = [];
+  await page.route('**/__redline/notes', async route => {
+    if (isSave(route.request())) {
+      saves.push(route.request().postDataJSON());
+      if (saves.length === 1) await held;
+    }
+    await route.continue();
+  });
+  try {
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(() => saves.length).toBe(1);
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(marker).toHaveCSS('translate', '30px');
+  } finally { release(); }
+  await expect.poll(() => saves.map(s => s.note.changes[0].after)).toEqual(['10px 0px', '20px 0px', '30px 0px']);
+  const positions = await page.evaluate(async screenshots => {
+    return Promise.all(screenshots.map(async src => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(900, 353, 40, 1).data;
+      return [10, 20, 30].filter(x => pixels[(x + 3) * 4] === 255 && pixels[(x + 3) * 4 + 2] === 211);
+    }));
+  }, saves.map(s => s.screenshot));
+  expect(positions).toEqual([[10], [20], [30]]);
+});
+
 test('colour controls distinguish transparent, translucent and mixed selections', async ({ page }) => {
   await openOverlay(page, f);
   await page.keyboard.press('e');

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { NewNoteRequest, Note } from '../../src/shared/types.ts';
 import { upstreamFixtures } from './fixtures.ts';
-import { comment, mouseAt, ui, withClient } from './helpers.ts';
+import { comment, mouseAt, recorded, ui, withClient } from './helpers.ts';
 
 async function review(page: Page, run: (call: (name: string, args?: object) => ReturnType<Client['callTool']>) => Promise<void>) {
   await withClient(async client => {
@@ -99,6 +99,97 @@ test('a comment started while the agent works survives the completion reload', a
     const saved = page.waitForResponse(r => r.url().endsWith('/__redline/notes') && r.request().method() === 'POST');
     await draft(page).press('Control+Enter');
     expect(await (await saved).json()).toMatchObject({ body: 'Continue after reload', target: { testid: 'agent-save' } });
+  });
+});
+
+test('Submit returns to a suspended retarget revision and sends it after saving', async ({ page }) => {
+  await review(page, async call => {
+    const saved = await comment(page, target(page), 'Original target');
+    await openNotes(page);
+    await page.getByTitle('Edit selection and drawings').click();
+    await mouseAt(page, page.getByTestId('agent-delete'));
+    const field = page.getByLabel('Instruction', { exact: true });
+    await field.fill('Retargeted instruction');
+    const edit = ui(page, '.bar').getByRole('button', { name: /^Edit/ });
+    await edit.click();
+    await expect(field).toBeHidden();
+    const submit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
+    const posts: string[] = [];
+    page.on('request', r => { if (r.url().endsWith('/__redline/submit')) posts.push(r.method()); });
+    await submit.click();
+    await expect(ui(page, '.toast')).toContainText('Save or cancel your draft before submitting.', { timeout: 1500 });
+    await expect(field).toBeFocused();
+    expect(posts).toEqual([]);
+    await field.press('Enter');
+    await expect(field).toBeHidden();
+    const batch = call('wait_for_batch');
+    await submit.click();
+    expect((await batch).structuredContent).toMatchObject({
+      notes: [{ id: saved.id, body: 'Retargeted instruction', target: { testid: 'agent-delete' } }],
+    });
+  });
+});
+
+test('a retarget revision completed by the agent meanwhile reopens for the next batch', async ({ page }) => {
+  await review(page, async call => {
+    const saved = await comment(page, target(page), 'First batch');
+    const submit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
+    const first = call('wait_for_batch');
+    await submit.click();
+    await first;
+    await openNotes(page);
+    await page.getByTitle('Edit selection and drawings').click();
+    await mouseAt(page, page.getByTestId('agent-delete'));
+    const field = page.getByLabel('Instruction', { exact: true });
+    await field.fill('Second batch');
+    await call('update_note', { id: saved.id, done: true, reply: 'First change done' });
+    await call('finish_batch', { message: 'Finished' });
+    await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 0' })).toBeVisible();
+    await field.press('Enter');
+    await expect(submit).toHaveText('Submit 1 note · 1 page', { timeout: 2500 });
+    const second = call('wait_for_batch');
+    await submit.click();
+    expect((await second).structuredContent).toMatchObject({
+      notes: [{ body: 'Second batch', target: { testid: 'agent-delete' } }],
+    });
+  });
+});
+
+test('a sketch label being typed survives batch completion and can still be saved', async ({ page }) => {
+  await review(page, async call => {
+    await comment(page, target(page), 'First batch');
+    const batch = call('wait_for_batch');
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    await batch;
+    await page.keyboard.press('s');
+    await page.keyboard.press('4');
+    await page.mouse.click(820, 225);
+    const label = ui(page, '.rl-sketch-input');
+    await label.fill('Keep this label');
+    await call('finish_batch', { message: 'Finished' });
+    await expect(ui(page, '[role=status]')).toHaveText('done: Finished');
+    await expect(label).toHaveValue('Keep this label', { timeout: 1500 });
+    await label.press('Enter');
+    await expect(ui(page, '.rl-sketch text')).toHaveText('Keep this label');
+    await page.keyboard.press('Enter');
+    const saved = await recorded(page, () => draft(page).press('Control+Enter'));
+    expect(saved).toMatchObject({ type: 'sketch', sketch: expect.any(String) });
+  });
+});
+
+test('an instruction remains visible and cancellable after removing its last selected part', async ({ page }) => {
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    const field = page.getByLabel('Instruction', { exact: true });
+    await field.fill('Keep my instruction');
+    await page.getByLabel('Remove target or drawing').selectOption({ index: 1 });
+    await expect(field).toBeVisible({ timeout: 1500 });
+    await expect(field).toHaveValue('Keep my instruction');
+    const menu = ui(page, '.edit-menu');
+    await expect(menu.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+    await menu.getByRole('button', { name: 'Clear' }).click();
+    await expect(field).toBeHidden();
   });
 });
 
@@ -210,6 +301,77 @@ test('revising an edit replaces its screenshot or labels the unavailable recaptu
   });
 });
 
+test('the Edit swatch follows a Notes colour revision and can select the old colour again', async ({ page }) => {
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    const picker = page.getByLabel('Background', { exact: true });
+    const red = await recorded(page, () => picker.fill('#ff0000'));
+    await openNotes(page);
+    const card = notes(page).locator(`[data-id="${red.id}"]`);
+    await card.getByTitle('Edit', { exact: true }).click();
+    await card.locator('input[type=color]').fill('#0000ff');
+    await card.getByRole('button', { name: 'Save changes' }).click();
+    await expect(target(page)).toHaveCSS('background-color', 'rgb(0, 0, 255)');
+    await expect(picker).toHaveValue('#0000ff', { timeout: 1500 });
+    await notes(page).getByTitle(/^Close panel/).click();
+    const again = await recorded(page, () => picker.fill('#ff0000'));
+    expect(again.changes).toEqual([{ target: 0, property: 'background-color', before: 'rgb(0, 0, 255)', after: '#ff0000' }]);
+  });
+});
+
+test('a later overlapping edit cannot be mistaken for an earlier revision screenshot', async ({ page }) => {
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    const picker = page.getByLabel('Background');
+    const red = await recorded(page, () => picker.fill('#ff0000'));
+    await recorded(page, () => picker.fill('#00ff00'));
+    const bounds = (await target(page).boundingBox())!;
+    await openNotes(page);
+    const card = notes(page).locator(`[data-id="${red.id}"]`);
+    await card.getByTitle('Edit', { exact: true }).click();
+    await card.locator('input[type=color]').fill('#0000ff');
+    await card.getByRole('button', { name: 'Save changes' }).click();
+    await expect(card.locator('.revise-edit')).toHaveCount(0);
+    const original = await card.getByText('Original capture', { exact: true }).isVisible();
+    const pixel = await card.locator('img').evaluate(async (image: HTMLImageElement, [x, y]) => {
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      return [...context.getImageData(x, y, 1, 1).data];
+    }, [bounds.x + 8, bounds.y + 6].map(Math.round));
+    expect(pixel).toEqual(original ? [255, 0, 0, 255] : [0, 0, 255, 255]);
+    await expect(target(page)).toHaveCSS('background-color', 'rgb(0, 255, 0)');
+  });
+});
+
+test('reverting the primary part moves the edit and its pin to the remaining target', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    const remaining = page.getByTestId('agent-delete');
+    await page.keyboard.down('Shift'); await mouseAt(page, remaining); await page.keyboard.up('Shift');
+    const saved = await recorded(page, () => page.getByLabel('Background').fill('#123456'));
+    const pin = ui(page, '.pin');
+    const original = (await pin.boundingBox())!;
+    await openNotes(page);
+    const card = notes(page).locator(`[data-id="${saved.id}"]`);
+    await card.getByTitle('Edit', { exact: true }).click();
+    await card.locator('input[type=color]').first().fill('#ffffff');
+    await card.getByRole('button', { name: 'Save changes' }).click();
+    await expect(card.locator('.revise-edit')).toHaveCount(0);
+    await expect.poll(async () => (await pin.boundingBox())!.x, { timeout: 1500 }).toBeGreaterThan(original.x + 30);
+    const batch = call('wait_for_batch');
+    await notes(page).getByRole('button', { name: /^Submit/ }).click();
+    expect((await batch).structuredContent).toMatchObject({ notes: [{
+      target: { testid: 'agent-delete' }, changes: [{ property: 'background-color', after: '#123456' }],
+    }] });
+  });
+});
+
 test('edit summaries use ordinals, movement directions and colour swatches without changing batch values', async ({ page }) => {
   await review(page, async call => {
     const changes = [
@@ -274,6 +436,23 @@ test('Escape dismisses screenshot zoom before Notes and restores keyboard focus'
     await expect(thumb).toBeFocused();
     await thumb.press('Enter');
     await expect(ui(page, '.zoom')).toBeVisible();
+  });
+});
+
+test('closing screenshot zoom renders a note completed while zoom was open', async ({ page }) => {
+  await review(page, async call => {
+    const saved = await seed(page, { whole: true }, png);
+    await openNotes(page);
+    const panel = notes(page), card = panel.locator('.card');
+    await card.locator('img').click();
+    await expect(ui(page, '.zoom')).toBeVisible();
+    await call('update_note', { id: saved.id, done: true });
+    await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 0' })).toBeVisible();
+    await expect(card).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(ui(page, '.zoom')).toBeHidden();
+    await expect(card).toHaveCount(0, { timeout: 2500 });
+    await expect(panel).toBeVisible();
   });
 });
 

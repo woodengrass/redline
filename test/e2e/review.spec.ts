@@ -380,3 +380,39 @@ test('returning to the original colour or pressing Escape leaves Edit mode open 
     expect(posts).toEqual([]);
   });
 });
+
+for (const action of ['Submit', 'Edit'] as const) {
+  test(`closing an adjusted colour picker with ${action} saves the adjustment first`, async ({ page }) => {
+    await withClient(async client => {
+      const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
+      const opened = await call('open_review', { url: upstreamFixtures.vanilla.url });
+      const { heading } = await selectColourTargets(page, (opened.structuredContent as { url: string }).url);
+      await recorded(page, () => page.getByLabel('Text colour').fill('#223344'));
+      const picker = page.getByLabel('Background');
+      await picker.click();
+      await expect(picker).toBeFocused();
+      await chooseColour(picker, '#11ffaa', 'input');
+      await expect(heading).toHaveCSS('background-color', 'rgb(17, 255, 170)');
+      const requests: string[] = [];
+      page.on('request', r => {
+        const path = new URL(r.url()).pathname;
+        if (r.method() === 'POST' && ['/__redline/notes', '/__redline/submit'].includes(path)) requests.push(path);
+      });
+      const button = ui(page, '.bar').getByRole('button', { name: new RegExp(`^${action}`) });
+      const click = () => button.evaluate((button: HTMLButtonElement) => button.click());
+      if (action === 'Submit') {
+        const waiting = call('wait_for_batch');
+        await click();
+        expect((await waiting).structuredContent).toMatchObject({ notes: [
+          { body: 'Text colour' }, { body: 'Background', changes: [{ after: '#11ffaa' }] },
+        ] });
+        expect(requests).toEqual(['/__redline/notes', '/__redline/submit']);
+      } else {
+        await click();
+        await expect(ui(page, '.edit-workspace')).toBeHidden();
+        await expect(ui(page, '.bar').getByRole('button', { name: /^Notes 2/ })).toBeVisible({ timeout: 2000 });
+        await expect(heading).toHaveCSS('background-color', 'rgb(17, 255, 170)');
+      }
+    });
+  });
+}
