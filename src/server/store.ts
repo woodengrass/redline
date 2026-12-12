@@ -276,6 +276,8 @@ export function createStore(opts: StoreOptions) {
         if (suppliedId && hit) {
           const existing = hit.notes[hit.i];
           if (note.creationHash !== (existing.creationHash ?? await legacyCreationHash(existing))) throw new NoteIdConflict();
+          // The previous writer may have committed the page without reaching the index.
+          await writeIndex();
           return stored(existing, hit.file);
         }
         while (hit) {
