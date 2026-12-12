@@ -452,6 +452,37 @@ for (const reuse of ['detached row', 'connected button']) {
   });
 }
 
+test('each undo restores the sibling order before that edit', async ({ page }) => {
+  await textFixture(page, '<div id="order"><button id="first">First</button><button id="second">Second</button><button id="third">Third</button></div>');
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await openEdit(page, (opened.structuredContent as { url: string }).url);
+    const siblings = page.locator('#order button');
+    const first = page.locator('#first'), second = page.locator('#second'), third = page.locator('#third');
+    await expect(siblings).toHaveText(['First', 'Second', 'Third']);
+    await mouseAt(page, second);
+    await page.getByLabel('Selection tool').selectOption('Reorder');
+    const center = async (button: Locator) => {
+      const { x, y, width, height } = (await button.boundingBox())!;
+      return [x + width / 2, y + height / 2];
+    };
+    await recorded(page, async () => gesture(page, await center(second), await center(third)));
+    await expect(siblings).toHaveText(['First', 'Third', 'Second']);
+    await ui(page, '.edit-workspace').getByRole('button', { name: 'Clear', exact: true }).click();
+    await mouseAt(page, first);
+    await page.getByLabel('Selection tool').selectOption('Reorder');
+    await recorded(page, async () => gesture(page, await center(first), await center(second)));
+    await expect(siblings).toHaveText(['Third', 'Second', 'First']);
+    await ui(page, '.edit-surface').focus();
+    await page.keyboard.press('Control+z');
+    await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 1' })).toBeVisible();
+    await expect.soft(siblings).toHaveText(['First', 'Third', 'Second'], { timeout: 1500 });
+    await page.keyboard.press('Control+z');
+    await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 0' })).toBeVisible();
+    await expect(siblings).toHaveText(['First', 'Second', 'Third'], { timeout: 1500 });
+  });
+});
+
 test('undo restores the moved sibling without moving the app’s newly added sibling', async ({ page }) => {
   await withClient(async client => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
