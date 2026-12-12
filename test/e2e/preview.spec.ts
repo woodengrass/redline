@@ -187,22 +187,35 @@ test('an SVG comment shows a pin and hover outline and resolves in note_dom', as
   });
 });
 
-test('a comment follows the heading under a saved text preview across reload', async ({ page }) => {
+test('a comment follows a heading through preview, source adoption and reload', async ({ page }) => {
   await withClient(async client => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
-    await openEdit(page, (opened.structuredContent as { url: string }).url);
+    const { url } = opened.structuredContent as { url: string };
+    await openEdit(page, url);
     const heading = page.locator('section.card h2').first();
     await expect(heading).toHaveText('Logs');
     await replaceText(page, heading, 'Recent events');
     await page.keyboard.press('Escape');
     const previewed = page.getByRole('heading', { name: 'Recent events' });
     const note = await comment(page, previewed, 'Explain what counts as recent');
-    for (const phase of ['after save', 'after reload']) {
-      await expect.soft(ui(page, '.pin'), phase).toHaveCount(2, { timeout: 1500 });
+    async function expectComment(phase: string) {
+      await expect.soft(ui(page, '.pin'), phase).toHaveText(['1', '2'], { timeout: 1500 });
       const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
       expect.soft(dom.content, phase).toMatchObject([{ text: expect.stringContaining('"text": "Recent events"') }]);
-      if (phase === 'after save') await page.reload();
     }
+    await expectComment('after save');
+    await page.reload();
+    await expectComment('after reload with the original source');
+
+    await heading.evaluate(el => { el.outerHTML = '<h2>Recent events</h2>'; });
+    await expectComment('after the app replaces the heading');
+    await page.route(url, async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace('<h2>Logs</h2>', '<h2>Recent events</h2>');
+      await route.fulfill({ response, body });
+    });
+    await page.reload();
+    await expectComment('after reload with the updated source');
   });
 });
 
@@ -219,6 +232,34 @@ test('a comment on the second identical Publish button keeps its position across
       const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
       expect.soft(dom.content, phase).toMatchObject([{ text: expect.stringContaining('"index": 1') }]);
       if (phase === 'after save') await page.reload();
+    }
+  });
+});
+
+test('a comment follows the remaining Publish button when HMR removes its twin', async ({ page }) => {
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.sveltekit.url } });
+    const source = path.join(upstreamFixtures.sveltekit.dir, 'src/lib/EditZone.svelte');
+    const original = await readFile(source, 'utf8');
+    try {
+      await page.goto((opened.structuredContent as { url: string }).url);
+      await ui(page, '.launcher').click();
+      const buttons = page.locator('.publish-actions button');
+      await expect(buttons).toHaveText(['Publish', 'Publish']);
+      await expect.poll(() => buttons.nth(1).evaluate(el => '__svelte_meta' in el)).toBe(true);
+      const note = await comment(page, buttons.nth(1), 'Explain the second Publish action');
+      await expect(ui(page, '.pin')).toHaveCount(1);
+
+      await writeFile(source, original.replace('<button>Publish</button>', ''));
+      await expect(buttons).toHaveText(['Publish']);
+      for (const phase of ['after HMR', 'after reload']) {
+        await expect.soft(ui(page, '.pin'), phase).toHaveText('1', { timeout: 1500 });
+        const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
+        expect.soft(dom.content, phase).toMatchObject([{ text: expect.stringContaining('"index": 0') }]);
+        if (phase === 'after HMR') await page.reload();
+      }
+    } finally {
+      await writeFile(source, original);
     }
   });
 });
