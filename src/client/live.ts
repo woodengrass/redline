@@ -4,6 +4,7 @@
 
 import type { LiveQueryRequest } from '../shared/types.ts';
 import type { Ctx } from './context.ts';
+import { currentPageUrl } from './work.ts';
 
 /** An element in a few words: `button#save.btn.primary`. */
 function label(el: Element): string {
@@ -31,7 +32,7 @@ export function outline(el: Element): Record<string, unknown> {
 
 /** The answer to an MCP tool's ask: the console errors this page saw, or the DOM around a note's target now. */
 export function answer(a: LiveQueryRequest, errors: () => string[], bindings: Ctx['bindings']): unknown {
-  if (a.kind === 'console') return { errors: errors(), url: location.href };
+  if (a.kind === 'console') return { errors: errors(), url: currentPageUrl().href };
   const el = bindings.resolve(bindings.reference(a.target, a.noteId, a.index));
-  return el ? outline(el) : { missing: true, url: location.href };
+  return el ? outline(el) : { missing: true, url: currentPageUrl().href };
 }

@@ -8,6 +8,7 @@ import { movementFrom } from './geometry.ts';
 import { currentValue, livePreview } from './preview.ts';
 import { bboxOf, shapeSvg } from './sketch.ts';
 import type { Selection } from './draft-store.ts';
+import { currentPageUrl } from './work.ts';
 
 type Tool = 'Select' | 'Marquee' | 'Point' | 'Region' | 'Arrow' | 'Line' | 'Pen' | 'Label' | 'Reorder';
 type Point = [number, number];
@@ -82,10 +83,13 @@ export function visualEditor(ctx: Ctx) {
   let nudge: { note: Note; movement: Movement[]; dx: number; dy: number; held: Set<string> } | undefined;
   const nudgeQueue: { note: Note; screenshot: Promise<string | undefined> }[] = [];
   let flushing: Promise<boolean> | undefined;
-  let pageUrl = location.href;
+  let pageUrl = currentPageUrl().href;
   const { draftStore } = ctx;
-  const currentPageUrl = () => pageKey(location, ctx.config.pageKey) === page ? location.href : pageUrl;
-  const persist = () => draftStore.saveSelection(page, { ...selection, suspended, url: currentPageUrl() });
+  const selectionPageUrl = () => {
+    const url = currentPageUrl();
+    return pageKey(url, ctx.config.pageKey) === page ? url.href : pageUrl;
+  };
+  const persist = () => draftStore.saveSelection(page, { ...selection, suspended, url: selectionPageUrl() });
   const { bindings } = preview;
   const nodes = () => selection.targets.map((target, index) => {
     const el = bindings.resolve(bindings.reference(target, selection.id ?? 'selection', index));
@@ -315,7 +319,7 @@ export function visualEditor(ctx: Ctx) {
   picker.onchange = () => surface.focus();
 
   function note(type: Note['type'], body: string): Note {
-    return { type, id: crypto.randomUUID().replaceAll('-', '').slice(0, 20), page, url: currentPageUrl(),
+    return { type, id: crypto.randomUUID().replaceAll('-', '').slice(0, 20), page, url: selectionPageUrl(),
       at: '', title: document.title, body, reply: '', done: false,
       viewport: [innerWidth, innerHeight, devicePixelRatio], scroll: [scrollX, scrollY], errors: ctx.errors().slice(-5),
       target: selection.targets[0], targets: [...selection.targets] };
@@ -718,7 +722,7 @@ export function visualEditor(ctx: Ctx) {
     }
     active = open; layer.hidden = !active;
     if (page !== ctx.page) {
-      redo = []; page = ctx.page; pageUrl = location.href;
+      redo = []; page = ctx.page; pageUrl = currentPageUrl().href;
       const { suspended: previous, url: _url, ...current } = draftStore.selections.get(page) ?? { ...empty(), url: pageUrl, suspended: undefined };
       selection = current;
       suspended = previous;

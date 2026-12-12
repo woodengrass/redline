@@ -8,6 +8,7 @@ import { esc, h, inFrame, instructionField } from './dom.ts';
 import { themeOf } from './page-dom.ts';
 import type { Ctx, Draft, Part } from './context.ts';
 import type { CommentSnapshot } from './draft-store.ts';
+import { currentPageUrl } from './work.ts';
 
 type Pop = HTMLElement & { _shot?: HTMLInputElement };
 
@@ -223,7 +224,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
 };
 
 function onOrigin(d: Draft) {
-  return d.origin.url === location.href;
+  return d.origin.url === currentPageUrl().href;
 }
 
 /** The POST body: the note with its target, page context, screenshot and sketch. */

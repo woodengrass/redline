@@ -3,7 +3,7 @@
 // so a part calls another through ctx and never imports it.
 
 import type { Note, NoteType, StoredNote, Target } from '../shared/types.ts';
-import type { Life, Store } from './dom.ts';
+import type { Life } from './dom.ts';
 import type { Shield } from './shield.ts';
 import type { Mark } from './capture.ts';
 import type { SketchLayer } from './sketch.ts';
@@ -11,7 +11,7 @@ import type { OverlayConfig } from './options.ts';
 import type { Translate } from './strings.ts';
 import type { noteCommands, transport } from './transport.ts';
 import type { createWork } from './work.ts';
-import type { DraftStore } from './draft-store.ts';
+import type { DraftStore, Store } from './draft-store.ts';
 
 export interface ToastAction { label: string; title?: string; primary?: boolean; onClick(): void }
 export type Mode = 'idle' | 'text' | 'comment' | 'sketch' | 'edit';

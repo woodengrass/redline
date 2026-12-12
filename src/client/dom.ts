@@ -42,15 +42,6 @@ export const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<'
 /** This document is inside a frame (an iframe, or a frame set). */
 export const inFrame = () => { try { return window.top !== window; } catch { return true; } };
 
-/** Per-viewer settings under `<namespace>:` (localStorage). */
-export function storage(ns: string) {
-  return {
-    get: (k: string, d: string) => { try { return localStorage.getItem(`${ns}:${k}`) ?? d; } catch { return d; } },
-    set: (k: string, v: string) => { try { localStorage.setItem(`${ns}:${k}`, v); } catch { /* private mode */ } },
-  };
-}
-export type Store = ReturnType<typeof storage>;
-
 /** What a mounted overlay holds on to; `end()` releases it all, newest first. */
 export class Life {
   private fns: (() => void)[] = [];

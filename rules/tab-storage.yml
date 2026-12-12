@@ -5,7 +5,5 @@ message: "Use draftStore or viewStore: tab state needs consistent identity and c
 files: ["**/src/**/*.ts"]
 ignores: ["**/src/client/draft-store.ts"]
 rule:
-  any:
-    - kind: identifier
-    - kind: property_identifier
-  regex: ^sessionStorage$
+  matches: browser-capability-reference
+  regex: "^[\"'`]?(sessionStorage|localStorage)[\"'`]?$"
