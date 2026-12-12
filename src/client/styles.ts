@@ -10,6 +10,7 @@ export const CSS = /* css */ `
   --line: #34343c; --fg: #ececf1; --fg-2: #a3a3ad; --fg-3: #6e6e78; --ok: #3ecf8e;
 }
 .rl {
+  --pin-size: 24px;
   font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--fg); -webkit-font-smoothing: antialiased;
 }
@@ -52,22 +53,33 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
   background: var(--ink); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; }
 
 @keyframes rl-spin { to { transform: rotate(360deg); } }
-.review { display: flex; align-items: center; gap: 4px; }
-.review [role=status] { white-space: normal; max-width: 30ch; font-size: 12px; }
+.review { display: flex; min-width: 0; align-items: center; gap: 2px; }
+.review > button:first-child { flex: none; }
+.bar .progress-toggle { min-width: 0; padding-inline: 5px; }
+.progress-toggle [role=status] { min-width: 0; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.progress-detail, .pin-picker { color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 9px; box-shadow: 0 8px 24px #0005; pointer-events: auto; }
+.progress-detail { width: min(360px, calc(100vw - 24px)); max-height: 45vh; overflow: auto;
+  padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .review-question { position: fixed; bottom: 70px; right: 12px; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; pointer-events: auto; }
 .review-question label { display: block; margin-bottom: 6px; }
 .review-question button { margin-left: 8px; }
 /* toolbar */
-/* Centred in the room left of the notes panel (--panel-w, set while it is open); wraps when that room is short. */
+/* Keep the actions together if the space beside the Notes panel cannot fit both groups. */
 .bar {
   position: fixed; left: 8px; right: calc(8px + var(--panel-w, 0px)); width: fit-content; margin: 0 auto; bottom: calc(16px + var(--lift, 0px));
+  max-width: calc(100vw - var(--panel-w, 0px) - 16px);
   display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px;
   padding: 4px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line);
   box-shadow: 0 8px 30px rgba(0,0,0,.35); pointer-events: auto; white-space: nowrap;
 }
+.bar-modes, .bar-actions { display: flex; align-items: center; justify-content: center; gap: 2px; }
+.bar-modes { min-width: 0; flex-wrap: wrap; }
+.bar-actions { min-width: 0; }
+.bar-actions > button { flex: none; }
 .bar .brand { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; font-weight: 650; letter-spacing: .01em; }
 .bar .brand svg { width: 15px; height: 15px; }
-.bar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+.bar .sep { flex: none; width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 .bar button { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; color: var(--fg-2); }
 .bar button:hover { background: var(--bg-3); color: var(--fg); }
 .bar button.on { background: var(--ink); color: #fff; }
@@ -84,10 +96,16 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
   font: 600 11px ui-monospace, SFMono-Regular, Consolas, monospace; white-space: nowrap; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; }
 
 /* pins */
-.pin { position: fixed; width: 24px; height: 24px; margin: -24px 0 0 -2px; border-radius: 12px 12px 12px 2px;
+.pin { position: fixed; width: var(--pin-size); height: var(--pin-size); padding: 0; border-radius: 12px 12px 12px 2px;
   background: var(--ink); color: #fff; font-size: 11px; font-weight: 750; display: grid; place-items: center;
   box-shadow: 0 2px 8px rgba(0,0,0,.35), 0 0 0 2px #fff; pointer-events: auto; cursor: pointer; transition: transform .12s; }
-.pin:hover { transform: scale(1.15); }
+.pin:hover { transform: scale(1.12); }
+.pin.cluster { border-radius: 50%; box-shadow: 0 2px 8px #0005, 0 0 0 2px #fff, 0 0 0 4px var(--ink); }
+.pin-picker { position: fixed; inset: auto; margin: 0; overflow: auto; padding: 4px; }
+.pin-picker button { display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 32px; text-align: left;
+  padding: 6px 8px; overflow-wrap: anywhere; border-radius: 6px; }
+.pin-picker button:hover, .pin-picker button:focus-visible { background: var(--bg-3); }
+.pin-number { color: var(--ink-2); font-weight: 650; }
 .pin.done { background: #6e6e78; }
 .pin.resolved { background: var(--ok); color: #0b2a1c; }
 .pin.text::after { content: 'T'; position: absolute; right: -7px; bottom: -6px; font-size: 9px; background: #fff; color: var(--ink); border-radius: 4px; padding: 0 3px; }
@@ -227,7 +245,9 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
   .tools button.sw { width: 30px; height: 30px; min-height: 0; padding: 0; }
   .tools .palette { gap: 10px; padding: 10px 12px; }
   .toast { bottom: max(calc(76px + var(--lift, 0px)), var(--toast-above, 0px)); }
-  .pin { width: 28px; height: 28px; margin-top: -28px; border-radius: 14px 14px 14px 2px; font-size: 12px; }
+  .rl { --pin-size: 28px; }
+  .pin { border-radius: 14px 14px 14px 2px; font-size: 12px; }
+  .pin-picker button { min-height: 40px; }
   .pop header button { padding: 6px 10px; }
   .pop textarea, .card textarea { font-size: 16px; }
   .btn { padding: 9px 14px; }
@@ -240,10 +260,10 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 
 /* phones: fit everything inside the viewport */
 @media (max-width: 560px) {
-  /* phones: one row that scrolls sideways (a wrapped bar would cover the page) */
-  .bar { bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--lift, 0px)); flex-wrap: nowrap; justify-content: flex-start; max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; }
+  .bar { bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--lift, 0px)); }
   .bar .brand span, .bar .brand + .sep { display: none; }
   .bar .brand { padding: 0 6px; }
+  .bar kbd { display: none; }
   .bar button.back.named { padding: 6px 8px; }
   .bar button.back.named span:not(.arrow) { display: none; }   /* "← Agent" is ← on a phone; its label says where */
   .bar button { padding: 6px 9px; }

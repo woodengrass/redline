@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -33,3 +33,7 @@ Next.js 16.4.5 trusts `localhost` by default. When it was started without trusti
 
 ## L55 — Closing the toolbar leaves pins and pending previews live (2026-12-11)
 Pin targets can disappear and reappear on HMR, so geometry refresh depends on notes that could have pins, even when none currently resolve. Edit outlines have a separate observer from pending edits: stop the outline observer when the selection closes, but keep replay running for app DOM replacements and delayed hydration. `review.spec.ts` checks both the idle observers and the previews and pins across a route change and HMR with the toolbar closed.
+
+## L56 — A toolbar can fit the viewport while its controls are clipped (2026-12-12)
+
+The old phone toolbar fit at 390 px, but Notes and Close fell outside its hidden horizontal scroll area. A Playwright tap can scroll a clipped button into view, so `mobile.spec.ts` also checks hit-testing before any tap. The SSR review test checks that long agent progress stays compact and can be opened in full.

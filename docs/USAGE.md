@@ -1,11 +1,13 @@
 # Review the running app
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 1. Ask the connected agent to open a local app URL. Use the browser tab opened on the proxy address.
 2. Open the toolbar with the launcher or **Alt+Shift+R**. Press **C**, hover, then click to comment. Alt+click picks a parent; Shift+click picks the whole page. Type the instruction and Ctrl/Cmd+Enter to save.
 3. **T** suggests replacement text. Enter confirms the edit for a note. **S** draws a sketch: box, arrow, pen or text, with colour and undo. Attach a screenshot if helpful. **N** lists notes; edit, reply, reopen or remove them there.
 4. **Submit batch** in the toolbar or Notes panel sends the open notes across this app's pages, as they were at submission. The status changes from listening to working and both buttons are disabled while the agent works. Answer agent questions in the form on the page. Completion reloads the page and re-resolves pins against the actual app.
+
+Select a numbered pin to open its note. Where pins crowd together, a ringed pin shows the number of notes; select it and then choose a note from the list. In a narrow toolbar the modes and review actions can sit on separate rows, with **Notes** and **Close** always together. Select the progress text to read the full agent message.
 
 ## Edit the page directly
 

@@ -1,13 +1,67 @@
-// Numbered pins on the elements notes point at, and their hover tooltip.
+// Numbered pins, nearby note clusters, and their hover tooltip.
 
 import type { Note } from '../shared/types.ts';
 import { clip, resolve } from './anchor.ts';
 import { esc, h } from './dom.ts';
 import type { Part } from './context.ts';
 
+type Point = { x: number; y: number };
+type Anchor = { note: Note; rect: DOMRect; point: Point };
+type Marker = { point: Point; notes: Note[] };
+const EDGE = 4;
+const GAP = 8;
+const MAX_SEPARATE = 3;
+
+function pinPoint(rect: DOMRect, fx: number, fy: number, size: number): Point {
+  const x = rect.left + rect.width * Math.max(0, Math.min(fx, 1)) - size / 2;
+  const above = rect.top >= size + GAP + EDGE;
+  const below = rect.bottom <= innerHeight - size - GAP - EDGE;
+  // Short controls often follow their labels or instructions. Use the space below them first.
+  if (below && (!above || rect.height <= 2 * size)) return { x, y: rect.bottom + GAP };
+  if (above) return { x, y: rect.top - size - GAP };
+  const y = rect.top + rect.height * Math.max(0, Math.min(fy, 1)) - size / 2;
+  if (rect.right <= innerWidth - size - GAP - EDGE) return { x: rect.right + GAP, y };
+  if (rect.left >= size + GAP + EDGE) return { x: rect.left - size - GAP, y };
+  return { x, y };   // a viewport-filling target has no nearby edge with free space
+}
+
+function layout(anchors: Anchor[], size: number): Marker[] {
+  const pitch = size + 2 * GAP;
+  const nearby = (a: Point, b: Point) => Math.abs(a.x - b.x) < pitch && Math.abs(a.y - b.y) < pitch;
+  const groups: { point: Point; items: Anchor[] }[] = [];
+  for (const anchor of anchors) {
+    const group = groups.find(g => nearby(g.point, anchor.point));
+    if (group) group.items.push(anchor);
+    else groups.push({ point: anchor.point, items: [anchor] });
+  }
+  const occupied = groups.map(g => g.point);
+  const freeOfTarget = (p: Point, r: DOMRect) =>
+    p.x + size <= r.left || p.x >= r.right || p.y + size <= r.top || p.y >= r.bottom;
+  return groups.flatMap(({ point, items }): Marker[] => {
+    const cluster = [{ point, notes: items.map(({ note }) => note) }];
+    if (items.length > MAX_SEPARATE) return cluster;
+    const positions = [point];
+    for (const { point: anchor } of items.slice(1)) {
+      const slot = [0, 1, -1, 2, -2].map(offset => ({ x: anchor.x + offset * pitch, y: anchor.y }))
+        .find(p => p.x >= EDGE && p.x + size <= innerWidth - EDGE &&
+          !occupied.some(q => nearby(p, q)) && !positions.some(q => nearby(p, q)) &&
+          items.every(({ rect }) => freeOfTarget(p, rect)));
+      if (!slot) return cluster;
+      positions.push(slot);
+    }
+    occupied.push(...positions.slice(1));
+    return items.map(({ note }, i) => ({ point: positions[i]!, notes: [note] }));
+  });
+}
+
 export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
   const { el, state, config } = ctx;
-  const pinEls = new Map<string, HTMLElement>();
+  const pinEls = new Map<string, HTMLButtonElement>();
+  let marked = new Map<string, Note[]>();
+  const picker = h('div', { class: 'pin-picker', popover: 'auto', role: 'group', 'aria-label': 'Notes in this cluster' });
+  el.pins.append(picker);
+  let pickerId: string | undefined;
+  let pickerContent = '';
   // Resolving a target is a few DOM queries: cached briefly, re-done once the element is gone.
   const resolved = new Map<string, { el: Element | null; at: number }>();
   let resolvedFor = ctx.page;   // a new page key (route change) starts a fresh cache
@@ -21,46 +75,98 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
     return found;
   }
 
-  function pinFor(n: Note): HTMLElement {
-    let pin = pinEls.get(n.id);
-    if (pin) return pin;
-    pin = h('div', { class: 'pin' });
-    pin.addEventListener('mouseenter', () => onPinHover(n.id, true));
-    pin.addEventListener('mouseleave', () => onPinHover(n.id, false));
-    pin.addEventListener('click', () => {
-      ctx.focusId = n.id; state.open = true; state.panel = true;
-      ctx.persist(); ctx.renderAll();
-      requestAnimationFrame(() => el.panel.querySelector('.card.focus')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
-    });
-    el.pins.append(pin);
-    pinEls.set(n.id, pin);
-    return pin;
+  function openNote(id: string) {
+    picker.hidePopover();
+    onPinHover(id, false);
+    ctx.focusId = id; state.open = true; state.panel = true;
+    ctx.persist(); ctx.renderAll();
+    requestAnimationFrame(() => el.panel.querySelector('.card.focus')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   }
 
-  function place(pin: HTMLElement, n: Note, r: DOMRect) {
-    pin.className = `pin ${n.type}${n.done ? ' done' : ''}`;
-    pin.textContent = String(ctx.numberOf(n));
-    const fx = Math.min(Math.max(n.target!.fx ?? 1, 0), 1), fy = Math.min(Math.max(n.target!.fy ?? 0, 0), 1);
-    // Kept on screen: full-width targets on a phone would put the pin past the right edge.
-    const size = pin.offsetWidth || 24;
-    pin.style.left = `${Math.min(r.x + fx * r.width, innerWidth - size - 4)}px`;
-    pin.style.top = `${Math.max(r.y + fy * r.height, size + 4)}px`;
-    pin.style.display = r.bottom < 0 || r.top > innerHeight ? 'none' : '';
+  function positionPicker(pin: HTMLButtonElement) {
+    const r = pin.getBoundingClientRect();
+    const above = r.top > innerHeight - r.bottom;
+    const available = above ? r.top : innerHeight - r.bottom;
+    const width = Math.min(280, innerWidth - 2 * GAP);
+    Object.assign(picker.style, {
+      width: `${width}px`,
+      maxHeight: `${Math.min(240, available - 2 * GAP)}px`,
+      left: `${Math.max(GAP, Math.min(r.left, innerWidth - width - GAP))}px`,
+      top: above ? 'auto' : `${r.bottom + GAP}px`,
+      bottom: above ? `${innerHeight - r.top + GAP}px` : 'auto',
+    });
+  }
+
+  function updatePicker(notes: Note[]) {
+    const entries = notes.map(n => ({
+      id: n.id,
+      number: ctx.numberOf(n),
+      label: n.body || n.to || n.target?.text || n.type,
+    }));
+    const content = JSON.stringify(entries);
+    if (content === pickerContent) return;
+    pickerContent = content;
+    picker.replaceChildren(...entries.map(({ id, number, label }) =>
+      h('button', { type: 'button', onclick: () => openNote(id) },
+        h('span', { class: 'pin-number' }, String(number)), label)));
+  }
+
+  function pinFor(id: string) {
+    const pin = pinEls.get(id);
+    if (pin) return pin;
+    const button = h('button', { class: 'pin', type: 'button' });
+    button.addEventListener('mouseenter', () => onPinHover(id, marked.get(id)?.length === 1));
+    button.addEventListener('mouseleave', () => onPinHover(id, false));
+    button.addEventListener('click', () => {
+      const notes = marked.get(id)!;
+      if (notes.length === 1) { openNote(id); return; }
+      pickerId = id;
+      updatePicker(notes);
+      positionPicker(button);
+    });
+    el.pins.append(button);
+    pinEls.set(id, button);
+    return button;
   }
 
   function renderPins() {
     const show = state.open || config.launcher;
     const list = show ? ctx.pageNotes().filter(n => !n.whole && n.target && (!n.done || state.showDone)) : [];
-    const keep = new Set<string>();
+    const anchors: Anchor[] = [];
+    const size = list.length ? Number.parseFloat(getComputedStyle(el.pins).getPropertyValue('--pin-size')) : 0;
     for (const n of list) {
       const target = targetOf(n);
       if (!target) continue;
       const r = target.getBoundingClientRect();
-      if (!r.width && !r.height) continue;
-      keep.add(n.id);
-      place(pinFor(n), n, r);
+      if ((!r.width && !r.height) || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+      const { x, y } = pinPoint(r, n.target!.fx ?? 1, n.target!.fy ?? 0, size);
+      anchors.push({ note: n, rect: r, point: {
+        x: Math.max(EDGE, Math.min(x, innerWidth - size - EDGE)),
+        y: Math.max(EDGE, Math.min(y, innerHeight - size - EDGE)),
+      } });
     }
-    for (const [id, pin] of pinEls) if (!keep.has(id)) { pin.remove(); pinEls.delete(id); }
+    marked = new Map();
+    for (const { point, notes } of layout(anchors, size)) {
+      const n = notes[0]!, cluster = notes.length > 1;
+      marked.set(n.id, notes);
+      const pin = pinFor(n.id);
+      const number = cluster ? notes.length : ctx.numberOf(n);
+      pin.className = `pin ${cluster ? 'cluster' : n.type}${notes.every(item => item.done) ? ' done' : ''}`;
+      pin.setAttribute('aria-label', cluster ? `${number} notes` : `Note ${number}`);
+      if (pin.textContent !== String(number)) pin.textContent = String(number);
+      pin.popoverTargetElement = cluster ? picker : null;
+      pin.style.left = `${point.x}px`;
+      pin.style.top = `${point.y}px`;
+    }
+    for (const [id, pin] of pinEls) if (!marked.has(id)) { pin.remove(); pinEls.delete(id); }
+    if (pickerId && picker.matches(':popover-open')) {
+      const notes = marked.get(pickerId);
+      if (!notes || notes.length < 2) picker.hidePopover();
+      else {
+        updatePicker(notes);
+        positionPicker(pinEls.get(pickerId)!);
+      }
+    }
     return list.length > 0;
   }
 
@@ -72,7 +178,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
     const pin = pinEls.get(id)!.getBoundingClientRect();
     el.tip.innerHTML = tipHtml(n, ctx.t('seeSketch'));
     el.tip.style.display = '';
-    el.tip.style.left = `${Math.min(pin.right + 8, innerWidth - 310)}px`;
+    el.tip.style.left = `${Math.max(GAP, Math.min(pin.right + GAP, innerWidth - el.tip.offsetWidth - GAP))}px`;
     el.tip.style.top = `${Math.min(pin.top, innerHeight - el.tip.offsetHeight - 8)}px`;
   }
 

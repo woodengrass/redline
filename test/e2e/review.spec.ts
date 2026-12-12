@@ -48,6 +48,8 @@ test('SvelteKit SSR review submits from Notes, delivers the answer and refreshes
     await bar.getByRole('button', { name: 'Show full progress' }).click({ timeout: 2000 });
     await expect(page.getByRole('region', { name: 'Agent progress' })).toHaveText(`working: ${message}`);
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('region', { name: 'Agent progress' })).toBeHidden();
+    await expect(ui(page, '.panel')).toBeVisible();
     const question = call('ask_user', { question: 'Which word?' });
     await expect(page.getByText('Which word?')).toBeVisible();
     await page.getByRole('textbox', { name: 'Answer' }).fill('Count');
