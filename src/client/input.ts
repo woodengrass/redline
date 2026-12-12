@@ -3,6 +3,7 @@
 // never sees a pick (picks happen on pointerup, L3).
 
 import { labelFor, textBlockFor } from './anchor.ts';
+import { closeOpenDisclosure } from './disclosure.ts';
 import { isTyping, matchHotkey } from './dom.ts';
 import type { Ctx } from './context.ts';
 
@@ -84,7 +85,7 @@ export function installInput(ctx: Ctx) {
     }
     if (e.altKey && t.parentElement && t.parentElement !== document.documentElement) t = t.parentElement;
     const whole = e.shiftKey || t === document.body || t === document.documentElement;
-    ctx.openDraft({ type: 'comment', el: whole ? null : t, whole, x: e.clientX, y: e.clientY });
+    ctx.openDraft({ type: 'comment', origin: ctx.work.origin(ctx.page), el: whole ? null : t, whole, x: e.clientX, y: e.clientY });
   }
 
   life.on(window, 'keydown', ev => onKey(ctx, ev as KeyboardEvent), true);
@@ -92,10 +93,13 @@ export function installInput(ctx: Ctx) {
 
 function onKey(ctx: Ctx, e: KeyboardEvent) {
   const { state } = ctx;
+  if (e.defaultPrevented) return;
+  if (e.key === 'Escape' && ctx.closeZoom()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (e.key === 'Escape' && closeOpenDisclosure(ctx.shadow, true)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (matchHotkey(e, ctx.config.hotkey)) { e.preventDefault(); e.stopImmediatePropagation(); ctx.setOpen(!state.open); return; }
   if (!state.open || e.ctrlKey && e.key !== 'z' || e.metaKey || e.altKey) return;
   if (ctx.sketchKey(e)) return;
-  if (isTyping(e, ctx.shadow) || e.ctrlKey) return;
+  if (isTyping(e, ctx.shadow) || ctx.shadow.activeElement?.closest('.revise-edit') || e.ctrlKey) return;
   const k = e.key.toLowerCase();
   if (k === 'escape') escape(ctx);
   else if (k === 'e') ctx.setMode('edit');
@@ -107,7 +111,7 @@ function onKey(ctx: Ctx, e: KeyboardEvent) {
   e.preventDefault(); e.stopImmediatePropagation();
 }
 
-/** Esc steps back one level: draft, mode, panel, overlay. */
+/** Esc steps back one level: disclosure, draft, mode, panel, overlay. */
 function escape(ctx: Ctx) {
   if (ctx.draft) ctx.cancelDraft();
   else if (ctx.state.mode !== 'idle') ctx.setMode('idle');

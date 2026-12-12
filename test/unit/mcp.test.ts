@@ -40,7 +40,7 @@ function client(opts: { root: string }) {
   const call = async (name: string, args: Record<string, unknown> = {}, progressToken?: number) =>
     (await rpc('tools/call', { name, arguments: args, _meta: { progressToken } })).result as {
       content: { type: string; text?: string; data?: string }[]; isError?: boolean;
-      structuredContent?: { url?: string; notes?: Note[] };
+       structuredContent?: { id?: string; url?: string; notes?: (Note & { revision?: string })[] };
     };
   return { rpc, call, messages, get id() { return id; },
     cancel: (requestId: number) => send({ method: 'notifications/cancelled', params: { requestId } }),
@@ -73,7 +73,11 @@ test('mcp: handshake and tools; without a dev server it works on the markdown di
     assert.equal(got[1].type, 'image');
     assert.equal(got[1].data, PNG.slice(22));
 
-    const upd = await c.call('update_note', { id: a.id, done: true, reply: 'Button is secondary now\n(A.tsx:4).' });
+    const missing = await c.call('update_note', { id: a.id, done: true });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text!, /Pass revision from wait_for_batch or get_note/);
+    const revision = /^Revision: ([0-9a-f]+)$/m.exec(got[0].text!)?.[1];
+    const upd = await c.call('update_note', { id: a.id, revision, done: true, reply: 'Button is secondary now\n(A.tsx:4).' });
     assert.match(upd.content[0].text!, /\[done\][\s\S]*> Button is secondary now \(A\.tsx:4\)\./);
     assert.match(await fs.readFile(path.join(root, '.redline/pages/agents.md'), 'utf8'), /### \[x\] Comment[\s\S]*> Button is secondary now \(A\.tsx:4\)\./);
 
@@ -99,18 +103,77 @@ async function liveReview(t: TestContext) {
     if (browser === undefined) delete process.env.BROWSER;
     else process.env.BROWSER = browser;
   }
-  const note = await createStore({ root }).create({
+  const store = createStore({ root });
+  const note = await store.create({
     note: { type: 'comment', page: '/', url: upstream, body: 'Use a shorter label.' },
   });
-  async function post(route: string, body: object = {}) {
+  async function post(route: string, body: object = {}, expected = 200) {
     const response = await fetch(new URL(`/__redline/${route}`, url), {
       method: 'POST', headers: { 'x-redline': '1', 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
-    assert.equal(response.status, 200, await response.text());
+    assert.equal(response.status, expected, await response.text());
   }
   const status = async () => (await fetch(new URL('/__redline/review', url))).json();
-  return { c, note, post, status };
+  const batch = async () => {
+    const waiting = c.call('wait_for_batch');
+    await post('submit');
+    const delivered = (await waiting).structuredContent!;
+    return { batchId: delivered.id, revision: delivered.notes![0].revision };
+  };
+  const revise = async (revision?: string) => {
+    const response = await fetch(new URL(`/__redline/notes/${note.id}`, url), {
+      method: 'PATCH', headers: { 'x-redline': '1' }, body: JSON.stringify({ body: 'Keep the long label.', revision }),
+    });
+    assert.equal(response.status, 200, await response.text());
+  };
+  return { c, root, note, post, status, batch, revise, store };
 }
+
+for (const scenario of ['after finish', 'after restart', 'after the next batch']) {
+  test(`mcp: delayed completion ${scenario} leaves the revision open`, { timeout: 4_000 }, async t => {
+    const { c, root, note, batch, revise } = await liveReview(t);
+    const first = await batch();
+    await revise(first.revision);
+    const old = { id: note.id, revision: first.revision, done: true, reply: 'Applied the short label.' };
+    await c.call('update_note', old);
+    await c.call('finish_batch', { batchId: first.batchId, message: 'Done' });
+    let agent = c;
+    if (scenario === 'after restart') {
+      await c.close();
+      agent = client({ root });
+      t.after(() => agent.close());
+    }
+    if (scenario === 'after the next batch') await batch();
+    const delayed = await agent.call('update_note', old);
+    assert.match(delayed.content[0].text!, /\[open\]/);
+    assert.match(delayed.content[0].text!, /Applied the short label/);
+    assert.match((await agent.call('list_notes')).content[0].text!, /Keep the long label/);
+  });
+}
+
+test('mcp: finish claims the batch before an overlapping question can interrupt it', { timeout: 4_000 }, async t => {
+  const { c, batch, store, status } = await liveReview(t);
+  const edit = await store.create({ note: { page: '/', type: 'edit', url: 'http://127.0.0.1:5199', body: '',
+    targets: [{ tag: 'button' }], changes: [{ target: 0, property: 'width', before: '100px', after: '150px' }] } });
+  const { batchId } = await batch();
+  const finishing = c.call('finish_batch', { batchId, message: 'Finished' });
+  const asking = c.call('ask_user', { question: 'Which label?' });
+  const askId = c.id;
+  const result = await finishing;
+  if ((await status()).state === 'asking') c.cancel(askId);
+  assert.equal(result.isError, undefined, result.content[0].text);
+  assert.match((await asking).content[0].text!, /No active batch/);
+  assert.equal((await status()).revision, 1);
+  assert.equal((await store.list()).find(n => n.id === edit.id)?.previewFinished, true);
+});
+
+test('mcp: finish without a batch id tells the agent where to get it', { timeout: 3_000 }, async t => {
+  const { c, batch } = await liveReview(t);
+  await batch();
+  const result = await c.call('finish_batch', { message: 'Finished' });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text!, /Pass .*batchId.* from wait_for_batch/);
+});
 
 test('mcp: the original wait receives a late submission while other calls still work', { timeout: 3_000 }, async t => {
   const { c, note, post, status } = await liveReview(t);
@@ -178,13 +241,42 @@ test('mcp: a cancelled question keeps an answer received between calls', { timeo
   const cancelledId = c.id;
   c.cancel(cancelledId);
   await c.rpc('ping');
-  assert.equal((await status()).question, question);
-  await post('answer', { answer: 'Count' });
+  const open = await status();
+  assert.equal(open.question, question);
+  void c.call('ask_user', { question });
+  const retry = c.id;
+  await c.rpc('ping');
+  assert.equal((await status()).questionId, open.questionId);
+  c.cancel(retry);
+  await c.rpc('ping');
+  await post('answer', { answer: 'Count', questionId: open.questionId });
   const answered = await status();
   assert.equal(answered.state, 'answered');
   assert.equal(answered.question, '', 'the answer form must not remain visible after answering');
   assert.deepEqual((await c.call('ask_user', { question })).structuredContent, { answer: 'Count' });
   assert.equal(c.messages.some(m => m.id === cancelledId), false);
+  assert.equal(c.messages.some(m => m.id === retry), false);
+});
+
+test('mcp: a delayed answer cannot satisfy a later question with the same wording', { timeout: 3_000 }, async t => {
+  const { c, batch, post, status } = await liveReview(t);
+  await batch();
+  const question = 'Which label?';
+  const first = c.call('ask_user', { question });
+  await c.rpc('ping');
+  const previous = (await status()).questionId;
+  await post('answer', { questionId: previous, answer: 'Count' });
+  assert.deepEqual((await first).structuredContent, { answer: 'Count' });
+  const second = c.call('ask_user', { question });
+  await c.rpc('ping');
+  const current = (await status()).questionId;
+  await post('answer', { questionId: previous, answer: 'Delayed' }, 409);
+  assert.equal(typeof current, 'string');
+  assert.notEqual(previous, current);
+  assert.equal((await status()).questionId, current);
+  await post('answer', { questionId: current, answer: 'Total' });
+  assert.deepEqual((await second).structuredContent, { answer: 'Total' });
+  await post('answer', { questionId: current, answer: 'Again' }, 409);
 });
 
 test('mcp: stdio disconnect closes a blocked review without writing its reply', { timeout: 3_000 }, async t => {

@@ -1,26 +1,31 @@
 // File store for notes: <root>/<dir>/pages/<slug>.md, <dir>/assets/<id>.{png,svg},
 // <dir>/INDEX.md. Every mutation re-reads the page file, applies the change and
 // writes it back, so edits an agent made in between are kept. Mutations are
-// queued so two quick saves from the overlay can't interleave.
+// queued with reads so a client can't see a partly rewritten page.
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { Note, NewNoteRequest, NoteMessage } from '../shared/types.ts';
+import type { Note, NewNoteRequest, NoteCommand, NoteMessage, RevisionChanges, StoredNote } from '../shared/types.ts';
 import { pageFile, parsePage, serializeIndex, serializePage } from './format.ts';
+import { captureResult, reviseValues } from '../shared/changes.ts';
 
 export interface StoreOptions {
   root: string;     // project root
   dir?: string;     // folder for notes, relative to root (default .redline)
 }
 
-export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to' | 'targets' | 'regions' | 'drawings' | 'scroll' | 'viewport'>> & { message?: NoteMessage; afterValues?: string[]; screenshotData?: string };
+type NotePatch = RevisionChanges & { revision?: string };
+
+export class RevisionConflict extends Error {
+  constructor() { super('This note changed while it was open. Close the editor and reopen it to work from the latest version.'); }
+}
 
 /** Keep only the fields a patch may carry, with the right types (the API takes them from the page). */
 export function cleanPatch(p: unknown): NotePatch {
   const src = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
   const out: NotePatch = {};
-  for (const k of ['body', 'reply', 'to'] as const) if (typeof src[k] === 'string') out[k] = src[k] as string;
+  for (const k of ['body', 'reply', 'to', 'revision'] as const) if (typeof src[k] === 'string') out[k] = src[k] as string;
   // A thread message: the body and a short kind word; the store sets the time.
   const msg = src.message as Record<string, unknown> | undefined;
   const body = typeof msg?.body === 'string' ? msg.body.trim().slice(0, 4000) : '';
@@ -31,9 +36,23 @@ export function cleanPatch(p: unknown): NotePatch {
   if (Array.isArray(src.drawings)) out.drawings = src.drawings;
   if (Array.isArray(src.afterValues) && src.afterValues.every(v => typeof v === 'string')) out.afterValues = src.afterValues;
   if (typeof src.screenshotData === 'string') out.screenshotData = src.screenshotData;
+  if (src.discardEdit === true) out.discardEdit = true;
   if (Array.isArray(src.scroll) && src.scroll.length === 2 && src.scroll.every(Number.isFinite)) out.scroll = [src.scroll[0], src.scroll[1]];
   if (Array.isArray(src.viewport) && src.viewport.length === 3 && src.viewport.every(Number.isFinite)) out.viewport = [src.viewport[0], src.viewport[1], src.viewport[2]];
   return out;
+}
+
+export function parseCommand(id: string, method: 'DELETE' | 'PATCH', input: unknown): NoteCommand {
+  const { revision, message, reply, done, ...changes } = cleanPatch(input);
+  if (method === 'PATCH' && done === undefined && !Object.keys(changes).length) {
+    if (message) return { kind: 'message', id, message };
+    if (reply !== undefined) return { kind: 'reply', id, reply };
+  }
+  if (!revision) throw new RevisionConflict();
+  const opened = { id, revision };
+  if (method === 'DELETE') return { kind: 'remove', opened };
+  if (done !== undefined && !message && reply === undefined && !Object.keys(changes).length) return { kind: 'setDone', opened, done };
+  return { kind: 'revise', opened, changes: { ...changes, done, message, reply } };
 }
 
 /** Note ids are lowercase base36, 4–24 chars; the API routes on it. */
@@ -49,6 +68,31 @@ const stamp = (d = new Date()) => {
 
 export const newId = () => Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
 export { stamp };
+
+function selection(n: Note) {
+  return [n.whole, n.targets ?? (n.target ? [n.target] : []), n.regions ?? [], n.drawings ?? []];
+}
+
+// Compare reviewer intent, not the reply or completion metadata written by the agent.
+function instruction(n: Note) {
+  return JSON.stringify([n.type, n.body.replace(/\r\n/g, '\n'), n.from, n.to, selection(n), n.changes, n.sketch], (key, value) => {
+    if (key === 'anchorId') return undefined;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]]));
+  });
+}
+
+const revisionOf = (n: Note) => crypto.createHash('sha256').update(instruction(n)).digest('hex');
+const notFound = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
+
+function normalizeEdit(n: Note) {
+  const { targets, changes } = n;
+  if (!targets || !changes?.length) return;
+  const used = [...new Set(changes.map(c => c.target))].sort((a, b) => a - b);
+  n.targets = used.map(index => targets[index]);
+  n.target = n.targets[0];
+  n.changes = changes.map(c => ({ ...c, target: used.indexOf(c.target) }));
+}
 
 /** The default store: markdown under <root>/.redline/ (D2). */
 export function createStore(opts: StoreOptions) {
@@ -67,12 +111,20 @@ export function createStore(opts: StoreOptions) {
   async function pageFiles(): Promise<string[]> {
     try {
       return (await fs.readdir(pagesDir)).filter(f => f.endsWith('.md')).sort();
-    } catch { return []; }
+    } catch (error) { if (!notFound(error)) throw error; return []; }
   }
 
-  async function readFile(file: string): Promise<Note[]> {
-    try { return parsePage(await fs.readFile(path.join(pagesDir, file), 'utf8')); }
-    catch { return []; }
+  async function readMarkdown(file: string): Promise<string | null> {
+    try { return await fs.readFile(path.join(pagesDir, file), 'utf8'); }
+    catch (error) { if (!notFound(error)) throw error; return null; }
+  }
+
+  const readFile = async (file: string) => parsePage(await readMarkdown(file) ?? '');
+  const stored = (n: Note, file: string): StoredNote => ({ ...n, revision: revisionOf(n), file: `${dirRel}/pages/${file}` });
+
+  async function lastModified(file: string) {
+    try { return (await fs.stat(path.join(pagesDir, file))).mtimeMs; }
+    catch (error) { if (!notFound(error)) throw error; return null; }
   }
 
   async function writeFile(file: string, notes: Note[]) {
@@ -117,33 +169,46 @@ export function createStore(opts: StoreOptions) {
     }
   }
 
-  async function saveScreenshot(n: Note, data?: string) {
-    if (!data?.startsWith('data:image/png;base64,')) return;
+  async function saveScreenshot(n: Note, data?: string, changed = false) {
+    const result = captureResult(n.screenshot, data);
+    if (result.kind !== 'fresh') {
+      if (changed && result.kind === 'retained') n.screenshotOriginal = true;
+      return;
+    }
     await fs.mkdir(assetsDir, { recursive: true });
-    await fs.writeFile(path.join(assetsDir, `${n.id}.png`), Buffer.from(data.slice(22), 'base64'));
+    await fs.writeFile(path.join(assetsDir, `${n.id}.png`), Buffer.from(result.data.slice(22), 'base64'));
     n.screenshot = `../assets/${n.id}.png`;
+    delete n.screenshotOriginal;
   }
 
   const store = {
     dir: dirRel,
     base,
 
-    async version(): Promise<string> {
-      const h = crypto.createHash('sha1');
-      for (const f of await pageFiles()) {
-        try { const s = await fs.stat(path.join(pagesDir, f)); h.update(`${f}:${s.mtimeMs}:${s.size};`); } catch { /* raced a delete */ }
-      }
-      return h.digest('hex').slice(0, 12);
+    snapshot(ifNoneMatch?: string) {
+      return serial(async () => {
+        const pages = [];
+        for (const file of await pageFiles()) {
+          // Asset URLs use this version too, even if a replacement capture leaves the markdown identical.
+          pages.push([file, await readMarkdown(file), await lastModified(file)] as const);
+        }
+        const version = crypto.createHash('sha256').update(JSON.stringify(pages)).digest('hex');
+        if (ifNoneMatch === `"${version}"`) return null;
+        const notes = pages.flatMap(([file, markdown]) => parsePage(markdown ?? '').map(n => stored(n, file)));
+        return { version, root: dirRel, notes };
+      });
     },
 
-    async list(): Promise<(Note & { file: string })[]> {
-      const out: (Note & { file: string })[] = [];
-      for (const file of await pageFiles())
-        for (const n of await readFile(file)) out.push({ ...n, file: `${dirRel}/pages/${file}` });
-      return out;
+    list(): Promise<StoredNote[]> {
+      return serial(async () => {
+        const out: StoredNote[] = [];
+        for (const file of await pageFiles())
+          for (const n of await readFile(file)) out.push(stored(n, file));
+        return out;
+      });
     },
 
-    finishPreviews(submitted: Note[]) {
+    finishPreviews(submitted: StoredNote[]) {
       const edits = new Map(submitted.filter(n => n.type === 'edit').map(n => [n.id, n]));
       return serial(async () => {
         for (const file of new Set([...edits.values()].map(n => pageFile(n.page, n.app)))) {
@@ -151,7 +216,7 @@ export function createStore(opts: StoreOptions) {
           let changed = false;
           for (const n of notes) {
             const snapshot = edits.get(n.id);
-            if (!snapshot || n.previewFinished || JSON.stringify(snapshot.changes) !== JSON.stringify(n.changes)) continue;
+            if (!snapshot || n.previewFinished || snapshot.revision !== revisionOf(n)) continue;
             n.previewFinished = true; changed = true;
           }
           if (changed) await writeFile(file, notes);
@@ -159,10 +224,11 @@ export function createStore(opts: StoreOptions) {
       });
     },
 
-    create(req: NewNoteRequest): Promise<Note & { file: string }> {
+    create(req: NewNoteRequest): Promise<StoredNote> {
       return serial(async () => {
         const id = validId(req.note.id) ? req.note.id : newId();
         const note: Note = { ...req.note, id, at: stamp(), body: req.note.body ?? '', reply: '', done: false };
+        if (note.type === 'edit') normalizeEdit(note);
         await saveScreenshot(note, req.screenshot);
         if (req.sketch?.trimStart().startsWith('<svg')) {
           await fs.mkdir(assetsDir, { recursive: true });
@@ -174,47 +240,32 @@ export function createStore(opts: StoreOptions) {
         notes.push(note);
         await writeFile(file, notes);
         await writeIndex();
-        return { ...note, file: `${dirRel}/pages/${file}` };
+        return stored(note, file);
       });
     },
 
-    update(id: string, patch: NotePatch): Promise<Note | null> {
+    complete(id: string, revision: string, reply?: string, delivered?: () => StoredNote[] | undefined) {
       return serial(async () => {
         const hit = await findNote(id);
         if (!hit) return null;
-        const n = hit.notes[hit.i];
-        if (typeof patch.body === 'string') n.body = patch.body;
-        if (typeof patch.reply === 'string') n.reply = patch.reply;
-        if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
-        if (typeof patch.done === 'boolean') n.done = patch.done;
-        if (patch.afterValues && n.changes?.length === patch.afterValues.length) {
-          n.changes.forEach((c, i) => { c.after = patch.afterValues![i]; });
+        const n = hit.notes[hit.i], batch = delivered?.();
+        const matched = revisionOf(n) === revision && (!batch || batch.some(note => note.id === id && note.revision === revision));
+        if (reply !== undefined) n.reply = reply;
+        if (matched) n.done = true;
+        if (matched || reply !== undefined) {
+          await writeFile(hit.file, hit.notes);
+          await writeIndex();
         }
-        if (n.type === 'comment') {
-          if (patch.targets) { n.targets = patch.targets; n.target = patch.targets[0]; delete n.whole; }
-          if (patch.regions) n.regions = patch.regions;
-          if (patch.drawings) n.drawings = patch.drawings;
-          if (patch.scroll) n.scroll = patch.scroll;
-          if (patch.viewport) n.viewport = patch.viewport;
-          await saveScreenshot(n, patch.screenshotData);
-        }
-        if (patch.message) n.messages = [...(Array.isArray(n.messages) ? n.messages : []), withTime(patch.message)];
-        await writeFile(hit.file, hit.notes);
-        await writeIndex();
-        return n;
+        return { note: stored(n, hit.file), matched };
       });
     },
 
-    remove(id: string): Promise<boolean> {
-      return serial(async () => {
-        const hit = await findNote(id);
-        if (!hit) return false;
-        const [n] = hit.notes.splice(hit.i, 1);
-        await removeAssets(n);
-        await writeFile(hit.file, hit.notes);
-        await writeIndex();
-        return true;
-      });
+    execute(command: NoteCommand) {
+      return mutate(command);
+    },
+
+    agentReply(id: string, reply?: string, reopen = false) {
+      return mutate({ kind: 'agent', id, reply, reopen });
     },
 
     assetPath,
@@ -226,6 +277,75 @@ export function createStore(opts: StoreOptions) {
       catch { return null; }
     },
   };
+
+  function mutate(command: NoteCommand | { kind: 'agent'; id: string; reply?: string; reopen: boolean }) {
+    return serial(async () => {
+      const hit = await findNote('opened' in command ? command.opened.id : command.id);
+      if (!hit) return null;
+      const n = hit.notes[hit.i];
+      if ('opened' in command && command.opened.revision !== revisionOf(n)) throw new RevisionConflict();
+      switch (command.kind) {
+        case 'remove': hit.notes.splice(hit.i, 1); await removeAssets(n); break;
+        case 'setDone': n.done = command.done; break;
+        case 'message': appendMessage(n, command.message); break;
+        case 'reply': n.reply = command.reply; break;
+        case 'agent':
+          if (command.reply !== undefined) n.reply = command.reply;
+          if (command.reopen) n.done = false;
+          break;
+        case 'revise': await revise(n, hit.notes, command.changes); break;
+      }
+      await writeFile(hit.file, hit.notes);
+      await writeIndex();
+      return stored(n, hit.file);
+    });
+  }
+
+  function appendMessage(n: Note, message: NoteMessage) {
+    n.messages = [...(Array.isArray(n.messages) ? n.messages : []), withTime(message)];
+  }
+
+  async function revise(n: Note, notes: Note[], patch: RevisionChanges) {
+    const before = instruction(n);
+    if (patch.afterValues) {
+      if (n.type !== 'edit' || n.changes?.length !== patch.afterValues.length)
+        throw new Error('This edit changed while it was open. Close it and try again.');
+      const { changes, changed } = reviseValues(n.changes, patch.afterValues);
+      if (!changes.length) {
+        if (!patch.discardEdit) throw new Error('Confirm discarding the reverted edit.');
+        if (n.reply || n.messages?.length) {
+          n.type = 'comment'; n.done = true; delete n.changes;
+          await saveScreenshot(n, undefined, true);
+        } else {
+          notes.splice(notes.indexOf(n), 1);
+          await removeAssets(n);
+        }
+      } else {
+        if (patch.discardEdit) throw new Error('This edit has changes to keep.');
+        n.changes = changes;
+        normalizeEdit(n);
+        if (changed) await saveScreenshot(n, patch.screenshotData, true);
+      }
+    }
+    if (typeof patch.body === 'string') n.body = patch.body;
+    if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
+    if (n.type === 'comment') {
+      const original = JSON.stringify(selection(n));
+      if (patch.targets) { n.targets = patch.targets; n.target = patch.targets[0]; delete n.whole; }
+      if (patch.regions) n.regions = patch.regions;
+      if (patch.drawings) n.drawings = patch.drawings;
+      if (patch.scroll) n.scroll = patch.scroll;
+      if (patch.viewport) n.viewport = patch.viewport;
+      await saveScreenshot(n, patch.screenshotData, original !== JSON.stringify(selection(n)));
+    }
+    if (!patch.discardEdit && before !== instruction(n)) {
+      n.done = false;
+      delete n.previewFinished;
+    }
+    if (typeof patch.done === 'boolean') n.done = patch.done;
+    if (patch.reply !== undefined) n.reply = patch.reply;
+    if (patch.message) appendMessage(n, patch.message);
+  }
   return store;
 }
 

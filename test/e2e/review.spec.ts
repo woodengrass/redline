@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { Locator, Page } from '@playwright/test';
 import { upstreamFixtures } from './fixtures.ts';
-import { comment, gesture, recorded, ui, withClient } from './helpers.ts';
+import { comment, gesture, mouseAt, recorded, ui, withClient } from './helpers.ts';
 
 test('SvelteKit SSR review submits from Notes, delivers the answer and refreshes on completion', async ({ page }) => {
   await withClient(async (client, dir) => {
@@ -22,27 +23,52 @@ test('SvelteKit SSR review submits from Notes, delivers the answer and refreshes
     await page.getByLabel('Replacement text').fill('Review title');
     const live = await recorded(page, () => page.keyboard.press('Enter'));
     await expect(svelteTitle).toHaveText('Review title');
+    await page.keyboard.press('e');
     await ui(page, '.bar').getByRole('button', { name: /Notes/ }).click();
-    const panelSubmit = ui(page, '.panel').getByRole('button', { name: 'Submit batch' });
-    const toolbarSubmit = ui(page, '.bar').getByRole('button', { name: 'Submit batch' });
+    const panelSubmit = ui(page, '.panel').getByRole('button', { name: /^Submit/ });
+    const toolbarSubmit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
     await expect(panelSubmit).toHaveAttribute('title', 'Send all open notes from this app');
     await panelSubmit.click();
-    expect((await waiting).structuredContent).toMatchObject({ version: 1, notes: [
+    const batch = (await waiting).structuredContent as { id: string };
+    expect(batch).toMatchObject({ version: 1, notes: [
       { id: saved.id, body: 'Use a shorter label', target: { testid: 'card-action' }, screenshot: saved.screenshot },
       { id: live.id, changes: [{ target: 0, property: 'text', before: 'SvelteKit fixture', after: 'Review title' }] },
     ] });
     await expect(panelSubmit).toBeDisabled();
     await expect(toolbarSubmit).toBeDisabled();
-    await call('report_progress', { message: 'Editing label' });
-    await expect(ui(page, '[role=status]')).toHaveText('working: Editing label');
+    await page.setViewportSize({ width: 1200, height: 800 });
+    const message = 'Editing the confirmation label and checking the updated button group with the surrounding form at several viewport sizes.';
+    await call('report_progress', { message });
+    const bar = ui(page, '.bar');
+    const status = bar.getByRole('status');
+    const notes = bar.getByRole('button', { name: /Notes/ });
+    const close = bar.getByTitle(/^Close/);
+    await expect(status).toHaveText(`working: ${message}`);
+    const [notesBox, closeBox] = await Promise.all([notes.boundingBox(), close.boundingBox()]);
+    expect.soft(Math.abs(notesBox!.y - closeBox!.y), 'Progress does not push Close below Notes').toBeLessThan(2);
+    expect(await status.evaluate(node => node.clientHeight / parseFloat(getComputedStyle(node).lineHeight)),
+      'Progress occupies one line').toBeCloseTo(1, 1);
+    await bar.getByRole('button', { name: 'Show full progress' }).click({ timeout: 2000 });
+    await expect(page.getByRole('region', { name: 'Agent progress' })).toHaveText(`working: ${message}`);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('region', { name: 'Agent progress' })).toBeHidden();
+    await expect(ui(page, '.panel')).toBeVisible();
     const question = call('ask_user', { question: 'Which word?' });
     await expect(page.getByText('Which word?')).toBeVisible();
     await page.getByRole('textbox', { name: 'Answer' }).fill('Count');
     await page.getByRole('button', { name: 'Send answer' }).click();
     expect((await question).structuredContent).toEqual({ answer: 'Count' });
-    await Promise.all([page.waitForEvent('load'), call('finish_batch', { message: 'Label updated' })]);
-    await expect(ui(page, '[role=status]')).toHaveText('done: Label updated');
-    await expect(svelteTitle).toHaveText('SvelteKit fixture');
+    const reloading = page.waitForEvent('load');
+    await call('finish_batch', { batchId: batch.id, message: 'Label updated' });
+    const next = call('wait_for_batch');
+    try {
+      await reloading;
+      await expect(ui(page, '[role=status]')).toHaveText('done: Label updated', { timeout: 2500 });
+      await expect(svelteTitle).toHaveText('SvelteKit fixture');
+    } finally {
+      await call('close_review');
+      await next;
+    }
   });
 });
 
@@ -256,15 +282,15 @@ test('React live edits survive refresh and reload, reach one batch and give way 
       const instruction = page.getByLabel('Instruction', { exact: true });
       await instruction.fill('Align with this point');
       const annotation = await recorded(page, () => instruction.press('Enter'));
-      await page.getByRole('button', { name: 'Submit batch' }).click();
-      const batch = (await waiting).structuredContent as { notes: typeof text[] };
+      await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+      const batch = (await waiting).structuredContent as { id: string; notes: typeof text[] };
       expect(batch.notes.map(n => [n.id, n.changes])).toEqual([background, colour, move, nudge, resize, text, reorder, deletion, annotation].map(n => [n.id, n.changes]));
       expect(batch.notes.at(-1)).toMatchObject({ body: 'Align with this point', regions: [[760, 300, 0, 0]] });
       expect(text.changes).toEqual([{ target: 0, property: 'text', before: 'Static heading', after: 'Preview' }]);
       expect(reorder.changes).toEqual([{ target: 0, property: 'siblingIndex', before: '0', after: '2' }]);
       await page.mouse.click(...await at(page.getByTestId('edit-rich'), 600));
       await recorded(page, () => page.getByLabel('Text colour').fill('#204080'));
-      await Promise.all([page.waitForEvent('load'), call('finish_batch', { message: 'Inspect real source' })]);
+      await Promise.all([page.waitForEvent('load'), call('finish_batch', { batchId: batch.id, message: 'Inspect real source' })]);
       await expect(heading).toHaveText('Source heading'); await expect(count).toBeVisible();
       await expect(heading).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await expect(page.locator('.edit-zone > :first-child')).toHaveText('Source heading');
@@ -272,3 +298,153 @@ test('React live edits survive refresh and reload, reach one batch and give way 
     } finally { await writeFile(source, original); }
   });
 });
+
+async function selectColourTargets(page: Page, url: string, multiple = false) {
+  await page.goto(url);
+  await ui(page, '.launcher').click();
+  await page.keyboard.press('e');
+  const heading = page.locator('#title');
+  await mouseAt(page, heading);
+  const subtitle = page.locator('header');
+  if (multiple) {
+    await page.keyboard.down('Shift');
+    await mouseAt(page, subtitle);
+    await page.keyboard.up('Shift');
+  }
+  return { heading, subtitle, picker: page.getByLabel('Text colour') };
+}
+
+async function chooseColour(picker: Locator, value: string, ...events: string[]) {
+  await picker.evaluate((node: HTMLInputElement, { value, events }) => {
+    node.value = value;
+    for (const type of events) node.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
+  }, { value, events });
+}
+
+test('an open colour picker previews both targets and saves one undoable edit and screenshot on close', async ({ page }) => {
+  await withClient(async (client, dir) => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    const { heading, subtitle, picker } = await selectColourTargets(page, (opened.structuredContent as { url: string }).url, true);
+    const posts: string[] = [];
+    page.on('request', r => { if (r.url().endsWith('/__redline/notes') && r.method() === 'POST') posts.push(r.url()); });
+    await picker.click();
+    await expect(ui(page, 'input:open')).toBeFocused();
+    const original = (await picker.elementHandle())!;
+    for (const [value, rgb] of [['#114477', 'rgb(17, 68, 119)'], ['#226688', 'rgb(34, 102, 136)']]) {
+      await chooseColour(picker, value, 'input');
+      await expect.soft(heading).toHaveCSS('color', rgb, { timeout: 1_500 });
+      await expect.soft(subtitle).toHaveCSS('color', rgb, { timeout: 1_500 });
+      await picker.dispatchEvent('change', { bubbles: true, composed: true });
+      await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+      expect(await original.evaluate(input => ({
+        connected: input.isConnected, open: input.matches(':open'), focused: input.getRootNode() instanceof ShadowRoot &&
+          (input.getRootNode() as ShadowRoot).activeElement === input,
+      }))).toEqual({ connected: true, open: true, focused: true });
+      expect(posts).toEqual([]);
+    }
+
+    const saved = await recorded(page, () => page.mouse.click(1100, 100));
+    expect(saved.changes).toEqual([0, 1].map(target => ({
+      target, property: 'color', before: 'rgb(34, 34, 34)', after: '#226688',
+    })));
+    expect(posts).toHaveLength(1);
+    const pages = path.join(dir, '.redline/pages');
+    const screenshot = path.join(pages, saved.screenshot!);
+    expect((await stat(screenshot)).size).toBeGreaterThan(0);
+    expect((await readdir(path.dirname(screenshot))).filter(file => file.endsWith('.png'))).toHaveLength(1);
+    await page.keyboard.press('Control+z');
+    await expect(heading).toHaveCSS('color', 'rgb(34, 34, 34)');
+    await expect(subtitle).toHaveCSS('color', 'rgb(34, 34, 34)');
+    await expect(picker).toHaveValue('#222222');
+    await expect(ui(page, '.pin')).toHaveCount(0);
+  });
+});
+
+test('returning to the original colour or pressing Escape leaves Edit mode open without saving', async ({ page }) => {
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    const { heading, picker } = await selectColourTargets(page, (opened.structuredContent as { url: string }).url);
+    const posts: string[] = [];
+    page.on('request', r => { if (r.url().endsWith('/__redline/notes') && r.method() === 'POST') posts.push(r.url()); });
+    await picker.click();
+    await expect(ui(page, 'input:open')).toBeFocused();
+    await chooseColour(picker, '#884422', 'input');
+    await expect.soft(heading).toHaveCSS('color', 'rgb(136, 68, 34)', { timeout: 1_500 });
+    // The swatch's hex value and the target's computed RGB represent the same colour.
+    await chooseColour(picker, '#222222', 'input', 'change');
+    await page.mouse.click(1100, 100);
+    await expect(ui(page, 'input:open')).toHaveCount(0);
+    await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+    await expect.soft(heading).toHaveCSS('color', 'rgb(34, 34, 34)');
+    expect.soft(posts).toEqual([]);
+
+    await picker.click();
+    await expect(ui(page, 'input:open')).toBeFocused();
+    await chooseColour(picker, '#884422', 'input');
+    await expect.soft(heading).toHaveCSS('color', 'rgb(136, 68, 34)', { timeout: 1_500 });
+    // Chromium consumes keydown in the native picker; leave time for the
+    // closed picker to be observed before the page sees the released key.
+    await page.keyboard.down('Escape');
+    await expect(ui(page, 'input:open')).toHaveCount(0);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.keyboard.up('Escape');
+    await expect(ui(page, '.edit-menu')).toBeVisible();
+    await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+    await expect.soft(heading).toHaveCSS('color', 'rgb(34, 34, 34)', { timeout: 1500 });
+    expect.soft(posts).toEqual([]);
+
+    const background = page.getByLabel('Background', { exact: true });
+    await expect(background).toHaveValue('#808080');
+    await background.click();
+    await expect(ui(page, 'input:open')).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(heading).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    // The native picker first restores its starting colour; a second Escape
+    // closes it. The starting value here represents a transparent background.
+    await page.keyboard.press('Escape');
+    await expect(background).toHaveValue('#808080');
+    await expect(ui(page, 'input:open')).toBeFocused();
+    await page.keyboard.down('Escape');
+    await expect(ui(page, 'input:open')).toHaveCount(0);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.keyboard.up('Escape');
+    await expect(heading).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(ui(page, '.edit-menu')).toBeVisible();
+    expect(posts).toEqual([]);
+  });
+});
+
+for (const action of ['Submit', 'Edit'] as const) {
+  test(`closing an adjusted colour picker with ${action} saves the adjustment first`, async ({ page }) => {
+    await withClient(async client => {
+      const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
+      const opened = await call('open_review', { url: upstreamFixtures.vanilla.url });
+      const { heading } = await selectColourTargets(page, (opened.structuredContent as { url: string }).url);
+      await recorded(page, () => page.getByLabel('Text colour').fill('#223344'));
+      const picker = page.getByLabel('Background');
+      await picker.click();
+      await expect(picker).toBeFocused();
+      await chooseColour(picker, '#11ffaa', 'input');
+      await expect(heading).toHaveCSS('background-color', 'rgb(17, 255, 170)');
+      const requests: string[] = [];
+      page.on('request', r => {
+        const path = new URL(r.url()).pathname;
+        if (r.method() === 'POST' && ['/__redline/notes', '/__redline/submit'].includes(path)) requests.push(path);
+      });
+      const button = ui(page, '.bar').getByRole('button', { name: new RegExp(`^${action}`) });
+      if (action === 'Submit') {
+        const waiting = call('wait_for_batch');
+        await button.click();
+        expect((await waiting).structuredContent).toMatchObject({ notes: [
+          { body: 'Text colour' }, { body: 'Background', changes: [{ after: '#11ffaa' }] },
+        ] });
+        expect(requests).toEqual(['/__redline/notes', '/__redline/submit']);
+      } else {
+        await button.click();
+        await expect(ui(page, '.edit-workspace')).toBeHidden();
+        await expect(ui(page, '.bar').getByRole('button', { name: /^Notes 2/ })).toBeVisible({ timeout: 2000 });
+        await expect(heading).toHaveCSS('background-color', 'rgb(17, 255, 170)');
+      }
+    });
+  });
+}

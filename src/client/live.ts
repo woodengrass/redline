@@ -2,8 +2,9 @@
 // it saw, the DOM around a note's target now). The stream is the transport's `live` (one per tab, also
 // the change feed, D72), held by mount.ts while the tab is visible; answers go back as POSTs.
 
-import type { Target } from '../shared/types.ts';
-import { resolve } from './anchor.ts';
+import type { LiveQueryRequest } from '../shared/types.ts';
+import type { Ctx } from './context.ts';
+import { currentPageUrl } from './work.ts';
 
 /** An element in a few words: `button#save.btn.primary`. */
 function label(el: Element): string {
@@ -30,11 +31,8 @@ export function outline(el: Element): Record<string, unknown> {
 }
 
 /** The answer to an MCP tool's ask: the console errors this page saw, or the DOM around a note's target now. */
-export function answer(a: { kind: string; target?: Target }, errors: () => string[]): unknown {
-  if (a.kind === 'console') return { errors: errors(), url: location.href };
-  if (a.kind === 'dom' && a.target) {
-    const el = resolve(a.target);
-    return el ? outline(el) : { missing: true, url: location.href };
-  }
-  return undefined;
+export function answer(a: LiveQueryRequest, errors: () => string[], bindings: Ctx['bindings']): unknown {
+  if (a.kind === 'console') return { errors: errors(), url: currentPageUrl().href };
+  const el = bindings.resolve(bindings.reference(a.target, a.noteId, a.index, a.readOnlyComment));
+  return el ? outline(el) : { missing: true, url: currentPageUrl().href };
 }

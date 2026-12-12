@@ -1,0 +1,9 @@
+id: overlay-navigation
+language: TypeScript
+severity: error
+message: "Use work.navigate() or work.reload(): unfinished work must be settled or preserved first."
+files: ["**/src/client/**/*.ts"]
+ignores: ["**/src/client/work.ts"]
+rule:
+  matches: browser-capability-reference
+  regex: "^[\"'`]?location[\"'`]?$"

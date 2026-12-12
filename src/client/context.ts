@@ -2,20 +2,24 @@
 // keys). Each part is a function `(ctx) => { its actions }`; mount() assigns them all onto ctx,
 // so a part calls another through ctx and never imports it.
 
-import type { Note, NoteType, NoteUpdateRequest } from '../shared/types.ts';
-import type { Life, Store } from './dom.ts';
+import type { Note, NoteType, StoredNote, Target } from '../shared/types.ts';
+import type { Life } from './dom.ts';
 import type { Shield } from './shield.ts';
 import type { Mark } from './capture.ts';
 import type { SketchLayer } from './sketch.ts';
 import type { OverlayConfig } from './options.ts';
 import type { Translate } from './strings.ts';
-import type { transport, StoredNote } from './transport.ts';
+import type { noteCommands, transport } from './transport.ts';
+import type { createWork } from './work.ts';
+import type { DraftStore, Store } from './draft-store.ts';
 
 export interface ToastAction { label: string; title?: string; primary?: boolean; onClick(): void }
 export type Mode = 'idle' | 'text' | 'comment' | 'sketch' | 'edit';
 
 export interface Draft {
+  origin: { page: string; url: string; title: string };
   type: Exclude<NoteType, 'edit'>; el?: Element | null; whole?: boolean; x: number; y: number;
+  target?: Target;     // retained when a restored comment's element no longer resolves
   from?: string; to?: string; sketch?: SketchLayer; editor?: HTMLElement;
   pos?: { x: number; y: number };     // where the popover was dragged to (D69): kept until the draft closes
 }
@@ -30,11 +34,13 @@ export interface Layers {
   bar: HTMLElement; panel: HTMLElement; popLayer: HTMLElement; toast: HTMLElement;
 }
 
-export interface Ctx {
+export interface Ctx extends UiParts {
   /* fixed for the overlay's life */
   config: OverlayConfig;
   transport: typeof transport;
   store: Store;
+  draftStore: DraftStore;
+  work: ReturnType<typeof createWork>;
   life: Life;
   shield: Shield;
   host: HTMLElement;
@@ -52,7 +58,7 @@ export interface Ctx {
 
   /* changing state */
   state: ViewState;
-  notes: StoredNote[];
+  savedNotes: StoredNote[];
   version: string;
   draft: Draft | null;
   page: string;
@@ -64,21 +70,23 @@ export interface Ctx {
   persist(): void;
   poll(force?: boolean): Promise<void>;
   setOpen(v: boolean): void;
-  setMode(m: Mode): void;
+  setMode(m: Mode): boolean;
   renderAll(): void;
-  syncLoop(hasPins: boolean): void;
-  syncEditor(): void;
-  editSelection(note: Note): void;
   releaseTextFocus(): void;
   checkPage(): boolean;
   pageNotes(p?: string, a?: string): StoredNote[];
   numberOf(n: Note): number;
   openCount(): number;
   /** Store calls from the UI: toast on failure, reload on success. */
-  updateNote(id: string, patch: NoteUpdateRequest): Promise<boolean>;
-  removeNote(id: string): Promise<boolean>;
-  sendMessage(id: string, body: string): Promise<boolean>;
+  notes: ReturnType<typeof noteCommands>;
+}
 
+export interface UiParts {
+  syncLoop(hasPins: boolean): void;
+  syncEditor(): void;
+  preview: Pick<ReturnType<typeof import('./preview.ts').livePreview>, 'captureAt'>;
+  bindings: ReturnType<typeof import('./anchor.ts').createBindings>;
+  editSelection(note: StoredNote): void;
   /* toast.ts */
   /** Returns close. With `actions` (v7): clickable, 8 s by default, paused on hover, with ✕. */
   toast(msg: string, err?: boolean, ms?: number, actions?: ToastAction[]): () => void;
@@ -91,7 +99,7 @@ export interface Ctx {
   showHl(el: Element, label: string | null, cls?: string): void;
   hideHl(): void;
   /* review.ts */
-  review: { toolbar: HTMLSpanElement; panelSubmit: HTMLButtonElement };
+  review: { toolbar: HTMLSpanElement; panelSubmit: HTMLButtonElement; renderScope(): void };
   /* drag.ts */
   placeLauncher(): void;
   placeBar(): void;
@@ -99,16 +107,18 @@ export interface Ctx {
   /** The gate or a toast next to a moved toolbar; the stylesheet's place otherwise. */
   placeNearBar(node: HTMLElement): void;
   /* pins.ts */
-  renderPins(): boolean;
+  renderPins(mode?: 'refresh' | 'scroll' | 'layout'): boolean;
   targetOf(n: Note): Element | null;
   /* panel.ts */
-  renderPanel(force?: boolean): void;
+  renderPanel(): void;
   togglePanel(v?: boolean): void;
+  closeZoom(): boolean;
   /* draft.ts */
   openDraft(d: Draft): void;
   cancelDraft(): void;
   renderPop(): void;
   placePop(): void;
+  restoreDraft(): boolean;
   /* text.ts */
   startTextEdit(block: Element): Promise<void>;
   /* sketch-tools.ts */

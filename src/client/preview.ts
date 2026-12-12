@@ -1,68 +1,170 @@
 import type { EditProperty, Note } from '../shared/types.ts';
-import { canEditReactDom, resolve } from './anchor.ts';
+import { captureResult, equivalent } from '../shared/changes.ts';
+import { canEditReactDom, createBindings } from './anchor.ts';
 import type { Ctx } from './context.ts';
+import { settledStyle, withoutTransitions } from './geometry.ts';
 
 export function currentValue(el: HTMLElement, property: EditProperty): string {
-  if (property === 'text') return el.textContent ?? '';
+  if (property === 'text') return textNodes(el, true).map(node => node.data).join('');
   if (property === 'siblingIndex') return String(Array.from(el.parentElement!.children).indexOf(el));
-  return getComputedStyle(el).getPropertyValue(property);
+  return settledStyle(el, property);
 }
 
-// Keep real nodes and inline declarations, including priorities. Undo must restore listeners
-// and framework-owned descendants rather than recreating the element from its HTML excerpt.
-function apply(el: HTMLElement, property: EditProperty, value: string) {
-  if (property === 'text') {
-    const nodes = [...el.childNodes];
-    el.textContent = value;
-    return () => el.replaceChildren(...nodes);
-  }
-  const previous = el.style.getPropertyValue(property), priority = el.style.getPropertyPriority(property);
-  el.style.setProperty(property, value, 'important');
-  return () => el.style.setProperty(property, previous, priority);
+interface Effect {
+  owns(): boolean;
+  restore(): void;
 }
+
+function textNodes(el: Element, visible: boolean): Text[] {
+  const walker = visible
+    ? document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, node => {
+      if (node instanceof Text) {
+        const visibility = getComputedStyle(node.parentElement!).visibility;
+        return visibility === 'visible' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      }
+      if (!(node instanceof HTMLElement) || node.hidden) return NodeFilter.FILTER_REJECT;
+      const style = getComputedStyle(node);
+      return style.display === 'none' || style.contentVisibility === 'hidden'
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    })
+    : document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
+  return nodes;
+}
+
+function textPreview() {
+  const applied = new Map<Text, { before: string; after: string }>();
+  const inserted = new WeakMap<Text, HTMLElement>();
+  function originalData(node: Text) {
+    const edit = applied.get(node);
+    return edit && node.data === edit.after ? edit.before : node.data;
+  }
+  function originalText(el: Element, visible = false) {
+    for (const [node, edit] of applied) {
+      if (el.contains(node) && node.data === edit.after)
+        return textNodes(el, visible).map(originalData).join('');
+    }
+  }
+  function reconcile(wanted: Map<HTMLElement, string>) {
+    const desired = new Map<Text, string>();
+    // Descendants claim their own text before ancestors can replace it. Plan all writes
+    // before touching the DOM so an unchanged stack never restores and reapplies a node.
+    const targets = [...wanted].sort(([a], [b]) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1);
+    for (const [el, value] of targets) {
+      const nodes = textNodes(el, true).filter(node => !inserted.has(node) || inserted.get(node) === el);
+      if (!nodes.length && value && getComputedStyle(el).visibility === 'visible') {
+        const node = document.createTextNode('');
+        el.append(node);
+        inserted.set(node, el);
+        nodes.push(node);
+      }
+      const free = nodes.filter(node => !desired.has(node));
+      const alreadyMatches = equivalent('text', free.map(originalData).join(''), value);
+      const first = free.find(node => originalData(node).trim()) ?? free[0];
+      for (const node of free) desired.set(node, alreadyMatches ? originalData(node) : node === first ? value : '');
+    }
+    for (const [node, edit] of applied) {
+      if (node.data !== edit.after) {
+        // The app has reclaimed the node, even if it was originally inserted for a preview.
+        inserted.delete(node);
+        applied.delete(node);
+      } else if (!desired.has(node)) {
+        if (inserted.has(node)) node.remove();
+        else node.data = edit.before;
+        applied.delete(node);
+      }
+    }
+    for (const [node, after] of desired) {
+      const before = originalData(node);
+      if (node.data !== after) node.data = after;
+      if (before !== after || inserted.has(node)) applied.set(node, { before, after });
+      else applied.delete(node);
+    }
+  }
+  return { originalText, reconcile };
+}
+
+function applyStyle(el: HTMLElement, property: string, value: string): Effect {
+  const previous = el.style.getPropertyValue(property), priority = el.style.getPropertyPriority(property);
+  withoutTransitions(el, () => el.style.setProperty(property, value, 'important'));
+  const declaration = el.style.getPropertyValue(property);
+  const owns = () => el.style.getPropertyValue(property) === declaration && el.style.getPropertyPriority(property) === 'important';
+  return {
+    owns,
+    restore() {
+      if (owns()) withoutTransitions(el, () => el.style.setProperty(property, previous, priority));
+    },
+  };
+}
+
+function applyOrder(parent: Element, groups: Map<Element, number>[], original: Element[]) {
+  let preview = original;
+  for (const edits of groups) {
+    preview = preview.filter(el => !edits.has(el));
+    for (const [el, index] of [...edits].sort((a, b) => a[1] - b[1])) preview.splice(index, 0, el);
+  }
+  function place(order: Element[]) {
+    if (!parent.isConnected) return;
+    order.forEach((el, i) => {
+      if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] ?? null);
+    });
+  }
+  const owns = () => parent.children.length === preview.length && preview.every((el, i) => parent.children[i] === el);
+  place(preview);
+  return { original, owns, restore() { if (owns()) place(original); } };
+}
+
+type Snapshot = { kind: 'revision'; note: Note } | { kind: 'queue'; notes: Note[] } |
+  { kind: 'current'; sketch?: SVGSVGElement | null };
 
 export function livePreview(ctx: Ctx) {
-  type Layer = { wanted: string; observed: string; restore(): void };
+  type Layer = Effect & { wanted: string };
   const applied = new Map<HTMLElement, Map<EditProperty, Layer>>();
-  const located = new Map<string, HTMLElement>();
-  const orders = new Map<Element, { original: Element[]; preview: Element[] }>();
+  const orders = new Map<Element, ReturnType<typeof applyOrder>>();
   let pending: Note | undefined;
-  let page = ctx.page;
+  let queued: Note[] = [];
+  let capturingQueue: Note[] | undefined;
+  let revising: Note | undefined;
   // These Next.js boot markers are present in the HTML before the client scripts run.
   const nextRoot = Array.isArray((window as Window & { __next_f?: unknown }).__next_f)
     ? document.documentElement
     : document.getElementById('__NEXT_DATA__') && document.getElementById('__next');
   let hydrationCheck: number | undefined;
+  const text = textPreview();
+  const bindings = createBindings(() => ctx.page, text.originalText);
   function reconcile() {
-    if (page !== ctx.page) { located.clear(); page = ctx.page; }
+    const page = ctx.page;
     const wanted = new Map<HTMLElement, Map<EditProperty, string>>();
+    const wantedText = new Map<HTMLElement, string>();
     const orderEdits = new Map<Element, Map<Element, number>[]>();
-    const notes = ctx.pageNotes();
-    if (pending && !notes.some(n => n.id === pending!.id)) notes.push(pending);
-    const keys = new Set<string>();
+    const pageNotes = ctx.pageNotes();
+    const notes = pageNotes.map(n => n.id === revising?.id ? revising : n);
+    if (pending?.page === page && !notes.some(n => n.id === pending!.id)) notes.push(pending);
+    const saved = new Set(notes.map(n => n.id));
+    notes.push(...(capturingQueue ?? queued).filter(n => n.page === page && !saved.has(n.id)));
+    bindings.ingest(revising ? [...pageNotes, ...notes] : notes);
     let awaitingHydration = false;
     for (const n of notes) {
       if (n.done || n.previewFinished) continue;
       const group = new Map<Element, Map<Element, number>>();
       for (const change of n.changes ?? []) {
-        const target = n.targets?.[change.target];
-        if (!target) continue;
-        const key = `${n.id}:${change.target}`;
-        keys.add(key);
-        let el = located.get(key);
-        if (!el?.isConnected) {
-          const match = resolve(target);
-          if (!(match instanceof HTMLElement)) continue;
-          el = match; located.set(key, el);
-        }
+        const el = bindings.resolve(bindings.ref(n, change.target));
+        if (!(el instanceof HTMLElement)) continue;
         if (nextRoot?.contains(el) && !canEditReactDom(el)) {
           awaitingHydration = true;
           continue;
         }
-        if (change.property === 'siblingIndex' && el.parentElement) {
+        if (change.property === 'siblingIndex') {
           const parent = el.parentElement;
+          if (!parent) continue;
           if (!group.has(parent)) group.set(parent, new Map());
           group.get(parent)!.set(el, Number(change.after));
+          continue;
+        }
+        if (change.property === 'text') {
+          wantedText.set(el, change.after);
           continue;
         }
         if (!wanted.has(el)) wanted.set(el, new Map());
@@ -74,20 +176,10 @@ export function livePreview(ctx: Ctx) {
       }
     }
     for (const parent of new Set([...orders.keys(), ...orderEdits.keys()])) {
-      const actual = [...parent.children], last = orders.get(parent);
-      const original = last && actual.length === last.preview.length && actual.every((el, i) => el === last.preview[i])
-        ? last.original : actual;
-      let result = original;
-      for (const edits of orderEdits.get(parent) ?? []) {
-        result = result.filter(el => !edits.has(el));
-        for (const [el, index] of [...edits].sort((a, b) => a[1] - b[1])) result.splice(index, 0, el);
-      }
-      if (parent.isConnected) result.forEach((el, i) => {
-        if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] ?? null);
-      });
-      if (orderEdits.has(parent)) orders.set(parent, { original, preview: result }); else orders.delete(parent);
+      const last = orders.get(parent), edits = orderEdits.get(parent);
+      if (edits) orders.set(parent, applyOrder(parent, edits, last?.owns() ? last.original : [...parent.children]));
+      else { last?.restore(); orders.delete(parent); }
     }
-    for (const key of located.keys()) if (!keys.has(key)) located.delete(key);
     for (const [el, props] of wanted) {
       const geometry = props.has('translate') || props.has('width') || props.has('height');
       if (geometry && !props.has('display') && (getComputedStyle(el).display === 'inline' || applied.get(el)?.get('display')?.wanted === 'inline-block'))
@@ -95,22 +187,24 @@ export function livePreview(ctx: Ctx) {
     }
     for (const [el, layers] of applied) {
       for (const [property, layer] of layers) {
-        const actual = currentValue(el, property);
-        if (el.isConnected && wanted.get(el)?.get(property) === layer.wanted && actual === layer.observed) continue;
-        if (actual === layer.observed) layer.restore();
+        if (el.isConnected && wanted.get(el)?.get(property) === layer.wanted && layer.owns()) continue;
+        layer.restore();
         layers.delete(property);
       }
       if (!layers.size) applied.delete(el);
     }
     for (const [el, props] of wanted) {
-      if (!applied.has(el)) applied.set(el, new Map());
+      const layers = applied.get(el) ?? new Map<EditProperty, Layer>();
       for (const [property, value] of props) {
-        const layers = applied.get(el)!;
         if (layers.has(property)) continue;
-        const restore = apply(el, property, value);
-        layers.set(property, { wanted: value, observed: currentValue(el, property), restore });
+        const original = currentValue(el, property);
+        if (equivalent(property, original, value)) continue;
+        const effect = applyStyle(el, property, value);
+        layers.set(property, { ...effect, wanted: value });
       }
+      if (layers.size) applied.set(el, layers);
     }
+    text.reconcile(wantedText);
     // Attaching React metadata need not cause a DOM mutation for the observer to see.
     if (awaitingHydration && hydrationCheck === undefined) {
       hydrationCheck = window.setTimeout(() => { hydrationCheck = undefined; reconcile(); }, 100);
@@ -119,5 +213,35 @@ export function livePreview(ctx: Ctx) {
   const observer = new MutationObserver(reconcile);
   observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
   ctx.life.add(() => { observer.disconnect(); clearTimeout(hydrationCheck); });
-  return { reconcile, pending(n?: Note) { pending = n; reconcile(); } };
+  function visibleRevision(n: Note) {
+    let visible = false;
+    for (const c of n.changes ?? []) {
+      const el = bindings.resolve(bindings.ref(n, c.target));
+      if (!(el instanceof HTMLElement) || !el.isConnected || !equivalent(c.property, currentValue(el, c.property), c.after)) return false;
+      const r = el.getBoundingClientRect();
+      visible ||= r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+    }
+    return visible;
+  }
+  async function captureAt(snapshot: Snapshot) {
+    const revision = snapshot.kind === 'revision' ? snapshot.note : undefined;
+    if (revision && (!revision.screenshot || revision.done || !ctx.pageNotes().some(n => n.id === revision.id)))
+      return captureResult(revision.screenshot);
+    if (revision) revising = revision;
+    if (snapshot.kind === 'queue') capturingQueue = snapshot.notes;
+    try {
+      if (snapshot.kind !== 'current') reconcile();
+      if (revision && !visibleRevision(revision)) return captureResult(revision.screenshot);
+      const sketch = snapshot.kind === 'current' ? snapshot.sketch : undefined;
+      return captureResult(revision?.screenshot, await ctx.shoot({ crop: false, sketch }));
+    } catch (error) {
+      if (snapshot.kind === 'current') throw error;
+      return captureResult(revision?.screenshot);
+    } finally {
+      if (revision) revising = undefined;
+      if (snapshot.kind === 'queue') capturingQueue = undefined;
+      if (snapshot.kind !== 'current') reconcile();
+    }
+  }
+  return { reconcile, captureAt, bindings, pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
 }

@@ -44,7 +44,7 @@ test('one instruction combines distinct picks, a marquee, a region and directed 
   expect(item.regions).toEqual([[820, 110, 80, 65]]);
   expect(item.drawings).toEqual([{ t: 'arrow', x1: 850, y1: 310, x2: 800, y2: 270 },
     { t: 'line', x1: 780, y1: 445, x2: 920, y2: 455 }, { t: 'pen', pts: expect.any(Array) }, { t: 'text', x: 750, y: 300, s: 'Here' }]);
-  await ui(page, '.bar button').filter({ hasText: 'Notes' }).click();
+  await ui(page, '.bar').getByRole('button', { name: /^Notes/ }).click();
   await page.getByTitle('Edit selection and drawings').click();
   await page.getByLabel('Remove target or drawing').selectOption({ index: 2 });
   await field.fill('Align title and save'); await field.press('Enter');
@@ -52,6 +52,198 @@ test('one instruction combines distinct picks, a marquee, a region and directed 
   const [edited] = (await (await page.request.get(f.url + '/__redline/notes')).json()).notes;
   expect(edited.id).toBe(item.id); expect(edited.targets.map((t: { id?: string; testid?: string }) => t.testid || t.id)).toEqual(['title', 'agent-save']);
   expect(edited.drawings).toEqual(item.drawings);
+});
+
+test('the contextual menu stays within the viewport and leaves the resize handle reachable', async ({ page }) => {
+  await openOverlay(page, f);
+  await page.keyboard.press('e');
+  const target = page.getByTestId('agent-save');
+  await mouseAt(page, target);
+  const menu = ui(page, '.edit-menu'), handle = page.getByTitle('Drag to resize');
+  const start = (await handle.boundingBox())!;
+  expect(start.width).toBeGreaterThanOrEqual(28);
+  const selected = (await target.boundingBox())!;
+  await recorded(page, () => gesture(page, [selected.x + 8, selected.y + 8], [selected.x + 65, selected.y + 200]));
+  await recorded(page, () => page.keyboard.press('Shift+ArrowDown'));
+  await expect.poll(() => handle.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return (el.getRootNode() as ShadowRoot).elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+  })).toBe(true);
+  const field = page.getByLabel('Instruction', { exact: true });
+  await field.fill('Keep focus');
+  const before = (await menu.boundingBox())!;
+  const grip = (await page.getByTitle('Drag editing menu').boundingBox())!;
+  await gesture(page, [grip.x + 10, grip.y + 5], [grip.x + 80, grip.y + 25]);
+  await expect(field).toBeFocused();
+  expect((await menu.boundingBox())!.x - before.x).toBeCloseTo(70, 0);
+  await page.setViewportSize({ width: 390, height: 250 });
+  await page.reload();
+  await expect(field).toHaveValue('Keep focus');
+  await expect.poll(async () => {
+    const r = (await menu.boundingBox())!;
+    return r.x >= 0 && r.y >= 0 && r.x + r.width <= 390 && r.y + r.height <= 250;
+  }).toBe(true);
+});
+
+test('held arrows preview each repeat and a second gesture survives an in-flight save', async ({ page }) => {
+  await openOverlay(page, f);
+  await page.keyboard.press('e');
+  const target = page.getByTestId('agent-save');
+  await mouseAt(page, target);
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/__redline/notes', async route => {
+    if (route.request().method() === 'POST') await blocked;
+    await route.continue();
+  });
+  try {
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.down('ArrowRight');
+    expect(await target.evaluate(el => getComputedStyle(el).translate)).toBe('3px');
+    await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+    const request = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/__redline/notes'));
+    await page.keyboard.up('ArrowRight');
+    await request;
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(target).toHaveCSS('translate', '3px 10px');
+  } finally { release(); }
+  const notes = async () => (await (await page.request.get(f.url + '/__redline/notes')).json()).notes;
+  await expect.poll(notes).toMatchObject([
+    { changes: [{ before: 'none', after: '3px 0px' }], screenshot: expect.any(String) },
+    { changes: [{ before: '3px', after: '3px 10px' }], screenshot: expect.any(String) },
+  ]);
+});
+
+test('each queued nudge captures its own position while the first note POST is held', async ({ page }) => {
+  await openOverlay(page, f);
+  const marker = page.locator('#nudge-marker');
+  await page.locator('body').evaluate(body => {
+    const marker = document.createElement('div');
+    marker.id = 'nudge-marker';
+    marker.style.cssText = 'position:fixed;left:900px;top:350px;width:8px;height:8px;background:rgb(255,0,211)';
+    body.append(marker);
+  });
+  await page.keyboard.press('e');
+  await mouseAt(page, marker);
+  const isSave = (r: { method(): string; url(): string }) => r.method() === 'POST' && r.url().endsWith('/__redline/notes');
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const saves: { note: { changes: { after: string }[] }; screenshot: string }[] = [];
+  await page.route('**/__redline/notes', async route => {
+    if (isSave(route.request())) {
+      saves.push(route.request().postDataJSON());
+      if (saves.length === 1) await held;
+    }
+    await route.continue();
+  });
+  try {
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect.poll(() => saves.length).toBe(1);
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(marker).toHaveCSS('translate', '30px');
+  } finally { release(); }
+  await expect.poll(() => saves.map(s => s.note.changes[0].after)).toEqual(['10px 0px', '20px 0px', '30px 0px']);
+  const positions = await page.evaluate(async screenshots => {
+    return Promise.all(screenshots.map(async src => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(900, 353, 40, 1).data;
+      return [10, 20, 30].filter(x => pixels[(x + 3) * 4] === 255 && pixels[(x + 3) * 4 + 2] === 211);
+    }));
+  }, saves.map(s => s.screenshot));
+  expect(positions).toEqual([[10], [20], [30]]);
+});
+
+test('colour controls distinguish transparent, translucent and mixed selections', async ({ page }) => {
+  await openOverlay(page, f);
+  await page.keyboard.press('e');
+  const title = page.locator('#title');
+  await mouseAt(page, title);
+  await expect(ui(page, '.edit-menu')).toContainText('Transparent');
+  const background = page.getByLabel('Background', { exact: true });
+  await background.click(); await page.keyboard.press('Escape');
+  await expect(title).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(ui(page, '.pin')).toHaveCount(0);
+  await title.evaluate(el => el.style.backgroundColor = 'rgba(255, 0, 0, 0.5)');
+  await page.keyboard.down('Shift'); await mouseAt(page, page.getByTestId('agent-save')); await page.keyboard.up('Shift');
+  await expect(ui(page, '.edit-menu')).toContainText('Mixed');
+  await page.keyboard.down('Shift'); await mouseAt(page, page.getByTestId('agent-save')); await page.keyboard.up('Shift');
+  await expect(ui(page, '.edit-menu')).toContainText('50% opacity');
+});
+
+test('retargeting a saved note labels the update and restores an unfinished instruction on cancel', async ({ page }) => {
+  await openOverlay(page, f);
+  const saved = await comment(page, page.getByTestId('agent-save'), 'Saved instruction');
+  await page.keyboard.press('e');
+  await mouseAt(page, page.getByTestId('agent-delete'));
+  const field = page.getByLabel('Instruction', { exact: true });
+  await field.fill('Unfinished instruction');
+  await page.keyboard.press('Escape');
+  await ui(page, '.bar button').filter({ hasText: 'Notes' }).click();
+  await page.getByTitle('Edit selection and drawings').click();
+  await expect(field).toHaveValue('Saved instruction');
+  await expect(page.getByRole('button', { name: 'Update note' })).toBeEnabled();
+  await page.reload();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(field).toHaveValue('Unfinished instruction');
+  await expect(page.getByLabel('Remove target or drawing').locator('option')).toHaveText(['1 selected', /agent-delete|Delete/]);
+  expect(await readPage(f)).toContain(saved.body);
+});
+
+test('the removal menu identifies each point, region and drawing', async ({ page }) => {
+  await openOverlay(page, f);
+  await page.keyboard.press('e');
+  const tool = page.getByLabel('Selection tool');
+  await tool.selectOption('Point'); await page.mouse.click(930, 120); await page.mouse.click(800, 200);
+  await tool.selectOption('Region'); await gesture(page, [650, 300], [710, 350]);
+  await tool.selectOption('Arrow'); await gesture(page, [500, 400], [550, 450]);
+  await gesture(page, [350, 500], [410, 550]);
+  const parts = page.getByLabel('Remove target or drawing');
+  await expect(parts.locator('option')).toHaveText(['5 selected', 'Remove: Point 1', 'Remove: Point 2',
+    'Remove: Region', 'Remove: Arrow 1', 'Remove: Arrow 2']);
+  await parts.selectOption({ label: 'Remove: Point 2' });
+  const field = page.getByLabel('Instruction', { exact: true });
+  await field.fill('Mark these spots');
+  const saved = await recorded(page, () => field.press('Enter'));
+  expect(saved.regions).toEqual([[930, 120, 0, 0], [650, 300, 60, 50]]);
+});
+
+test('a blank instruction cannot save and Enter explains how to proceed', async ({ page }) => {
+  await openOverlay(page, f);
+  await page.keyboard.press('e');
+  await mouseAt(page, page.getByTestId('agent-save'));
+  const field = page.getByLabel('Instruction', { exact: true });
+  await field.fill('   ');
+  const save = ui(page, '.edit-menu').getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeDisabled();
+  await field.press('Enter');
+  await expect(ui(page, '.toast')).toContainText('Write');
+  await expect(page.getByLabel('Remove target or drawing')).toBeVisible();
+  await field.fill('Keep this selection');
+  await expect(save).toBeEnabled();
+});
+
+test('Escape from Instruction returns to the canvas and a second Escape exits Edit', async ({ page }) => {
+  await openOverlay(page, f);
+  await page.keyboard.press('e');
+  await mouseAt(page, page.getByTestId('agent-save'));
+  const field = page.getByLabel('Instruction', { exact: true });
+  await field.fill('Still here');
+  await page.keyboard.press('Escape');
+  await expect(ui(page, '.edit-surface')).toBeFocused();
+  await expect(field).toHaveValue('Still here');
+  await expect(page.getByLabel('Remove target or drawing')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(field).toBeHidden();
+  await page.keyboard.press('e');
+  await expect(field).toHaveValue('Still here');
 });
 
 test('injects the client and stays out of the way until opened', async ({ page }) => {
@@ -73,11 +265,12 @@ test('reorder a selection together, revise its colour, then remove only the colo
   expect(order.changes?.map(c => [c.target, c.before, c.after])).toEqual([[0, '3', '4'], [1, '4', '5']]);
   const buttons = page.locator('.card').first().locator('button');
   await expect(buttons).toHaveText(['Delete', 'Save draft', 'Publish']);
-  await ui(page, '.bar button').filter({ hasText: 'Notes' }).click();
+  await ui(page, '.bar').getByRole('button', { name: /^Notes/ }).click();
   const card = ui(page, `[data-id="${bg.id}"]`);
   await card.getByTitle('Edit', { exact: true }).click();
   await card.locator('.revise-edit input[type=color]').first().fill('#ffffff');
   await card.getByRole('button', { name: 'Save changes' }).click();
+  await expect(card.locator('.revise-edit')).toHaveCount(0);
   await expect(save).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(publish).toHaveCSS('background-color', 'rgb(18, 52, 86)');
   await card.getByTitle('Delete', { exact: true }).click(); await card.getByTitle('Delete', { exact: true }).click();
@@ -98,6 +291,46 @@ test('never ends up in a printout: launcher, toolbar, pins and panel hide for pr
   for (const sel of ['.bar', '.pin', '.panel', '.launcher']) await expect(ui(page, sel)).toBeHidden();
   await page.emulateMedia({ media: 'screen' });
   await expect(ui(page, '.bar')).toBeVisible();
+});
+
+test('same-target pins stay off the control and open every note when clustered', async ({ page }) => {
+  await openOverlay(page, f);
+  const target = page.getByTestId('agent-save');
+  const notes = [];
+  for (const body of ['First change', 'Second change']) notes.push(await comment(page, target, body));
+  const pins = ui(page, '.pin');
+  await expect(pins).toHaveCount(2);
+  const boxes = (await Promise.all([target, pins.nth(0), pins.nth(1)].map(node => node.boundingBox())))
+    .map(box => box!);
+  const overlaps = ([a, b]: typeof boxes) =>
+    a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+  expect.soft(overlaps(boxes.slice(1)), 'Two notes have distinct pin hit areas').toBe(false);
+  expect.soft(boxes.slice(1).some(pin => overlaps([boxes[0], pin])), 'Pins leave the app button clear').toBe(false);
+  for (const body of ['Third change', 'Fourth change']) notes.push(await comment(page, target, body));
+
+  const cluster = page.getByRole('button', { name: '4 notes', exact: true });
+  await expect(cluster).toBeVisible({ timeout: 2000 });
+  let loadThumbnails!: () => void;
+  const thumbnails = new Promise<void>(resolve => { loadThumbnails = resolve; });
+  await page.route('**/__redline/assets/**', async route => {
+    await thumbnails;
+    await route.continue();
+  });
+  for (const [index, note] of notes.entries()) {
+    await cluster.click();
+    await page.getByRole('button', { name: `${index + 1} ${note.body}` }).click();
+    const selected = ui(page, '.card.focus');
+    await expect(selected).toHaveAttribute('data-id', note.id);
+    if (index === notes.length - 1) {
+      loadThumbnails();
+      await expect.poll(() => ui(page, '.card img').evaluateAll(images =>
+        images.filter(img => (img as HTMLImageElement).naturalWidth > 0).length)).toBe(4);
+    }
+    await expect(selected).toBeInViewport({ ratio: 0.5 });
+    await ui(page, '.panel > header button').click();
+  }
+  await target.click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { clicked?: number }).clicked)).toBe(1);
 });
 
 test('comment: app never sees the click; note has anchors, screenshot, index', async ({ page }) => {

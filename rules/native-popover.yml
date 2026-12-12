@@ -1,0 +1,16 @@
+id: native-popover
+language: TypeScript
+severity: error
+message: "Use disclosure(): the native Popover API is not available in every supported browser."
+files: ["**/src/**/*.ts"]
+ignores: ["**/src/client/disclosure.ts"]
+rule:
+  any:
+    - any:
+        - kind: identifier
+        - kind: property_identifier
+        - kind: shorthand_property_identifier
+        - kind: shorthand_property_identifier_pattern
+      regex: '(?i)^(showPopover|hidePopover|togglePopover|popover(?:target(?:element|action)?)?)$'
+    - kind: string_fragment
+      regex: '(?i):popover-open|\[\s*popover(?:target(?:action)?)?(?:\s|\]|[~|^$*]?=)|^(?:showPopover|hidePopover|togglePopover|popover(?:target(?:element|action)?)?)$'

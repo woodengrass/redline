@@ -4,19 +4,60 @@
 import { describe, labelFor } from './anchor.ts';
 import { startTabCapture, tabCaptureActive } from './capture.ts';
 import { bboxOf, sketchFile } from './sketch.ts';
-import { esc, h, inFrame } from './dom.ts';
+import { esc, h, inFrame, instructionField } from './dom.ts';
 import { themeOf } from './page-dom.ts';
 import type { Ctx, Draft, Part } from './context.ts';
+import type { CommentSnapshot } from './draft-store.ts';
+import { currentPageUrl } from './work.ts';
 
 type Pop = HTMLElement & { _shot?: HTMLInputElement };
 
 const PLACEHOLDER = { comment: 'placeholderComment', text: 'placeholderText', sketch: 'placeholderSketch' } as const;
 
-export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placePop'> = ctx => {
+export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placePop' | 'restoreDraft'> = ctx => {
   const { el, state, config, t } = ctx;
   const popLayer = el.popLayer;
+  ctx.work.track(() => {
+    const d = ctx.draft, field = popLayer.querySelector('textarea');
+    const label = d?.sketch?.unsavedLabel;
+    if (!d || !(label || field?.value.trim() || d.sketch?.shapes.length || d.to !== undefined ||
+      d.editor && d.editor.innerText.trim() !== d.from)) return [];
+    const reveal = () => {
+      if (ctx.panelState().width >= innerWidth - 240) ctx.togglePanel(false);
+      (label ?? field ?? d.editor ?? ctx.ui.querySelector<HTMLElement>('.tools .done'))?.focus();
+    };
+    return d.type === 'comment' ? [{ kind: 'comment', reveal, stash: stashDraft }] : [{ kind: d.type, reveal }];
+  });
+
+  // Completion can reload immediately for comments, including their active selection.
+  // An in-page text editor or sketch needs its live DOM, so defer its reload instead.
+  function stashDraft() {
+    const d = ctx.draft!, field = popLayer.querySelector('textarea');
+    if (d.type !== 'comment' || !field) return false;
+    const snapshot: CommentSnapshot = {
+      draft: { x: d.x, y: d.y, pos: d.pos, whole: d.whole, origin: d.origin },
+      target: d.target,
+      body: field.value,
+      screenshot: popLayer.querySelector<Pop>('.pop')?._shot?.checked ?? true,
+      selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
+    };
+    return ctx.draftStore.saveComment(snapshot);
+  }
+
+  function restoreDraft() {
+    const snapshot = ctx.draftStore.takeComment();
+    if (!snapshot) return false;
+    const { draft, target, body, screenshot, selection } = snapshot;
+    openDraft({ type: 'comment', ...draft, target, el: target ? ctx.bindings.resolve(ctx.bindings.reference(target, 'draft', 0, true)) : null });
+    const field = popLayer.querySelector('textarea')!;
+    field.value = body;
+    field.setSelectionRange(...selection);
+    popLayer.querySelector<Pop>('.pop')!._shot!.checked = screenshot;
+    return true;
+  }
 
   function openDraft(d: Draft) {
+    if (d.type === 'comment' && d.el && !d.target) d.target = describe(d.el, d.x, d.y);
     ctx.draft = d;
     renderPop();
     ctx.renderBar();
@@ -24,7 +65,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
 
   function cancelDraft() {
     const d = ctx.draft;
-    if (!d) return;
+    if (!d || ctx.busy) return;
     d.editor?.remove();
     if (d.sketch) { d.sketch.destroy(); state.mode = 'idle'; ctx.persist(); }
     ctx.draft = null;
@@ -35,13 +76,34 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
   }
 
   /* ---------- the popover ---------- */
+  function targetLabel(d: Draft) {
+    return d.type === 'sketch' ? t('sketchOf', { what: d.el ? labelFor(d.el) : t('sketchPage') })
+      : d.el ? labelFor(d.el) : d.target ? d.target.name || d.target.text || t('notFoundOnPage') : t('wholePage');
+  }
+
+  function highlight(d: Draft) {
+    if (d.el) ctx.showHl(d.el, null, d.type === 'text' ? 'text' : '');
+    else ctx.hideHl();
+  }
+
+  function retarget(d: Draft, target: Element | null) {
+    d.el = target; d.target = target ? describe(target, d.x, d.y) : undefined; d.whole = !target;
+    const pop = popLayer.querySelector('.pop')!;
+    pop.querySelector('header')!.replaceWith(popHeader(d, targetLabel(d)));
+    highlight(d);
+    pop.querySelector('textarea')!.focus({ preventScroll: true });
+  }
+
   function popHeader(d: Draft, what: string) {
     const draggable = config.draggable;
     return h('header', draggable ? { class: 'grab', title: t('popDragTitle'), onpointerdown: (e: PointerEvent) => grab(e, d) } : {},
       h('span', { class: 'what', title: what }, (d.type === 'text' ? '✎ ' : d.type === 'sketch' ? '' : '💬 ') + what),
       d.type === 'comment' && d.el && d.el.parentElement && d.el.parentElement !== document.body
-        ? h('button', { title: t('parentTitle'), onclick: () => { d.el = d.el!.parentElement; renderPop(); } }, t('parent')) : null,
-      d.type === 'comment' && !d.whole ? h('button', { title: t('pageTitle'), onclick: () => { d.el = null; d.whole = true; renderPop(); } }, t('page')) : null,
+        ? h('button', { title: t('parentTitle'), onclick: () => {
+          if (onOrigin(d) && d.el?.isConnected && d.el.parentElement) retarget(d, d.el.parentElement);
+          else ctx.toast(t('notFoundOnPage'), true);
+        } }, t('parent')) : null,
+      d.type === 'comment' && !d.whole ? h('button', { title: t('pageTitle'), onclick: () => retarget(d, null) }, t('page')) : null,
     );
   }
 
@@ -71,10 +133,8 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
 
   function renderPop() {
     const d = ctx.draft!;
-    if (d.el) ctx.showHl(d.el, null, d.type === 'text' ? 'text' : '');
-    else ctx.hideHl();
-    const what = d.type === 'sketch' ? t('sketchOf', { what: d.el ? labelFor(d.el) : t('sketchPage') }) : d.el ? labelFor(d.el) : t('wholePage');
-    const ta = h('textarea', { placeholder: t(PLACEHOLDER[d.type]) });
+    highlight(d);
+    const ta = instructionField({ placeholder: t(PLACEHOLDER[d.type]) });
     const shot = h('input', { type: 'checkbox', ...(ctx.store.get('shot', '1') === '1' ? { checked: true } : {}) }) as HTMLInputElement;
     shot.addEventListener('change', () => ctx.store.set('shot', shot.checked ? '1' : '0'));
     const save = h('button', { class: 'btn primary', onclick: () => saveDraft(ta.value) }, t('save'));
@@ -84,7 +144,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
       else if (e.key === 'Escape') { e.preventDefault(); cancelDraft(); }
     });
     const pop: Pop = h('div', { class: 'pop' },
-      popHeader(d, what),
+      popHeader(d, targetLabel(d)),
       d.type === 'text' ? h('div', { class: 'diff', html: `<div class="del">${esc(d.from ?? '')}</div><div class="ins">${esc(d.to ?? '')}</div>` }) : null,
       ta,
       h('footer', {},
@@ -124,6 +184,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
 
   /* ---------- saving ---------- */
   async function saveDraft(text: string) {
+    if (ctx.busy) return;
     const d = ctx.draft!;
     const body = text.trim();
     if (d.type === 'comment' && !body) { ctx.toast(t('writeFirst'), true); return; }
@@ -159,14 +220,19 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
     if (ok) await ctx.poll(true);
   }
 
-  return { openDraft, cancelDraft, renderPop, placePop };
+  return { openDraft, cancelDraft, renderPop, placePop, restoreDraft };
 };
+
+function onOrigin(d: Draft) {
+  return d.origin.url === currentPageUrl().href;
+}
 
 /** The POST body: the note with its target, page context, screenshot and sketch. */
 async function buildRequest(ctx: Ctx, d: Draft, body: string, wantShot: boolean) {
-  if (wantShot && ctx.store.get('tabcapture', '0') === '1' && !tabCaptureActive() && !inFrame()) await startTabCapture();
+  const canCapture = () => d.type !== 'comment' || onOrigin(d) && (!d.target || !!d.el?.isConnected);
+  if (wantShot && canCapture() && ctx.store.get('tabcapture', '0') === '1' && !tabCaptureActive() && !inFrame()) await startTabCapture();
   const el = d.whole ? null : d.el ?? null;
-  const target = el ? describe(el, d.x, d.y) : undefined;
+  const target = el && (d.type !== 'comment' || d.origin.page === ctx.page) ? describe(el, d.x, d.y) : d.target;
   if (target && d.type === 'sketch' && d.sketch) {
     // pin at the sketch's top-right corner, relative to the anchor element
     const b = bboxOf(d.sketch.shapes)!, r = el!.getBoundingClientRect();
@@ -174,15 +240,17 @@ async function buildRequest(ctx: Ctx, d: Draft, body: string, wantShot: boolean)
     target.fy = +((b[1] - r.y) / (r.height || 1)).toFixed(3);
   }
   if (target && d.type === 'text') { target.fx = 1; target.fy = 0; }
-  const vr = el?.getBoundingClientRect();
-  const png = wantShot
-    ? await ctx.shoot({ box: vr && d.type !== 'sketch' ? [vr.x, vr.y, vr.width, vr.height] : undefined, sketch: d.sketch?.snapshot(), crop: d.type !== 'sketch' })
-    : undefined;
+  let png: string | undefined;
+  if (wantShot && canCapture()) {
+    const vr = el?.getBoundingClientRect();
+    png = await ctx.shoot({ box: vr && d.type !== 'sketch' ? [vr.x, vr.y, vr.width, vr.height] : undefined, sketch: d.sketch?.snapshot(), crop: d.type !== 'sketch' });
+    if (!canCapture()) png = undefined;
+  }
   const errors = ctx.errors();
   return {
     note: {
-      type: d.type, page: ctx.page, url: location.href, title: document.title || undefined,
-      whole: !el || undefined, target,
+      type: d.type, ...d.origin,
+      whole: !target || undefined, target,
       viewport: [innerWidth, innerHeight, Math.round(devicePixelRatio * 100) / 100] as [number, number, number],
       scroll: [Math.round(scrollX), Math.round(scrollY)] as [number, number], theme: themeOf(),
       from: d.from, to: d.to, errors: errors.length ? errors.slice(-5) : undefined, body,

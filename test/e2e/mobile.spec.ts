@@ -21,6 +21,27 @@ async function fitsViewport(l: Locator) {
   expect(b.x + b.width).toBeLessThanOrEqual(W);
 }
 
+test('Notes and Close are tappable without scrolling the toolbar at 390px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openByTap(page);
+  const bar = ui(page, '.bar');
+  const notes = bar.getByRole('button', { name: /Notes/ });
+  const close = bar.getByTitle(/^Close/);
+  for (const action of [notes, close]) {
+    const tappable = await action.evaluate(button => {
+      const r = button.getBoundingClientRect();
+      const hit = (button.getRootNode() as ShadowRoot).elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return button.contains(hit);
+    });
+    expect.soft(tappable, `Tap reaches ${await action.textContent()} without scrolling`).toBe(true);
+  }
+  await notes.tap();
+  await expect(ui(page, '.panel')).toBeVisible();
+  await ui(page, '.panel > header button').tap();
+  await close.tap();
+  await expect(bar).toBeHidden();
+});
+
 test('toolbar and popover fit a phone; tap to comment, the app never sees the tap', async ({ page }) => {
   await openByTap(page);
   await fitsViewport(ui(page, '.bar'));
@@ -83,6 +104,26 @@ test('notes panel is full width with actions visible; tab capture is hidden with
   await expect(ui(page, '.card .acts')).toHaveCSS('opacity', '1');
   await done.tap();
   await expect.poll(() => readPage(f)).toContain('### [x] Comment');
+});
+
+test('a 390px touch card fits the target label and its action buttons', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openByTap(page);
+  await ui(page, '.bar').getByRole('button', { name: 'Comment' }).tap();
+  await page.getByTestId('agent-save').tap();
+  await ui(page, '.pop textarea').fill('Clarify when the draft is saved.');
+  await ui(page, '.pop').getByRole('checkbox').uncheck();
+  await Promise.all([waitForSave(page), ui(page, '.pop .btn.primary').tap()]);
+  await ui(page, '.bar').getByRole('button', { name: /^Notes/ }).tap();
+  const card = ui(page, '.card');
+  const label = (await card.locator('.loc').boundingBox())!;
+  expect.soft(label.width, 'target label width on main at 390px').toBeGreaterThanOrEqual(147.5);
+  for (const button of await card.locator('.acts button').all()) {
+    const box = (await button.boundingBox())!;
+    expect.soft(box.width).toBeGreaterThanOrEqual(40);
+    expect.soft(box.height).toBeGreaterThanOrEqual(40);
+    expect.soft(box.x + box.width).toBeLessThanOrEqual(390);
+  }
 });
 
 test('sketch on touch: tools fit, are tappable above the canvas, a tap places a label, a finger draws', async ({ page }) => {

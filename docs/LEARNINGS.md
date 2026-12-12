@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -17,7 +17,7 @@ Last updated: 2026-12-11
 - **Cause / fix:** the overlay was hidden, then a fixed ~170 ms wait; the stream runs at 5 fps and a slow page paints late, so the video still held an old frame. Now waits for a frame captured after the hide (`requestVideoFrameCallback`, max 800 ms). **Guard:** `capture.spec.ts` "tab capture" (Chrome `--auto-accept-this-tab-capture`; caught the old code 1 run in 3).
 
 ## L50 — The editor can cover its first target or move its own handle out of reach
-The React fixture's first heading lay under the empty selection menu. After moving a full-width heading to the right, its bottom-right resize handle was outside the viewport. Park the empty menu by the toolbar and clamp the handle to the viewport. `review.spec.ts` drags and resizes a full-width heading through the proxy.
+The React fixture's first heading lay under the empty selection menu. After moving a full-width heading to the right, its bottom-right resize handle was outside the viewport. Park the empty menu by the toolbar and clamp the handle to the viewport. A stale click coordinate could also restore the menu below the viewport or cover the newly moved handle; derive placement from the visible selection and actual hit areas. Centre the menu above or below wide elements so it does not sit over the start of an adjacent row. `review.spec.ts` drags, resizes and reorders a full-width heading; `overlay.spec.ts` hit-tests the handle after a move and a nudge and checks reload at a smaller viewport.
 
 ## L51 — A screenshot requested `/%23g`
 An inline SVG background contained quoted attributes and an internal `url(%23g)` reference. The DOM capture library stopped matching the outer data URL at an attribute quote and fetched the fragment as a relative image. Percent-encode the quotes in the cloned CSS image URLs before capture; the SVG still decodes to the same markup. `capture.spec.ts` checks that the saved screenshot keeps the gradient and makes no fragment request.
@@ -33,3 +33,100 @@ Next.js 16.4.5 trusts `localhost` by default. When it was started without trusti
 
 ## L55 — Closing the toolbar leaves pins and pending previews live (2026-12-11)
 Pin targets can disappear and reappear on HMR, so geometry refresh depends on notes that could have pins, even when none currently resolve. Edit outlines have a separate observer from pending edits: stop the outline observer when the selection closes, but keep replay running for app DOM replacements and delayed hydration. `review.spec.ts` checks both the idle observers and the previews and pins across a route change and HMR with the toolbar closed.
+
+## L56 — Saving a colour change could dismiss the native picker and save again (2026-12-12)
+An intermediate `change` saved and rebuilt the input while Chrome still showed `:open`; removing it emitted another `change`. Chrome can also consume Escape on keydown and return only keyup to the page. Keep the input mounted while previewing and settle once after close, discarding a cancelled or unchanged choice. **Guard:** `review.spec.ts` sends intermediate `input` and `change` events through an open native picker, checks focus and both targets, then verifies one save, screenshot and undo; a second case checks the original colour and Escape.
+
+## L57 — Screenshot-backed saves consumed keyboard repeats (2026-12-12)
+
+Keydown began a save as soon as it moved the selection, and the save lock discarded later keydowns. Preview each repeat, use keyup at the shield's window boundary, and keep unposted gestures in the preview until the serial save reaches them. `overlay.spec.ts` holds the first POST and checks the second gesture is visible and both screenshots are recorded.
+
+## L60 — Rebuilding the overlay can erase a draft or accidentally save it (2026-12-12)
+Retarget only the comment header and highlight so the browser keeps its textarea, selection and checkbox. Reply text belongs to the note ID rather than the current card. The revision form saves explicitly: removing its focused editor no longer triggers a blur-driven PATCH. `notes.spec.ts` exercises those transitions plus the completion reload and both Submit buttons through the proxy.
+
+## L61 — Revised edit assets must show which state they depict (2026-12-12)
+Capture with the revised changes in the same live preview stack, then restore that stack until the patch succeeds. Later edits can mask the revised value; check the live values before taking a screenshot and label the retained image if the revision cannot be shown. `notes.spec.ts` inspects the PNG pixels with and without an overlapping edit. A body image labelled **original capture** is literal unless the anchor flags the matching screenshot path; `format.test.ts` covers Markdown written before that flag existed.
+
+## L62 — A toolbar can fit the viewport while its controls are clipped (2026-12-12)
+
+The old phone toolbar fit at 390 px, but Notes and Close fell outside its hidden horizontal scroll area. A Playwright tap can scroll a clipped button into view, so `mobile.spec.ts` also checks hit-testing before any tap. At 320 px the progress label itself shrank to zero; reserve space for it and let the Submit label truncate too. `accessibility.spec.ts` checks the visible status width, opens the full message, and hit-tests Notes and Close before clicking.
+
+## L63 — Selecting a cluster note must reveal its card (2026-12-12)
+
+A selected card can start in view and move below the visible Notes list once thumbnails above it load. Re-reveal it as thumbnails load unless the list has scrolled. `overlay.spec.ts` delays the thumbnails and checks that each cluster choice brings its matching card into view.
+
+A pin can clear its own target and still cover another control, especially when controls wrap to the next row. Check the whole pin rectangle against nearby controls when trying slots; keep the cluster if the notes cannot fit separately. `accessibility.spec.ts` checks the Save draft pin against the disabled Delete control at 320 px.
+
+Pin clusters and full progress use native popovers where supported. Their fallback shares outside-press dismissal and Escape handling and restores focus to the invoking button. `accessibility.spec.ts` removes the API before mount and exercises a single pin, a cluster choice, and full progress.
+
+Use contrasting foregrounds on solid accent fills and distinguish done cards by their colors instead of fading the whole card. Parent opacity dims the text even when its CSS foreground token is unchanged. `accessibility.spec.ts` measures computed colors and accounts for opacity.
+
+## L64 — An up-to-date notes response can still leave a stale panel (2026-12-12)
+
+The poll updates its version while screenshot zoom is open, so the next request can return 304 even though the card was never repainted. Apply the skipped render when zoom closes and restore focus if the thumbnail still exists. `notes.spec.ts` marks a note done through MCP while its screenshot is zoomed.
+
+## L65 — Completion can arrive on either side of Save (2026-12-12)
+
+An ID-only retry can close the next instruction after the batch ends, after MCP restarts, or even after the agent receives the next batch. Check the delivered revision inside the store queue for completion and preview retirement. Claim finishing before awaiting preview writes so a question cannot take the batch midway through. `mcp.test.ts` covers the retries and overlap; `notes.spec.ts` covers both save orderings, two-tab conflicts and retarget ownership across routes. Keep polling in the same store queue: a read during a page rewrite can return zero notes and falsely close an editor, as reproduced in `format.test.ts`.
+
+## L66 — A preview can invalidate its own text locator (2026-12-12)
+
+A saved anchor can also change when the server normalizes its source path, and a React sort can reuse a connected node with a new test ID. Keep the pick's `anchorId` separately from its locators (D91). When re-resolving, a sibling with the old text is not evidence of identity; require an identifier or compatible structure and text. `notes.spec.ts` covers the normalized save, follow-up gesture, replacement markup, recycled React node and target compaction.
+
+## L67 — CSS translate is not always a pixel offset (2026-12-12)
+
+`50%` on a 200px box starts at 100px; treating the raw number as a pixel offset makes a 1px right nudge jump 49px left. Resolve the current offset through browser layout, preserve the original CSS in the note, and use the same geometry for movement summaries and revisions. `notes.spec.ts` checks the actual bounding-box displacement for percentage nudges, a panel revision, and `calc()` drags.
+
+## L68 — Positional locators can undo and reapply their own reorder (2026-12-12)
+
+Pre-`anchorId` notes lost their target as soon as the preview moved it, then found it again after restoring order. Bind legacy targets by note and locator evidence: reverting the first part can assign its old index to the second. Connected index-key nodes still need label evidence when IDs are absent, and a formerly duplicated ID cannot identify a replacement on its own even after reload. Let `note_dom` use that binding too; a text fallback can otherwise find the unedited twin. `preview.spec.ts` counts writes during a legacy reload, compacts a raw two-target note, sorts a React list, removes a duplicate through SvelteKit HMR and reload, and checks which live button MCP returns.
+
+## L69 — Framework reconciliation still owns the text nodes (2026-12-12)
+
+Assigning an element's `textContent` detached React's children; Fast Refresh tried to remove those same nodes and emptied the root. Write the individual text nodes and restore only text the preview still owns. `preview.spec.ts` changes parallel text nodes to a span through Vite and clicks the surviving counter.
+
+## L70 — Transition frames and picker defaults aren't original values (2026-12-12)
+
+Immediate layout probes of `transition: all` can all measure the same position. Disable transitions around probes and preview declaration writes, and compare inline values and priorities to decide whether Undo still owns a declaration. Use the CSS transition's end value for the original swatch. Compare each picker choice against the element's actual colour: the grey stand-in for transparent is a valid replacement. `preview.spec.ts` checks movement, swatch, inline restoration and grey over transparent.
+
+## L71 — A draft or focused reply must not freeze Notes (2026-12-12)
+
+Keep the pencil form and unsent replies while updating route actions and displayed revisions. A done toggle races a newer instruction just like Save or Delete. `notes.spec.ts` holds a browser toggle across a second revision and checks that it is rejected. The same suite verifies that Submit's scope matches its draft check, including a suspended retarget on another route. Keep an empty visual instruction field compact: a taller menu can cover the next pick, as the compound selection test in `overlay.spec.ts` showed.
+
+## L72 — A new wait does not replace the result of the previous round (2026-12-12)
+
+The reviewer may poll only after the agent calls `wait_for_batch` again. Keep the finish message until the agent starts the next batch. A delayed answer must include the ID of its original question, so it cannot answer an identical prompt from a later turn. `review.spec.ts` starts the next wait immediately; `mcp.test.ts` sends the previous answer after the new prompt opens.
+
+## L73 — Starting a flush is not the same as finishing it (2026-12-12)
+
+Closing with an arrow held started a save, then the busy flag stopped Close itself. Return the queue’s promise to `work.before` so it resumes the transition only after success. The `notes.spec.ts` matrix activates the controls without an incidental blur settling the gesture first. Its two-tab cases hold the original request until another tab has saved, so a missing revision check cannot hide behind a timely poll. The same barrier checks answers against both repeated and different prompts.
+
+## L74 — Replaying old notes and deferred controls needs a second observation (2026-12-12)
+
+Posting through today’s create endpoint normalizes targets before the browser sees them. Seed the old page file directly, then check the rewrite after undo. `preview.spec.ts` also triggers two reconciliations outside the observed app subtree so the trigger cannot count as a preview write. A native picker can close without input or blur: `notes.spec.ts` holds the changed poll and observes a 304 before dismissal, so another download cannot mask a skipped render.
+
+## L75 — A preview can invalidate another text effect or its own name (2026-12-12)
+
+Two element-level text effects can both restore and rewrite the same child node. Resolve names from text the app still owns, with preview-owned text projected back to its original value. Give descendant edits first claim on individual visible text nodes and apply the resulting plan once. `preview.spec.ts` bounds writes during edits and reload, triggers two more reconciliations and checks SVG titles and hidden labels stay intact.
+
+## L76 — A single pin used to measure every control (2026-12-12)
+
+Hit-test the candidate positions around visible pins instead of reading every control’s client rectangles on every scroll frame. `accessibility.spec.ts` keeps the entire adjacent Delete hit area clear at 320 px and counts zero button `getClientRects` calls across 24 frames with 1,200 offscreen buttons (previously 28,944).
+
+## L77 — A native picker closing does not confirm its value (2026-12-12)
+
+Chromium can consume Escape keydown and close before Redline sees keyup. When the native picker resets first, it reports the initial swatch; for a transparent selection this is grey. Commit only once a click, Enter or explicit work transition accepts the choice (D84). `review.spec.ts` lets rendering observe the close before releasing Escape and also exercises the trusted native reset on a transparent target.
+
+## L78 — A comment uses the saved locator even if the original node survives (2026-12-12)
+
+Three additions to main’s (`b7c6270`) comment resolution failed:
+
+- Accepting agreeing CSS and XPath positions for duplicates still lost comments when source adopted previewed text or HMR removed a twin. Both locators can keep pointing to the same stale slot.
+- Accepting agreeing positions for a lone candidate, or a sole peer at a vanished index, selected Clara after a list reversal, the wrong heading after section reorder, or Publish A after Publish B moved. The last candidate need not be the intended one.
+- Keeping a connected, validated pick ahead of main’s lookup selected Clara when React reused a row with identical labels and stable parent IDs, a detached original row was recycled, or an original button regained its label under another parent. Node identity and label alone cannot distinguish those cases.
+
+`preview.spec.ts` checks pins, outlines and stdio `note_dom` against main’s observed results. Main already handles previewed headings and a second identical Publish button across reload.
+
+## L79 — A scroll frame need not rebind targets or hit-test their neighbors (2026-12-12)
+
+On scroll, unambiguous pin positions can translate with their anchors. Run preview reconciliation before building the edit-pin snapshot so the first scroll frame can reuse it too; comment pins use main’s short locator cache. `pins.spec.ts` counts hit tests and locator queries during real scrolling over dense sibling and offscreen controls; `accessibility.spec.ts` still checks that sampled placement keeps Delete clear at 320px.

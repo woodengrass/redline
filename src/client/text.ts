@@ -26,7 +26,7 @@ export const textPart: Part<'startTextEdit'> = ctx => {
   async function startTextEdit(block: Element) {
     const r = block.getBoundingClientRect();
     const from = blockText(block);
-    const pending: Draft = { type: 'text', el: block, x: r.right, y: r.bottom, from };
+    const pending: Draft = { type: 'text', origin: ctx.work.origin(ctx.page), el: block, x: r.right, y: r.bottom, from };
     ctx.draft = pending;
     ctx.showHl(block, null, 'text');
     const ed = editorOver(block, from);

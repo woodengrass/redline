@@ -1,6 +1,6 @@
 # Redline contributor guide
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 Read [GOALS.md](GOALS.md) for scope. Redline is a local visual review tool. The running agent opens a proxy and waits over stdio MCP. The app under review has no Redline dependency or configuration.
 
@@ -28,10 +28,12 @@ npm ci                      # use the Node version in .nvmrc for development and
 npm run build               # dist/cli.js, dist/client.js and the lazy DOM capture chunk
 npm run dev                 # rebuild on source changes
 npm run typecheck
+npm run lint                # scan source with the ast-grep rules in rules/
+npm run test:rules          # run accepting and rejecting snippets in test/rules/
 npm test                    # unit tests and documentation checks
 npm run check:docs
 npm run test:e2e            # rebuild and test Chrome through the proxy
-npm run check               # full check: typecheck, unit, docs, build, e2e
+fnm exec --using=24 npm run check  # types, lint, rule tests, unit, docs, build, e2e
 node dist/cli.js mcp [project-directory]
 ```
 

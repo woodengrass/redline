@@ -15,10 +15,14 @@
 import { type Note } from '../shared/types.ts';
 import { clip } from '../shared/text.ts';
 
+// The store adds file and revision to its returned copies, after reading the
+// anchor. Here those names still belong to any legacy anchor that contains them.
 const MARKDOWN_OWNED = new Set(['body', 'reply', 'done']);
 const ANCHOR_RE = /^<!--\s*redline\s+(\{.*\})\s*-->\s*$/;
 const HEAD_RE = /^###\s+\[([ xX])\]/;
 const ASSET_RE = /^!\[(screenshot|sketch)\]\(.*\)\s*$/;
+const ORIGINAL_CAPTURE_RE = /^!\[original capture\]\(.*\)\s*$/;
+const originalCapture = (path: string) => `![original capture](${path})`;
 
 export const PAGE_PREAMBLE = `<!--
   Local UI feedback. Each unchecked note contains the instruction, DOM locators,
@@ -26,7 +30,9 @@ export const PAGE_PREAMBLE = `<!--
   Apply changes to source in order: each changes[].target indexes targets; before/after
   describe text, deletion (display:none), movement, dimensions, colours or sibling index.
   Interpret regions and drawings in document coordinates together with the instruction.
-  Apply submitted notes, check the heading and add a one-line "> " reply. Ask via ask_user.
+  Complete submitted notes with update_note and their delivered revision token. Leave later revisions open.
+  Ask via ask_user if intent is ambiguous in a live review.
+  When working by hand, check only matching headings and add a one-line "> " reply.
   Never edit or delete the <!-- redline … --> comment; never reorder notes.
 -->`;
 
@@ -75,7 +81,7 @@ function diffBlock(n: Note): string {
 // lines the reader could mistake for note structure, and significant boundary blanks.
 function reserved(line: string) {
   return !line || line.startsWith('\\') || line.startsWith('>') || line.startsWith('```diff') ||
-    HEAD_RE.test(line) || ANCHOR_RE.test(line) || ASSET_RE.test(line);
+    HEAD_RE.test(line) || ANCHOR_RE.test(line) || ASSET_RE.test(line) || ORIGINAL_CAPTURE_RE.test(line);
 }
 
 export function serializeNote(n: Note): string {
@@ -83,7 +89,7 @@ export function serializeNote(n: Note): string {
   if (n.type === 'text') md += diffBlock(n) + '\n';
   if (n.body) md += n.body.split('\n').map((line, i, all) =>
     reserved(line) && (line || i === 0 || i === all.length - 1) ? '\\' + line : line).join('\n') + '\n\n';
-  if (n.screenshot) md += `![screenshot](${n.screenshot})\n\n`;
+  if (n.screenshot) md += (n.screenshotOriginal ? originalCapture(n.screenshot) : `![screenshot](${n.screenshot})`) + '\n\n';
   if (n.sketch) md += `![sketch](${n.sketch})\n\n`;
   if (n.reply) md += n.reply.split('\n').map(l => '> ' + l).join('\n') + '\n\n';
   return md;
@@ -129,6 +135,7 @@ export function parsePage(md: string): Note[] {
     if (inDiff) { if (line.startsWith('```')) inDiff = false; continue; }
     if (cur.type === 'text' && line.startsWith('```diff')) { inDiff = true; continue; }
     if (ASSET_RE.test(line)) continue;       // regenerated from the anchor
+    if (cur.screenshotOriginal && cur.screenshot && line.trimEnd() === originalCapture(cur.screenshot)) continue;
     if (/^>\s?/.test(line)) { reply.push(line.replace(/^>\s?/, '')); continue; }
     body.push(line);
   }

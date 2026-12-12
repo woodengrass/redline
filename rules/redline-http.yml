@@ -1,0 +1,16 @@
+id: redline-http
+language: TypeScript
+severity: error
+message: "Use transport: request identities and conflict handling belong at the API boundary."
+files: ["**/src/client/**/*.ts"]
+ignores: ["**/src/client/transport.ts"]
+rule:
+  any:
+    - matches: browser-capability-reference
+      regex: "^[\"'`]?(fetch|XMLHttpRequest|EventSource|sendBeacon)[\"'`]?$"
+    # Preserve the check on visible Redline URLs even when an XHR is supplied by a caller.
+    - pattern: $XHR.open($METHOD, $URL)
+    - pattern: $XHR.open($METHOD, $URL, $$$ARGS)
+constraints:
+  URL:
+    regex: '/__redline\b|\bAPI_BASE\b'

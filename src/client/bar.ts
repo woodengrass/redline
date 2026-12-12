@@ -1,6 +1,7 @@
 // The launcher button, the toolbar, the hover highlight, and the panel's footprint.
 
 import { esc, h } from './dom.ts';
+import { closeOpenDisclosure } from './disclosure.ts';
 import { ICON, type Mode, type Part } from './context.ts';
 
 export const barPart: Part<'renderBar' | 'renderLauncher' | 'syncPanel' | 'panelState' | 'showHl' | 'hideHl'> = ctx => {
@@ -14,6 +15,7 @@ export const barPart: Part<'renderBar' | 'renderLauncher' | 'syncPanel' | 'panel
   }
 
   function renderBar() {
+    closeOpenDisclosure(el.bar);
     el.bar.style.display = state.open && state.mode !== 'sketch' ? '' : 'none';
     if (!state.open) return;
     const { t } = ctx;
@@ -22,18 +24,20 @@ export const barPart: Part<'renderBar' | 'renderLauncher' | 'syncPanel' | 'panel
     const btn = (m: Mode, label: string, key: string, how: string) =>
       h('button', { class: state.mode === m ? 'on' : '', title: `${label} (${key}): ${how}`, onclick: () => ctx.setMode(m) }, label, h('kbd', {}, key));
     el.bar.replaceChildren(
-      brand,
-      h('div', { class: 'sep' }),
-      btn('edit', 'Edit', 'E', 'Select, annotate or change the page'),
-      ...(state.mode === 'edit' ? [] : [
-        btn('comment', t('comment'), 'C', t('commentHow')),
-        btn('text', t('text'), 'T', t('textHow')),
-        btn('sketch', t('sketch'), 'S', t('sketchHow')),
-      ]),
-      ctx.review.toolbar,
-      h('div', { class: 'sep' }),
-      h('button', { class: state.panel ? 'on' : '', title: t('notesTitle'), onclick: () => ctx.togglePanel() }, t('notes'), h('span', { class: 'count' }, String(ctx.openCount()))),
-      h('button', { title: t('close', { hotkey: config.hotkey }), onclick: () => ctx.setOpen(false) }, '✕'),
+      h('div', { class: 'bar-modes' },
+        brand,
+        h('div', { class: 'sep' }),
+        btn('edit', 'Edit', 'E', 'Select, annotate or change the page'),
+        ...(state.mode === 'edit' ? [] : [
+          btn('comment', t('comment'), 'C', t('commentHow')),
+          btn('text', t('text'), 'T', t('textHow')),
+          btn('sketch', t('sketch'), 'S', t('sketchHow')),
+        ])),
+      h('div', { class: 'bar-actions' },
+        ctx.review.toolbar,
+        h('div', { class: 'sep' }),
+        h('button', { class: state.panel ? 'on' : '', title: t('notesTitle'), onclick: () => ctx.togglePanel() }, t('notes'), h('span', { class: 'count' }, String(ctx.openCount()))),
+        h('button', { 'aria-label': 'Close toolbar', title: t('close', { hotkey: config.hotkey }), onclick: () => ctx.setOpen(false) }, '✕')),
     );
   }
 

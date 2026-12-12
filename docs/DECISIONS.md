@@ -1,6 +1,6 @@
 # Decisions
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 Active decisions retained below. Earlier framework, hosting, source-writer, package and agent-management decisions are superseded by D73–D75; their original text is in Git history.
 
@@ -61,3 +61,77 @@ Serve the esbuild-split DOM renderer from the same loopback origin as the overla
 ## D83 — Run overlay refresh work only where it is needed (2026-12-11)
 
 Observe app layout only while live edit mode has element targets. Keep the pending-edit observer running when the toolbar is closed. Use same-document navigation events where supported and keep route polling on older browsers. Refresh pin geometry when there are pins to resolve, including when the launcher displays them with the toolbar closed. Closed toolbars still leave the page available to MCP queries and saved-note polling.
+
+## D84 — Save one colour edit per native picker adjustment (2026-12-12)
+
+Keep the browser's native picker. Preview intermediate values without saving. Where the browser exposes the open state, save after an outside press, Enter or an explicit work transition accepts the change; a bare close cannot distinguish Escape. Fall back to a final `change` or blur otherwise. Submit and mode switches wait for the save. The saved edit retains the values from before the adjustment.
+
+## D85 — Retargeting suspends the unfinished selection (2026-12-12)
+
+Keep one new-note draft in the tab while editing a saved note. **Update note** and **Cancel** return to that draft. Switching directly between saved notes asks before discarding the current edit. A saved retarget revision reopens the same note if an agent has already closed it, keeping its discussion.
+
+## D86 — Releasing the arrow keys commits a movement gesture (2026-12-12)
+
+Preview repeats as one movement until the held arrows are released. Queue each gesture separately and start its capture independently of the network save. Later input can queue during capture, but its position cannot enter an earlier screenshot.
+
+## D87 — Keep the contextual controls accessible (2026-12-12)
+
+Place the menu beside the visible selection if that leaves the resize handle, toolbar and Notes panel clear; otherwise dock it by the toolbar. A dragged menu keeps its position until that position is obstructed or the selection is cleared.
+
+## D88 — Keep draft work in the tab and show the actual batch scope (2026-12-12)
+
+Both Submit buttons count and send the current app's open notes across all its pages. The filter only changes the list. Preserve comments for the completion reload, keep unsent replies per note, and wait to reload when a draft still needs its live controls. Revisions need explicit save or cancel; discarding an entirely reverted edit retains its discussion as a closed comment. Human summaries belong to the browser; the batch keeps exact change values.
+
+## D89 — Keep review actions together and expose crowded notes on demand (2026-12-12)
+
+Let tool modes and review actions wrap as groups rather than scrolling the entire toolbar. Notes and Close keep their space; the status uses one line with the full message available on demand. Separate nearby pins in note order when there is room and use a count with a list when it would take too much space to show each pin.
+
+## D90 — Complete only the delivered instruction (2026-12-12; superseded by D92)
+
+Compare the `wait_for_batch` snapshot with the stored instruction, targets, annotations and changes inside the serialized mutation. Replies and completion flags are not instructions. Keep the agent's reply, but only close and retire a matching revision. Saving a revision after completion reopens it. This uses the existing batch rather than requiring agents or older markdown to supply a revision ID.
+
+In a tab, the pencil and selection editor share one owner per note. Trying the other editor returns to the current draft. Removing the note releases its editor; discarding a reverted edit warns before losing an unsent reply.
+
+## D91 — A pick owns its preview anchor (2026-12-12)
+Source: user
+
+Give each visual selection target a browser-only `anchorId`, preserved across gestures, saves, polling, revisions and compaction. For older notes, the note ID and target index supply a page-local key. Bind both to the resolved live node without adding DOM attributes. A connected node without a proven unique ID must still match its original label. A duplicate ID becoming unique does not prove identity; for weak locators, require compatible structure and original or known preview text, with no evidence pointing to a previously seen sibling. Suspend ambiguous previews and retry on mutations. Pins and `note_dom` use the same preview binding.
+
+On reload, a bare saved ID selector records that the ID was unique when picked. An ID that is unique only now cannot take over a structurally anchored edit.
+
+Keep the application's text nodes and descendants attached during a text preview, even for a multi-node replacement. Undo only restores parts still owned by the preview; an element already showing the requested value keeps its own DOM.
+
+Supersedes the connected-anchor cache keyed by serialized locator data: normalization changes that key, and React can reuse a connected node for another item.
+
+## D92 — Acknowledge the instruction and finish the batch by identity (2026-12-12)
+Source: user
+
+Require the delivered revision token on `update_note(done: true)` and match it against the stored instruction during the mutation. While a batch is active, it must contain that note and revision. Keep replies on mismatch; keep subsequent instructions open and their previews live. Replies, completion flags, screenshots and preview-only anchors do not change a revision. Compute the token without adding metadata to saved notes.
+
+`finish_batch` identifies the batch by UUID and claims it before retiring matching previews; finishing and asking cannot overlap. The result stays visible while the agent waits again. Browser instruction saves, done toggles, discards and deletes require the displayed revision. Conflicts refresh the current notes and keep the draft. Serialize note reads with writes so a partial read cannot look like deletion.
+
+The selection and pencil editors share one owner per app and note in a tab. Retargeting is available on the note's own page; it does not move the note between pages. Submit checks visual drafts across the app and offers to return to a draft on another route. Keep a pencil draft through SPA navigation; confirm before opening another page from Notes. An answer is tied to the question that displayed its form, even when the next question uses the same words.
+
+## D93 — Settle work and identify commands at their boundaries (2026-12-12)
+Source: user
+
+One tab-local `work` owner decides each draft kind’s policy for both Submit buttons, completion reload, SPA navigation, Open page, mode switch and close. Live editors provide a reveal action. A route change that already happened cannot be refused; keep the originating page with the draft. `draftStore` owns session state, including selections keyed by app and page and editor ownership by app and note.
+
+Use typed commands with the observed note and revision. Parse browser requests into the same union and check inside the store queue. Keep discussion separate and retain D92 for MCP completion. Answers carry the question ID, including across retries.
+
+TypeScript checks the policy matrix and command identities. `npm run check` also runs ast-grep and its rule tests. In overlay source, `draft-store.ts` owns browser storage, `transport.ts` owns browser HTTP APIs even when the URL is indirect, and `work.ts` owns `Location`; readers use its detached `currentPageUrl()` snapshot. The rules reserve capability names in identifiers, dotted members, and literal bracket and destructuring keys. They do not resolve bindings or follow values through parameters, imports, computed keys or reflection. Other mechanisms such as browser-driven links and resource loads are outside these checks.
+
+## D94 — Resolve and render the same preview snapshot (2026-12-12)
+Source: user
+
+Only page bindings resolve locator evidence for previews, pins, outlines and live queries, including SVG targets; direct mutation remains HTML-only. Carry the note ID and target index even for live queries; use D91’s pick identity when present. For legacy targets, key bound identity by note and locator evidence so compaction can change the target index without changing its binding. This supersedes D91’s use of the index as the legacy identity.
+
+Text, inline declarations and sibling order each restore only what they still own. Plan visible text replacements per text node, with descendants claiming shared nodes first. Leave SVG and hidden descendants alone; use pre-preview text for binding labels, including referenced names, while a preview still owns those writes. An unchanged stack makes no further app DOM writes. Movement, revision fields and summaries share transition-free layout probes.
+
+Read-only comments use `b7c6270`’s saved locators and lookup inside page bindings. On-page saves describe the element at save time using its displayed text. Pins and outlines share main’s 1.5-second per-page locator cache; `note_dom` resolves the saved locator on each request. Comments never bind to a picked or resolved node or add fallback matching. Strict edit resolution still governs DOM mutations.
+
+Normalize changed targets at both store entry points. Capture a requested preview stack, distinguishing a fresh image from a retained or unavailable one. A downloaded version is not an applied view version. Keep completion visible independently of the next waiter.
+
+Use multiline instruction fields and compare picker choices against each target’s original colour, never a mixed or transparent stand-in. Native Popover access belongs to `disclosure.ts`; ast-grep checks method and property names (including destructuring), literal attribute names and selectors. It cannot trace methods supplied under different names, dynamically computed strings, or attributes in raw HTML.
+
+Pin placement hit-tests candidate positions near visible anchors. Ordinary page scroll frames reuse the edit target snapshot and translate the sampled layout while anchors move together and pins still fit. Page reconciliation invalidates the edit target snapshot; layout refreshes resample nearby controls, including fixed controls after scrolling settles. Sampling can miss small or narrowly intersecting hit areas; when no clear slot is found, keep the pin or cluster reachable at its fallback position.

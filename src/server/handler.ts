@@ -1,16 +1,16 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { cleanPatch, createStore } from './store.ts';
+import { parseCommand, RevisionConflict, type Store } from './store.ts';
 import { json, readBody } from './http.ts';
 import { appOf, normaliseSource } from './root.ts';
 import { liveHub } from './live.ts';
 import { reviewSession } from './review.ts';
 import { openBrowser, openProxy } from './proxy.ts';
 import type { NewNoteRequest, Target } from '../shared/types.ts';
+import { openNotesForApp } from '../shared/batch.ts';
 
-export async function openReview(address: string, root: string, cwd: string) {
-  const store = createStore({ root });
-  const review = reviewSession(), live = liveHub(), app = appOf(root, cwd);
+export async function openReview(address: string, root: string, cwd: string, store: Store) {
+  const review = reviewSession(store.finishPreviews), live = liveHub(), app = appOf(root, cwd);
   function normaliseTargets(targets: (Target | undefined)[]) {
     for (const target of targets) {
       const source = target?.source;
@@ -31,10 +31,10 @@ export async function openReview(address: string, root: string, cwd: string) {
       if (route === '/review') return json(res, 200, review.status());
       if (route === '/live') return live.open(req, res, url.searchParams);
       if (route === '/notes') {
-        const version = await store.version();
-        if (req.headers['if-none-match'] === `"${version}"`) { res.writeHead(304).end(); return; }
-        res.setHeader('etag', `"${version}"`);
-        return json(res, 200, { version, root: store.dir, notes: await store.list() });
+        const snapshot = await store.snapshot(req.headers['if-none-match']);
+        if (!snapshot) { res.writeHead(304).end(); return; }
+        res.setHeader('etag', `"${snapshot.version}"`);
+        return json(res, 200, snapshot);
       }
       if (route.startsWith('/assets/')) {
         const asset = await store.asset(route.slice(8));
@@ -44,12 +44,17 @@ export async function openReview(address: string, root: string, cwd: string) {
       if (req.headers['x-redline'] !== '1') return json(res, 403, { error: 'missing x-redline header' });
       const body = JSON.parse(await readBody(req) || '{}');
       const id = /^\/notes\/([a-z0-9]+)$/.exec(route)?.[1];
-      if (id && req.method === 'PATCH') {
-        const patch = cleanPatch(body);
-        normaliseTargets(patch.targets ?? []);
-        const n = await store.update(id, patch); return json(res, n ? 200 : 404, n);
+      try {
+        if (id && (req.method === 'PATCH' || req.method === 'DELETE')) {
+          const command = parseCommand(id, req.method, body);
+          if (command.kind === 'revise') normaliseTargets(command.changes.targets ?? []);
+          const n = await store.execute(command);
+          return json(res, n ? 200 : 404, command.kind === 'remove' ? {} : n);
+        }
+      } catch (error) {
+        if (error instanceof RevisionConflict) return json(res, 409, { error: error.message });
+        throw error;
       }
-      if (id && req.method === 'DELETE') return json(res, await store.remove(id) ? 200 : 404, {});
       if (req.method === 'POST') {
         switch (route) {
           case '/notes': {
@@ -64,9 +69,13 @@ export async function openReview(address: string, root: string, cwd: string) {
             return json(res, 201, await store.create(data));
           }
           case '/submit':
-            review.submit((await store.list()).filter(n => !n.done && (n.app || '') === app));
+            review.assertCanSubmit();
+            review.submit(openNotesForApp(await store.list(), app));
             break;
-          case '/answer': review.answer(body.answer); break;
+          case '/answer':
+            if (typeof body.answer !== 'string' || !body.answer.trim()) return json(res, 400, { error: 'Write an answer first.' });
+            if (!review.answer(body.questionId, body.answer)) return json(res, 409, { error: 'That question is closed. Check the current question.' });
+            break;
           case '/live/reply': live.reply(body.req, body.data); break;
           case '/live/moved': live.moved(body.conn, body.page, body.path, body.title); break;
           default: return json(res, 404, { error: 'not found' });

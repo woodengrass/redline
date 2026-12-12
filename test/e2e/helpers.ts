@@ -4,10 +4,12 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { Note } from '../../src/shared/types.ts';
+import type { StoredNote } from '../../src/shared/types.ts';
 import { cli, type Fixture } from './fixtures.ts';
 
-export type SavedNote = Note & { file: string };
+export type SavedNote = StoredNote;
+
+export type DeliveredBatch = { id: string; notes: StoredNote[] };
 
 export async function withClient(run: (client: Client, dir: string) => Promise<void>) {
   const dir = await fs.mkdtemp(path.join(tmpdir(), 'redline-review-'));

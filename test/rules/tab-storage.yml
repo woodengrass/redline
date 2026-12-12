@@ -1,0 +1,15 @@
+id: tab-storage
+invalid:
+  - sessionStorage.getItem(key)
+  - window.sessionStorage.setItem(key, text)
+  - const tab = window['sessionStorage']; tab.setItem('x','y')
+  - 'const { sessionStorage } = self'
+  - 'const { defaultView: { sessionStorage: tab } } = document'
+  - 'const { "localStorage": settings } = globalThis'
+  - 'const { [`sessionStorage`]: tab } = window'
+  - const saved = localStorage
+  - const saved = document.defaultView?.[`localStorage`]
+valid:
+  - draftStore.saveComment(snapshot)
+  - viewStore.write(state)
+  - const label = 'sessionStorage'

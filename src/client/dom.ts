@@ -3,12 +3,30 @@
 
 type Kid = Node | string | null | undefined | false;
 
+// The last downloaded version can be newer than the controls on screen.
+export function deferredView(blocked: () => boolean) {
+  let applied: string | undefined;
+  function renderWhenReady(version: string, render: () => void) {
+    if (applied === version || blocked()) return false;
+    render();
+    applied = version;
+    return true;
+  }
+  return { renderWhenReady, invalidate() { applied = undefined; } };
+}
+
 /** `h('button', { class: 'on', onclick }, 'Label')`. `html` sets innerHTML: only for markup the overlay wrote itself. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) setProp(el, k, v);
   for (const c of kids) if (c !== null && c !== undefined && c !== false) el.append(c);
   return el;
+}
+
+export function instructionField(props: Record<string, unknown>, text = '') {
+  const field = h('textarea', props);
+  field.value = text;
+  return field;
 }
 
 function setProp(el: HTMLElement, k: string, v: unknown) {
@@ -23,17 +41,6 @@ export const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<'
 
 /** This document is inside a frame (an iframe, or a frame set). */
 export const inFrame = () => { try { return window.top !== window; } catch { return true; } };
-
-/** Per-viewer settings under `<namespace>:` (localStorage) and the open/mode state (sessionStorage). */
-export function storage(ns: string) {
-  return {
-    get: (k: string, d: string) => { try { return localStorage.getItem(`${ns}:${k}`) ?? d; } catch { return d; } },
-    set: (k: string, v: string) => { try { localStorage.setItem(`${ns}:${k}`, v); } catch { /* private mode */ } },
-    session: <T,>(d: T): T => { try { return { ...d, ...JSON.parse(sessionStorage.getItem(`${ns}:state`) ?? '{}') }; } catch { return d; } },
-    saveSession: (v: unknown) => { try { sessionStorage.setItem(`${ns}:state`, JSON.stringify(v)); } catch { /* ignore */ } },
-  };
-}
-export type Store = ReturnType<typeof storage>;
 
 /** What a mounted overlay holds on to; `end()` releases it all, newest first. */
 export class Life {

@@ -24,6 +24,7 @@ export interface SourceLoc {
 }
 
 export interface Target {
+  anchorId?: string;        // browser preview identity, not a source-code locator
   selector?: string;        // best unique CSS selector we could build
   testid?: string;          // data-testid / data-test / data-cy
   id?: string;
@@ -61,6 +62,7 @@ export interface Note {
   from?: string;            // text notes: current text
   to?: string;              // text notes: wanted text
   screenshot?: string;      // path relative to the page file, e.g. ../assets/<id>.png
+  screenshotOriginal?: boolean; // recapturing a revised edit was unavailable
   sketch?: string;          // ../assets/<id>.svg
   errors?: string[];        // recent console errors at capture time
   /** A conversation on the note, oldest first, separate from the Markdown `reply` line. */
@@ -78,18 +80,31 @@ export interface NoteMessage {
   at?: string;
 }
 
+/** Computed from the stored instruction and sent over HTTP and MCP. */
+export type StoredNote = Note & { revision: string; file: string };
+
 export interface NewNoteRequest {
   note: Omit<Note, 'reply' | 'done' | 'screenshot' | 'sketch' | 'at' | 'id'> & { id?: string };
   screenshot?: string;      // data:image/png;base64,...
   sketch?: string;          // raw SVG
 }
 
-export type NoteUpdateRequest = Partial<Note> & { afterValues?: string[]; screenshotData?: string };
+export type Opened = Pick<StoredNote, 'id' | 'revision'>;
+export type RevisionChanges = Partial<Pick<Note, 'body' | 'to' | 'targets' | 'regions' | 'drawings' | 'scroll' | 'viewport'>> &
+  { afterValues?: string[]; screenshotData?: string; discardEdit?: boolean; done?: boolean; message?: NoteMessage; reply?: string };
+export type NoteCommand =
+  | { kind: 'setDone'; opened: Opened; done: boolean }
+  | { kind: 'revise'; opened: Opened; changes: RevisionChanges }
+  | { kind: 'remove'; opened: Opened }
+  | { kind: 'reply'; id: string; reply: string }
+  | { kind: 'message'; id: string; message: NoteMessage };
 
 export interface NotesResponse {
   version: string;
   root: string;             // folder (relative to project root) holding the notes
-  notes: Note[];
+  notes: StoredNote[];
 }
+
+export type LiveQueryRequest = { kind: 'console' } | { kind: 'dom'; target: Target; noteId: string; index: number; readOnlyComment: boolean };
 
 export const API_BASE = '/__redline';

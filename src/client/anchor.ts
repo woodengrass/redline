@@ -1,8 +1,7 @@
 // Describe an element so an agent can find it in code (source location, component
-// chain, test id, selector) and so the overlay can find it again after reloads
-// (selector → test id → id → xpath → tag+text).
+// chain, test id, selector). Only the page's bindings interpret locator evidence.
 
-import type { SourceLoc, Target } from '../shared/types.ts';
+import type { Note, SourceLoc, Target } from '../shared/types.ts';
 import { clip } from '../shared/text.ts';
 
 export { clip };
@@ -57,12 +56,13 @@ export function selectorFor(el: Element): string {
   return parts.join(' > ');
 }
 
-export function xpathFor(el: Element): string {
+export function xpathFor(el: Element, namespaced = false): string {
   const segs: string[] = [];
   for (let cur: Element | null = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
     const tag = cur.localName;
     const sibs = cur.parentElement ? Array.from(cur.parentElement.children).filter(c => c.localName === tag) : [cur];
-    segs.unshift(sibs.length > 1 ? `${tag}[${sibs.indexOf(cur) + 1}]` : tag);
+    const step = namespaced && !(cur instanceof HTMLElement) ? `*[local-name()="${tag}"]` : tag;
+    segs.unshift(sibs.length > 1 ? `${step}[${sibs.indexOf(cur) + 1}]` : step);
   }
   return '/' + segs.join('/');
 }
@@ -84,16 +84,20 @@ function roleOf(el: Element): string | undefined {
   return IMPLICIT_ROLE[el.localName];
 }
 
-function nameOf(el: Element): string | undefined {
+export function nameOf(el: Element, textOf: (el: Element) => string | null = el => el.textContent): string | undefined {
   const label = el.getAttribute('aria-label');
   if (label) return label;
   const by = el.getAttribute('aria-labelledby');
   if (by) {
-    const t = by.split(/\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' ');
+    const t = by.split(/\s+/).map(id => {
+      const label = document.getElementById(id);
+      return label ? textOf(label) ?? '' : '';
+    }).join(' ');
     if (t.trim()) return clip(t, 80);
   }
   for (const a of ['alt', 'title', 'placeholder']) { const v = el.getAttribute(a); if (v) return v; }
-  if ((el as HTMLInputElement).labels?.[0]) return clip((el as HTMLInputElement).labels![0].textContent, 80);
+  const nativeLabel = (el as HTMLInputElement).labels?.[0];
+  if (nativeLabel) return clip(textOf(nativeLabel), 80);
   return undefined;
 }
 
@@ -332,7 +336,7 @@ export function labelFor(el: Element): string {
   return s;
 }
 
-export function describe(el: Element, clickX?: number, clickY?: number): Target {
+export function describe(el: Element, clickX?: number, clickY?: number, namespacedXPath = false): Target {
   const r = el.getBoundingClientRect();
   const tid = testIdOf(el);
   const info = sourceInfo(el);
@@ -340,7 +344,7 @@ export function describe(el: Element, clickX?: number, clickY?: number): Target 
     selector: selectorFor(el),
     testid: tid?.value,
     id: el.id && stableId(el.id) ? el.id : undefined,
-    xpath: xpathFor(el),
+    xpath: xpathFor(el, namespacedXPath),
     tag: el.localName,
     text: clip((el as HTMLElement).innerText ?? el.textContent, 80) || undefined,
     role: roleOf(el),
@@ -357,27 +361,65 @@ export function describe(el: Element, clickX?: number, clickY?: number): Target 
   return t;
 }
 
-/** Find the element a stored target pointed at, or null. */
-export function resolve(t: Target): Element | null {
-  const textOk = (el: Element) => !t.text || clip((el as HTMLElement).innerText ?? el.textContent, 80).startsWith(t.text.slice(0, 20).replace(/…$/, ''));
-  const tagOk = (el: Element | null): el is Element => !!el && (!t.tag || el.localName === t.tag);
-  const q = (sel: string) => { try { return document.querySelector(sel); } catch { return null; } };
+function matchesAnchor(el: Element, target: Target): boolean {
+  return (!target.tag || el.localName === target.tag) &&
+    (!target.testid || testIdOf(el)?.value === target.testid) &&
+    (!target.id || el.id === target.id);
+}
 
-  if (t.selector) { const el = q(t.selector); if (tagOk(el) && textOk(el)) return el; }
-  if (t.testid) { const el = q(TESTID_ATTRS.map(a => `[${a}="${cssEsc(t.testid!)}"]`).join(',')); if (tagOk(el)) return el; }
-  if (t.id) { const el = document.getElementById(t.id); if (tagOk(el)) return el; }
-  if (t.xpath) {
+const matching = (nodes: Iterable<Element>, target: Target) =>
+  [...nodes].filter(el => matchesAnchor(el, target));
+
+function query(selector: string) {
+  try { return document.querySelectorAll(selector); } catch { return []; }
+}
+
+function identifierSelectors({ testid, id }: Target): string[] {
+  if (testid) return TESTID_ATTRS.map(a => `[${a}="${cssEsc(testid)}"]`);
+  return id ? [`#${cssEsc(id)}`] : [];
+}
+
+function hadUniqueAnchor(target: Target): boolean {
+  // A pick only records a bare ID selector when it was unique on the original page.
+  return !target.selector || identifierSelectors(target).includes(target.selector);
+}
+
+function uniqueAnchor(target: Target): Element | undefined {
+  const selectors = identifierSelectors(target);
+  if (!selectors.length) return;
+  const matches = matching(query(selectors.join(',')), target);
+  if (matches.length === 1) return matches[0];
+}
+
+type OriginalText = (el: Element, visible?: boolean) => string | undefined;
+
+function previewLabel(el: Element, originalText: OriginalText) {
+  return clip(originalText(el, true) ?? (el instanceof HTMLElement ? el.innerText : el.textContent), 80);
+}
+
+function resolveLocator(target: Target, knownText: ReadonlySet<string> | undefined,
+  excluded: (el: Element) => boolean, originalText: OriginalText, originalName: (el: Element) => string | undefined): Element | undefined {
+  const { selector, xpath, tag, text, name } = target;
+  const css = selector ? matching(query(selector), target) : [];
+  let path: Element | undefined;
+  if (xpath) {
     try {
-      const el = document.evaluate(t.xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue as Element | null;
-      if (tagOk(el) && textOk(el)) return el;
-    } catch { /* bad xpath */ }
+      const node = document.evaluate(xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
+      if (node instanceof Element && matchesAnchor(node, target)) path = node;
+    } catch { /* malformed stored locator */ }
   }
-  if (t.tag && t.text) {
-    const list = document.getElementsByTagName(t.tag);
-    for (let i = 0; i < list.length && i < 3000; i++) if (textOk(list[i])) return list[i];
-  }
-  if (t.selector) { const el = q(t.selector); if (tagOk(el)) return el; }
-  return null;
+  if (css.length > 1 || path && css[0] && path !== css[0]) return;
+  const el = css[0] ?? path;
+  if (!el || excluded(el)) return;
+  const siblings = matching(el.parentElement?.children ?? [], target).filter(other =>
+    other !== el && other.localName === (tag ?? el.localName));
+  const current = previewLabel(el, originalText);
+  if ((name && originalName(el) !== name) || (current !== (text ?? '') && !knownText?.has(current))) return;
+  // A replacement that already shows the new text can distinguish itself from an old-text twin.
+  // Two matching siblings with no unique ID cannot establish which item survived a replacement.
+  if (siblings.some(other =>
+    (!name || originalName(other) === name) && previewLabel(other, originalText) === current)) return;
+  return el;
 }
 
 /** For text mode: the highest element that holds only text and inline markup. */
@@ -392,4 +434,149 @@ export function textBlockFor(el: Element): Element | null {
   while (cur.parentElement && cur.parentElement !== document.body && inlineOnly(cur.parentElement) &&
          getComputedStyle(cur).display.startsWith('inline')) cur = cur.parentElement;
   return cur;
+}
+
+type TargetRef = { target: Target; key: string; readOnlyComment: boolean };
+
+export function createBindings(pageNow: () => string, originalText: OriginalText) {
+  let page = pageNow();
+  let revision = 0;
+  const references = new WeakMap<Note, TargetRef[]>();
+  function reference(target: Target, noteId: string, index: number, readOnlyComment = false): TargetRef {
+    if (readOnlyComment) return { target, key: noteId, readOnlyComment };
+    const { anchorId, selector, xpath, tag, testid, id, text, name } = target;
+    // A surviving legacy target can move to a different index during compaction.
+    const legacyKey = selector || xpath || testid || id
+      ? JSON.stringify([noteId, selector, xpath, tag, testid, id, text, name])
+      : `${noteId}:${index}`;
+    return { target, key: anchorId ?? legacyKey, readOnlyComment };
+  }
+  function ref(note: Note, index = 0) {
+    let refs = references.get(note);
+    if (!refs) {
+      const readOnlyComment = note.type === 'comment' && !note.changes?.length;
+      const primary = note.target ? [note.target] : [];
+      const targets = readOnlyComment ? primary : note.targets ?? primary;
+      refs = targets.map((target, i) => reference(target, note.id, i, readOnlyComment));
+      references.set(note, refs);
+    }
+    return refs[index];
+  }
+  type Binding = {
+    el: WeakRef<Element>;
+    strong: boolean;
+    label: string;
+    siblings: WeakSet<Element>;
+    siblingLabels: Set<string>;
+  };
+  const bindings = new Map<string, Binding>();
+  const knownText = new Map<string, Set<string>>();
+  const commentPins = new Map<string, { el: Element | undefined; at: number }>();
+  let commentPinPage = page;
+  const originalName = (el: Element) => nameOf(el, label => originalText(label) ?? label.textContent);
+  const label = (el: Element) => JSON.stringify([clip(originalText(el) ?? el.textContent, 80), originalName(el)]);
+  function syncPage() {
+    if (page !== pageNow()) { bindings.clear(); knownText.clear(); page = pageNow(); }
+  }
+  function rememberSiblings(binding: Binding, el: Element, target: Target) {
+    for (const other of el.parentElement?.children ?? []) {
+      if (other === el || binding.siblings.has(other)) continue;
+      binding.siblings.add(other);
+      if (matchesAnchor(other, target)) binding.siblingLabels.add(label(other));
+    }
+  }
+  function bind(key: string, el: Element, target: Target, strong: boolean) {
+    const previous = bindings.get(key);
+    const binding = { el: new WeakRef(el), strong, label: label(el),
+      siblings: previous?.siblings ?? new WeakSet<Element>(), siblingLabels: previous?.siblingLabels ?? new Set<string>() };
+    bindings.set(key, binding);
+    rememberSiblings(binding, el, target);
+  }
+  function pick(el: Element, x?: number, y?: number) {
+    syncPage();
+    const target = describe(el, x, y, true);
+    const original = originalText(el, true);
+    if (original !== undefined) target.text = clip(original, 80) || undefined;
+    target.name = originalName(el);
+    target.anchorId = crypto.randomUUID();
+    bind(target.anchorId, el, target, uniqueAnchor(target) === el);
+    return target;
+  }
+  // Preserve main's lookup order and displayed-text evidence for comments (docs/DECISIONS.md, D94).
+  function resolveComment(t: Target): Element | undefined {
+    const textOk = (el: Element) => !t.text || clip((el as HTMLElement).innerText ?? el.textContent, 80).startsWith(t.text.slice(0, 20).replace(/…$/, ''));
+    const tagOk = (el: Element | null): el is Element => !!el && (!t.tag || el.localName === t.tag);
+    const q = (sel: string) => { try { return document.querySelector(sel); } catch { return null; } };
+
+    if (t.selector) { const el = q(t.selector); if (tagOk(el) && textOk(el)) return el; }
+    if (t.testid) { const el = q(identifierSelectors(t).join(',')); if (tagOk(el)) return el; }
+    if (t.id) { const el = document.getElementById(t.id); if (tagOk(el)) return el; }
+    if (t.xpath) {
+      try {
+        const el = document.evaluate(t.xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue as Element | null;
+        if (tagOk(el) && textOk(el)) return el;
+      } catch { /* bad xpath */ }
+    }
+    if (t.tag && t.text) {
+      const list = document.getElementsByTagName(t.tag);
+      for (let i = 0; i < list.length && i < 3000; i++) if (textOk(list[i])) return list[i];
+    }
+    if (t.selector) { const el = q(t.selector); if (tagOk(el)) return el; }
+  }
+  function resolve(ref: TargetRef | undefined, view?: 'pin') {
+    if (!ref) return;
+    const { target, key, readOnlyComment } = ref;
+    if (readOnlyComment) {
+      if (view !== 'pin') return resolveComment(target);
+      // Main shares a short locator cache between pins and their outlines. Live queries read afresh.
+      const currentPage = pageNow();
+      if (commentPinPage !== currentPage) { commentPins.clear(); commentPinPage = currentPage; }
+      const cached = commentPins.get(key);
+      if (cached && (!cached.el || cached.el.isConnected) && Date.now() - cached.at < 1500) return cached.el;
+      const found = resolveComment(target);
+      commentPins.set(key, { el: found, at: Date.now() });
+      return found;
+    }
+    syncPage();
+    const bound = bindings.get(key);
+    const cached = bound?.el.deref();
+    const unique = uniqueAnchor(target);
+    const identified = (bound?.strong ?? hadUniqueAnchor(target)) ? unique : undefined;
+    if (bound && cached?.isConnected && matchesAnchor(cached, target)) {
+      if (identified === cached) return cached;
+      // A duplicate identifier is never promoted just because its other users disappear.
+      bound.strong = false;
+      if (label(cached) === bound.label) {
+        rememberSiblings(bound, cached, target);
+        return cached;
+      }
+    }
+    if (unique && !identified) return;
+    const found = identified ?? resolveLocator(target, knownText.get(key),
+      el => el === cached || !!bound && (bound.siblings.has(el) || bound.siblingLabels.has(label(el))),
+      originalText, originalName);
+    if (found) bind(key, found, target, found === identified);
+    return found;
+  }
+  function rememberText(n: Note) {
+    for (const change of n.changes ?? []) {
+      if (change.property !== 'text') continue;
+      const key = ref(n, change.target)?.key;
+      if (!key) continue;
+      if (!knownText.has(key)) knownText.set(key, new Set());
+      const texts = knownText.get(key)!;
+      texts.add(clip(change.before, 80));
+      texts.add(clip(change.after, 80));
+    }
+  }
+  function ingest(notes: Note[]) {
+    syncPage();
+    revision++;
+    knownText.clear();
+    for (const note of notes) {
+      ref(note);
+      rememberText(note);
+    }
+  }
+  return { ingest, ref, reference, resolve, pick, get revision() { return revision; } };
 }

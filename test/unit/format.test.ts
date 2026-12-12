@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pageSlug, parsePage, serializePage } from '../../src/server/format.ts';
-import { cleanPatch, createStore } from '../../src/server/store.ts';
+import { cleanPatch, createStore, parseCommand } from '../../src/server/store.ts';
 import { normaliseSource } from '../../src/server/root.ts';
 import type { Note } from '../../src/shared/types.ts';
 
@@ -43,6 +43,66 @@ test('saved notes keep legacy target metadata and their heading', () => {
   assert.deepEqual(parsePage(rewritten), [note]);
 });
 
+test('a store rewrite preserves legacy file and revision anchor fields', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'redline-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const pages = path.join(root, '.redline/pages');
+  await fs.mkdir(pages, { recursive: true });
+  const file = path.join(pages, 'agents.md');
+  const legacy = { file: 'src/Agents.svelte', revision: { source: 7 } };
+  const md = `### [ ] Comment · whole page\n<!-- redline ${JSON.stringify({ id: 'abc123', type: 'comment', page: '/agents', ...legacy })} -->\n\nOriginal\n`;
+  await fs.writeFile(file, md);
+  const store = createStore({ root });
+  const [note] = await store.list();
+  assert.equal(note.file, '.redline/pages/agents.md');
+  assert.equal(typeof note.revision, 'string');
+  await store.execute({ kind: 'revise', opened: note, changes: { body: 'Rewritten' } });
+  const [rewritten] = parsePage(await fs.readFile(file, 'utf8'));
+  assert.equal(rewritten.body, 'Rewritten');
+  assert.deepEqual(rewritten, { ...parsePage(md)[0], body: 'Rewritten' });
+});
+
+test('a retained screenshot is identified as the original in markdown and round-trips', () => {
+  const note = base({ body: 'Revised colour', screenshot: '../assets/abc123.png', screenshotOriginal: true });
+  const md = serializePage(note.page, note.url, [note]);
+  assert.ok(md.includes('![original capture](../assets/abc123.png)'));
+  assert.deepEqual(parsePage(md), [note]);
+});
+
+test('retargeting labels a retained screenshot until a fresh capture replaces it', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'redline-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const store = createStore({ root });
+  const screenshot = 'data:image/png;base64,YQ==';
+  const target = { testid: 'save' };
+  const { id, revision } = await store.create({ note: base({ target, targets: [target] }), screenshot });
+  const targets = [{ testid: 'delete' }];
+  await store.execute({ kind: 'revise', opened: { id, revision }, changes: { targets } });
+  assert.equal((await store.list())[0].screenshotOriginal, true);
+  await store.execute({ kind: 'revise', opened: (await store.list())[0], changes: { targets, screenshotData: 'data:image/png;base64,Yg==' } });
+  assert.equal((await store.list())[0].screenshotOriginal, undefined);
+});
+
+test('a fresh screenshot after discard supersedes the original edit image', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'redline-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const store = createStore({ root });
+  const { id, revision } = await store.create({ note: base({ type: 'edit', messages: [{ body: 'Keep' }],
+    changes: [{ target: 0, property: 'text', before: 'Save', after: 'Send' }] }), screenshot: 'data:image/png;base64,YQ==' });
+  const discarded = await store.execute({ kind: 'revise', opened: { id, revision }, changes: { afterValues: ['Save'], discardEdit: true } });
+  await store.execute({ kind: 'revise', opened: discarded!, changes: { targets: [{ testid: 'delete' }], screenshotData: 'data:image/png;base64,Yg==' } });
+  assert.equal((await store.list())[0].screenshotOriginal, undefined);
+});
+
+test('markdown from main preserves literal original capture images in the instruction', () => {
+  const body = 'Compare with this:\n![original capture](./before.png)';
+  const screenshot = '../assets/abc123.png';
+  const md = `### [ ] Comment · whole page\n<!-- redline {"id":"abc123","type":"comment","screenshot":"${screenshot}"} -->\n\n${body}\n\n![screenshot](${screenshot})\n`;
+  const [note] = parsePage(md);
+  assert.equal(note.body, body);
+  assert.deepEqual(parsePage(serializePage('/agents', undefined, [note])), [note]);
+});
+
 test('keeps agent edits: ticked box, replies, CRLF', () => {
   const md = serializePage('/x', undefined, [base({ body: 'Fix it' })])
     .replace(/^### \[ \]/m, '### [x]').replace('Fix it\n', 'Fix it\n\n> Done: renamed.\n> Second line.\n').replace(/\n/g, '\r\n');
@@ -69,16 +129,16 @@ test('store: create, update keeps concurrent edits, remove cleans up', async () 
   // an agent closes note a by hand
   const md = await fs.readFile(file, 'utf8');
   await fs.writeFile(file, md.replace(/^### \[ \]/m, '### [x]').replace('One\n', 'One\n\n> fixed\n'));
-  await store.update(b.id, { body: 'Two, edited' });
+  await store.execute({ kind: 'revise', opened: b, changes: { body: 'Two, edited' } });
   const all = await store.list();
   assert.equal(all.find(n => n.id === a.id)!.done, true);
   assert.equal(all.find(n => n.id === a.id)!.reply, 'fixed');
   assert.equal(all.find(n => n.id === b.id)!.body, 'Two, edited');
   assert.match(await fs.readFile(path.join(root, '.redline/INDEX.md'), 'utf8'), /\| `\/` \| 1 \| 1 \|/);
   assert.ok(await fs.stat(path.join(root, `.redline/assets/${a.id}.png`)));
-  await store.remove(a.id);
+  await store.execute({ kind: 'remove', opened: a });
   await assert.rejects(fs.stat(path.join(root, `.redline/assets/${a.id}.png`)));
-  await store.remove(b.id);
+  await store.execute({ kind: 'remove', opened: all.find(n => n.id === b.id)! });
   await assert.rejects(fs.stat(file));
 });
 
@@ -93,8 +153,8 @@ test('store: a message patch appends to the thread; the page sets body and kind 
   assert.deepEqual(cleanPatch({ message: 'not an object' }), {});
   assert.equal(cleanPatch({ message: { body: 'x'.repeat(5000) } }).message!.body.length, 4000);
 
-  await store.update(n.id, cleanPatch({ message: { body: 'Bigger please' } }));
-  await store.update(n.id, cleanPatch({ message: { body: 'Done, 20px now', kind: 'agent' }, done: true }));
+  await store.execute(parseCommand(n.id, 'PATCH', { message: { body: 'Bigger please' } }));
+  await store.execute(parseCommand(n.id, 'PATCH', { message: { body: 'Done, 20px now', kind: 'agent' }, done: true, revision: n.revision }));
   const [got] = await store.list();
   assert.deepEqual(got.messages!.map(m => [m.body, m.kind]), [['Bigger please', 'reviewer'], ['Done, 20px now', 'agent']]);
   assert.match(got.messages![0].at!, /^\d{4}-\d\d-\d\d \d\d:\d\d$/);   // stamped by the store
@@ -103,6 +163,24 @@ test('store: a message patch appends to the thread; the page sets body and kind 
   const md = await fs.readFile(path.join(root, '.redline/pages/index.md'), 'utf8');
   assert.equal(parsePage(md)[0].messages!.length, 2);
   assert.match(md, /^### \[x\] /m);
+});
+
+test('store: reads always see all the notes during a page rewrite', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'redline-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const store = createStore({ root });
+  const notes = [];
+  for (const id of ['first', 'second', 'third']) {
+    notes.push(await store.create({ note: base({ id, body: id.repeat(32_000) }) }));
+  }
+  const counts: number[] = [];
+  for (let i = 0; i < 30; i++) {
+    await Promise.all([
+      store.execute({ kind: 'reply', id: notes[0].id, reply: `Progress ${i}` }),
+      (async () => { for (let j = 0; j < 6; j++) counts.push((await store.list()).length); })(),
+    ]);
+  }
+  assert.deepEqual([...new Set(counts)], [3]);
 });
 
 test('source paths are repo-relative even when root is reached through a link', async () => {

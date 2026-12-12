@@ -1,16 +1,16 @@
-import type { Note } from '../shared/types.ts';
+import type { Note, StoredNote } from '../shared/types.ts';
 
 import { pageKey } from '../shared/page.ts';
 import { launcherPlace, launcherVars } from '../shared/place.ts';
 import { screenshot as builtInShot, stopTabCapture } from './capture.ts';
-import { h, inFrame, Life, storage } from './dom.ts';
+import { h, inFrame, Life } from './dom.ts';
 import { captureErrors } from './errors.ts';
 import { shieldApp } from './shield.ts';
 import { CSS } from './styles.ts';
-import { transport, type LiveConnection, type LiveQuery, type StoredNote } from './transport.ts';
+import { transport, noteCommands, NoteRequestError, type LiveConnection, type LiveQuery } from './transport.ts';
 import { gatedFeed } from './feed.ts';
 import { answer } from './live.ts';
-import { ICON, type Ctx, type Layers, type Mode, type ViewState } from './context.ts';
+import { ICON, type Ctx, type Layers, type Mode, type UiParts, type ViewState } from './context.ts';
 import type { OverlayConfig } from './options.ts';
 import { translator, type Translate } from './strings.ts';
 import { toastPart } from './toast.ts';
@@ -24,6 +24,8 @@ import { sketchPart } from './sketch-tools.ts';
 import { dragPart } from './drag.ts';
 import { installInput } from './input.ts';
 import { visualEditor } from './visual-editor.ts';
+import { draftStore, storage } from './draft-store.ts';
+import { createWork, currentPageUrl } from './work.ts';
 
 const DEFAULTS: OverlayConfig = { hotkey: 'alt+shift+r', launcher: true, draggable: true, dir: '.redline' };
 
@@ -37,12 +39,14 @@ export async function mount() {
 
   const { host, shadow, ui } = createHost(life);
   const errors = captureErrors().list;
-  const keyNow = () => pageKey(location, config.pageKey);
+  const keyNow = () => pageKey(currentPageUrl(), config.pageKey);
   const shield = shieldApp(host, life, shadow);
   const store = storage(ns);
   life.add(stopTabCapture);
 
-  const state = store.session<ViewState>({ open: false, mode: 'idle', panel: false, scope: 'page', showDone: false });
+  const app = config.app ?? '';
+  const drafts = draftStore(ns, app);
+  const state: ViewState = { open: false, mode: 'idle', panel: false, scope: 'page', showDone: false, ...drafts.viewStore.read() };
   // Resume only modes whose state survives a reload.
   if (!['idle', 'text', 'comment', 'edit'].includes(state.mode)) state.mode = 'idle';
 
@@ -52,25 +56,29 @@ export async function mount() {
   ui.append(el.hl, el.hlLabel, el.pins, el.launcher, el.bar, el.panel, el.popLayer, el.tip, el.toast);
   el.launcher.addEventListener('click', () => ctx.setOpen(true));
 
-  // Filled in below: core actions here, the rest by each part.
-  const ctx = {
+  const work = createWork(app, drafts, (...args) => ctx.toast(...args), () => ctx.busy, () => ctx.page);
+  const base = {
     config, transport, store, life, shield, host, shadow, ui, el,
-    app: config.app ?? '',
+    app, work, draftStore: drafts,
     errors, t, ns,
-    shoot: mark => builtInShot(host, mark),
-    state, notes: [] as StoredNote[], version: '', draft: null, page: keyNow(), focusId: null, busy: false,
-    persist: () => store.saveSession({ open: state.open, mode: state.mode, panel: state.panel, scope: state.scope, showDone: state.showDone }),
-  } as Partial<Ctx> as Ctx;
+    shoot: (mark: Parameters<Ctx['shoot']>[0]) => builtInShot(host, mark),
+    state, savedNotes: [] as StoredNote[], version: '', draft: null, page: keyNow(), focusId: null, busy: false,
+    persist: () => drafts.viewStore.write(state),
+  };
 
-  Object.assign(ctx, core(ctx, keyNow));
-  Object.assign(ctx, toastPart(ctx), reviewPart(ctx), barPart(ctx), pinsPart(ctx), panelPart(ctx), draftPart(ctx), textPart(ctx), sketchPart(ctx), dragPart(ctx));
-  Object.assign(ctx, visualEditor(ctx));
+  const services = core(() => ctx, keyNow, state, config);
+  const ctx: Ctx = Object.assign(base, services, {} as UiParts);
+  const parts = {
+    ...toastPart(ctx), ...reviewPart(ctx), ...barPart(ctx), ...pinsPart(ctx), ...draftPart(ctx),
+    ...panelPart(ctx), ...textPart(ctx), ...sketchPart(ctx), ...dragPart(ctx), ...visualEditor(ctx),
+  } satisfies Omit<UiParts, 'syncLoop'>;
+  Object.assign(ctx, parts);
   installInput(ctx);
   ctx.syncLoop = startLoop(ctx);
 
   await ctx.poll(true);
   ctx.renderAll();
-  if (state.open) ctx.releaseTextFocus();   // reopened after a reload: the page's autofocus ran meanwhile
+  if (!ctx.restoreDraft() && state.open) ctx.releaseTextFocus();   // the page's autofocus ran meanwhile
 }
 
 /** The launcher's size in px: a named size, or a number (also as text) within 20–64. */
@@ -112,54 +120,67 @@ function layers(config: OverlayConfig, t: Translate): Layers {
 }
 
 /** Notes, open/close, modes and the page key. */
-function core(ctx: Ctx, keyNow: () => string) {
-  const { state, config } = ctx;
+function core(context: () => Ctx, keyNow: () => string, state: ViewState, config: OverlayConfig) {
+  let requested = 0, latestResponse = 0;
 
   async function poll(force = false) {
+    const ctx = context();
+    const request = ++requested;
+    const since = force ? undefined : ctx.version || undefined;
     try {
-      const data = await ctx.transport.load(force || !ctx.version ? undefined : ctx.version);
-      if (!data || ctx.life.ended) return;
+      const data = await ctx.transport.load(since);
+      if (request < latestResponse || ctx.life.ended) return;
+      latestResponse = request;
+      if (!data) {
+        if (since !== ctx.version) await poll(true);
+        return;
+      }
       ctx.version = data.version;
-      ctx.notes = data.notes as StoredNote[];
+      ctx.savedNotes = data.notes;
+      ctx.draftStore.reconcile(data.notes);
       config.dir = data.root;
       ctx.renderAll();
-    } catch { /* Keep the last notes while the server is unreachable. */ }
+    } catch {
+      // A failed poll cannot replace the last complete snapshot.
+      latestResponse = Math.max(latestResponse, request);
+    }
   }
 
   const errorMessage = (e: unknown) => e instanceof Error ? e.message : String(e);
+  async function refreshOnConflict(error: unknown) {
+    if (error instanceof NoteRequestError && (error.status === 409 || error.status === 404)) await poll(true);
+  }
 
-  async function updateNote(id: string, patch: Partial<Note>) {
-    try { await ctx.transport.update(id, patch); }
-    catch (e) { ctx.toast(ctx.t('updateFailed', { error: errorMessage(e) }), true); return false; }
+  const notes = noteCommands(async ({ kind }, request) => {
+    const ctx = context();
+    try { await request(); }
+    catch (e) {
+      await refreshOnConflict(e);
+      const error = kind === 'setDone' && e instanceof NoteRequestError && e.status === 409
+        ? 'This note changed. Review the latest instruction and try again.' : errorMessage(e);
+      ctx.toast(ctx.t(kind === 'remove' ? 'deleteFailed' : kind === 'message' ? 'sendFailed' : 'updateFailed', { error }), true);
+      return false;
+    }
     await poll(true);
     return true;
-  }
-  async function removeNote(id: string) {
-    try { await ctx.transport.remove(id); }
-    catch (e) { ctx.toast(ctx.t('deleteFailed', { error: errorMessage(e) }), true); return false; }
-    await poll(true);
-    return true;
-  }
-  async function sendMessage(id: string, body: string) {
-    try { await ctx.transport.message(id, body); }
-    catch (e) { ctx.toast(ctx.t('sendFailed', { error: errorMessage(e) }), true); return false; }
-    await poll(true);
-    return true;
-  }
+  });
 
   // Monorepos: every app's notes come back from the store; this app only pins and numbers its own.
-  const pageNotes = (p = ctx.page, a = ctx.app) => ctx.notes.filter(n => n.page === p && (n.app ?? '') === a);
+  const pageNotes = (p = context().page, a = context().app) => context().savedNotes.filter(n => n.page === p && (n.app ?? '') === a);
   const numberOf = (n: Note) => pageNotes(n.page, n.app ?? '').indexOf(n as StoredNote) + 1;
-  const openCount = () => ctx.notes.filter(n => !n.done).length;
+  const openCount = () => context().savedNotes.filter(n => !n.done).length;
 
   // An autofocused field would swallow the single-key shortcuts (C, T, S, N). Only text fields
   // are blurred (a focused menu item keeps focus), and quietly, so an open combobox stays open.
   function releaseTextFocus() {
+    const ctx = context();
     const a = document.activeElement;
     if (a instanceof HTMLElement && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) ctx.shield.quietly(() => a.blur());
   }
 
   function setOpen(v: boolean) {
+    const ctx = context();
+    if (!v && !ctx.work.before('close', () => setOpen(false))) return;
     state.open = v;
     if (v) releaseTextFocus();
     if (!v) { ctx.cancelDraft(); state.mode = 'idle'; state.panel = false; ctx.hideHl(); }
@@ -167,31 +188,38 @@ function core(ctx: Ctx, keyNow: () => string) {
   }
 
   function setMode(m: Mode) {
+    const ctx = context();
+    if (!ctx.work.before('switchMode', () => setMode(m))) return false;
     if (ctx.draft) ctx.cancelDraft();
     if (m !== 'idle' && !state.open) { state.open = true; }
     state.mode = state.mode === m ? 'idle' : m;
     if (state.mode === 'sketch') ctx.startSketch();
     ctx.hideHl(); ctx.persist(); ctx.renderAll();
+    return true;
   }
 
   function renderAll() {
+    const ctx = context();
     if (ctx.life.ended) return;
     checkPage();
-    ctx.renderLauncher(); ctx.renderBar(); ctx.renderPanel(); ctx.syncPanel();
-    ctx.syncLoop(ctx.renderPins());
+    ctx.review.renderScope();
+    ctx.renderLauncher(); ctx.renderBar();
     ctx.syncEditor();
+    ctx.renderPanel(); ctx.syncPanel();
+    ctx.syncLoop(ctx.renderPins());
   }
 
   // A new page key means a new notes file and pin set.
   function checkPage() {
+    const ctx = context();
     const p = keyNow();
     if (p === ctx.page) return false;
+    ctx.work.before('navigate');
     ctx.page = p;
-    if (ctx.draft && !ctx.draft.sketch) ctx.cancelDraft();
     return true;
   }
 
-  return { poll, updateNote, removeNote, sendMessage, pageNotes, numberOf, openCount, releaseTextFocus, setOpen, setMode, renderAll, checkPage };
+  return { poll, notes, pageNotes, numberOf, openCount, releaseTextFocus, setOpen, setMode, renderAll, checkPage };
 }
 
 /** Keep visible pins in place and the agent's live tab address up to date. */
@@ -200,40 +228,49 @@ function startLoop(ctx: Ctx) {
   const navigation = (window as Window & { navigation?: EventTarget }).navigation;
   let hasPins = false;
   let raf = 0;
-  const reposition = () => {
+  let lastScroll = -Infinity;
+  let scrolling = false;
+  const reposition = (event: Event) => {
+    const isScroll = event.type === 'scroll';
+    if (isScroll) lastScroll = performance.now();
+    const rootScroll = isScroll && (event.target === document || event.target === window);
+    scrolling = rootScroll && (!raf || scrolling);
     if (raf || !hasPins && !ctx.draft) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
-      ctx.renderPins();
+      ctx.renderPins(scrolling ? 'scroll' : 'layout');
       if (ctx.draft?.el && !ctx.draft.sketch && !ctx.busy) ctx.showHl(ctx.draft.el, null, ctx.draft.type === 'text' ? 'text' : '');
     });
   };
   life.add(() => cancelAnimationFrame(raf));
   life.on(window, 'scroll', reposition, true);
-  life.on(window, 'resize', () => { reposition(); if (state.panel) ctx.syncPanel(); });
+  life.on(window, 'resize', e => { reposition(e); if (state.panel) ctx.syncPanel(); });
   const stall = {
     probe: () => ctx.transport.config(),
     stalled: () => { console.warn(`[redline] ${ctx.t('tooManyStreams')}`); ctx.toast(ctx.t('tooManyStreams'), true, 20_000); },
   };
   const t = ctx.transport;
   let conn: LiveConnection | null = null, sent = '';
-  const where = (): LiveQuery => ({ page: ctx.page, path: location.pathname + location.search, title: document.title });
+  const where = (): LiveQuery => {
+    const { pathname, search } = currentPageUrl();
+    return { page: ctx.page, path: pathname + search, title: document.title };
+  };
   const feed = ctx.config.live && !inFrame() ? gatedFeed({
     open(up) {
-      const location = where();
-      const c: LiveConnection = t.live(location, {
+      const query = where();
+      const c: LiveConnection = t.live(query, {
         up,
-        ask: a => c.reply(a.req, answer(a, ctx.errors)),
+        ask: a => c.reply(a.req, answer(a, ctx.errors, ctx.bindings)),
       });
-      conn = c; sent = JSON.stringify(location);
+      conn = c; sent = JSON.stringify(query);
       return () => { c.close(); if (conn === c) conn = null; };
     },
     resumed: () => void ctx.poll(), stall,
   }) : null;
   function publishLocation() {
     if (!conn) return;
-    const location = where(), next = JSON.stringify(location);
-    if (next !== sent) { sent = next; conn.moved(location); }
+    const query = where(), next = JSON.stringify(query);
+    if (next !== sent) { sent = next; conn.moved(query); }
   }
   function routeChanged() {
     if (ctx.checkPage()) ctx.renderAll();
@@ -260,7 +297,9 @@ function startLoop(ctx: Ctx) {
     if (hasPins || !navigation) {
       pinsTimer ??= setInterval(() => {
         if (!navigation) routeChanged();
-        if (hasPins) ctx.renderPins();
+        // Scrolling already positions pins. Resample stationary neighbors once
+        // it settles, including controls that did not scroll with the page.
+        if (hasPins && performance.now() - lastScroll > 100) ctx.renderPins('layout');
       }, 500);
     } else {
       clearInterval(pinsTimer);

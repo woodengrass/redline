@@ -34,10 +34,13 @@
     "test:unit": "node --test test/unit/*.test.ts",
     "test:e2e": "npm run build && playwright test",
     "check:docs": "node scripts/check-docs.mjs",
-    "check": "npm run typecheck && npm test && npm run test:e2e",
+    "lint": "ast-grep scan",
+    "test:rules": "ast-grep test --skip-snapshot-tests && ast-grep scan src/client/draft-store.ts src/client/work.ts src/client/transport.ts src/client/disclosure.ts",
+    "check": "npm run typecheck && npm run lint && npm run test:rules && npm test && npm run test:e2e",
     "prepack": "npm run build"
   },
   "devDependencies": {
+    "@ast-grep/cli": "^0.51.3",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@playwright/test": "^1.64.0",
     "@sveltejs/kit": "^2.70.3",

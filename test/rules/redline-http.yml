@@ -1,0 +1,21 @@
+id: redline-http
+invalid:
+  - fetch('/__redline/review')
+  - window.fetch(`${API_BASE}/notes`, options)
+  - fetch(API_BASE + '/submit', options)
+  - new EventSource('/__redline/live')
+  - xhr.open('POST', '/__redline/answer')
+  - 'const request = (url: string) => fetch(url); request("/__redline/submit")'
+  - const request = fetch; request(url)
+  - const request = globalThis['fetch']; request(url)
+  - 'const { fetch: request } = self'
+  - new window.XMLHttpRequest()
+  - 'const { XMLHttpRequest: Request } = document.defaultView!'
+  - const Stream = window[`EventSource`]; new Stream(url)
+  - navigator.sendBeacon(url, body)
+  - 'const { navigator: { sendBeacon } } = window'
+  - navigator['sendBeacon'](url, body)
+  - fetch('/images/logo.png')
+valid:
+  - transport.review.answer(questionId, text)
+  - image.src = '/images/logo.png'
