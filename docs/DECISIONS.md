@@ -128,8 +128,10 @@ Only page bindings resolve locator evidence for previews, pins, outlines and liv
 
 Text, inline declarations and sibling order each restore only what they still own. Plan visible text replacements per text node, with descendants claiming shared nodes first. Leave SVG and hidden descendants alone; use pre-preview text for binding labels, including referenced names, while a preview still owns those writes. An unchanged stack makes no further app DOM writes. Movement, revision fields and summaries share transition-free layout probes.
 
+Comments use the same pick identity and original labels. With no prior binding, a read-only comment can use matching labels and agreement between its saved CSS and XPath positions to locate an identical sibling on reload. This positional fallback never authorizes a DOM edit or overrides evidence from a prior binding.
+
 Normalize changed targets at both store entry points. Capture a requested preview stack, distinguishing a fresh image from a retained or unavailable one. A downloaded version is not an applied view version. Keep completion visible independently of the next waiter.
 
 Use multiline instruction fields and compare picker choices against each target’s original colour, never a mixed or transparent stand-in. Native Popover access belongs to `disclosure.ts`; ast-grep checks method and property names (including destructuring), literal attribute names and selectors. It cannot trace methods supplied under different names, dynamically computed strings, or attributes in raw HTML.
 
-Pin placement hit-tests candidate positions near visible anchors. Sampling protects the nearby controls it detects and can miss very small or narrowly intersecting hit areas; when no clear slot is found, keep the pin or cluster reachable at its fallback position.
+Pin placement hit-tests candidate positions near visible anchors. Ordinary page scroll frames reuse resolved targets and translate the sampled layout while anchors move together and pins still fit. Page reconciliation invalidates the target snapshot; layout refreshes resample nearby controls, including fixed controls after scrolling settles. Sampling can miss small or narrowly intersecting hit areas; when no clear slot is found, keep the pin or cluster reachable at its fallback position.

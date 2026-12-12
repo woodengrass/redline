@@ -116,3 +116,11 @@ Hit-test the candidate positions around visible pins instead of reading every co
 ## L77 — A native picker closing does not confirm its value (2026-12-12)
 
 Chromium can consume Escape keydown and close before Redline sees keyup. When the native picker resets first, it reports the initial swatch; for a transparent selection this is grey. Commit only once a click, Enter or explicit work transition accepts the choice (D84). `review.spec.ts` lets rendering observe the close before releasing Escape and also exercises the trusted native reset on a transparent target.
+
+## L78 — A fresh comment is a pick, even when the page is previewing an edit (2026-12-12)
+
+Using `describe()` alone for a comment recorded preview-owned text as locator evidence and lost the clicked node. Use page bindings to pick and retain the original label; resolve read-only duplicate comments with the D94 positional fallback on reload. `preview.spec.ts` checks the pins and stdio `note_dom` before and after reload, alongside the nested and ARIA-label ownership checks.
+
+## L79 — A scroll frame need not rebind targets or hit-test their neighbors (2026-12-12)
+
+On scroll, unambiguous pin positions can translate with their anchors. Run the preview reconciliation before building the pin snapshot so the first scroll frame can reuse it too. `pins.spec.ts` counts hit tests and locator queries during real scrolling over dense sibling and offscreen controls; `accessibility.spec.ts` still checks that sampled placement keeps Delete clear at 320px.

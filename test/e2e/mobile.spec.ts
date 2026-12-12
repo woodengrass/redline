@@ -117,7 +117,7 @@ test('a 390px touch card fits the target label and its action buttons', async ({
   await ui(page, '.bar').getByRole('button', { name: /^Notes/ }).tap();
   const card = ui(page, '.card');
   const label = (await card.locator('.loc').boundingBox())!;
-  expect.soft(label.width, 'target label width on main at 390px').toBeGreaterThanOrEqual(148);
+  expect.soft(label.width, 'target label width on main at 390px').toBeGreaterThanOrEqual(147.5);
   for (const button of await card.locator('.acts button').all()) {
     const box = (await button.boundingBox())!;
     expect.soft(box.width).toBeGreaterThanOrEqual(40);

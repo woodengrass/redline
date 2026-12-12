@@ -282,6 +282,10 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 @media (hover: none), (pointer: coarse) {
   .card .acts { opacity: 1; }
   .card .acts button { min-width: 40px; min-height: 40px; }
+  @media (max-width: 560px) {
+    .card .top { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 4px; }
+    .card .acts { grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; }
+  }
 }
 
 /* phones: fit everything inside the viewport */

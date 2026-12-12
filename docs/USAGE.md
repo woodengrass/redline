@@ -7,7 +7,7 @@ Last updated: 2026-12-12
 3. **T** suggests replacement text. Enter confirms the edit for a note. **S** draws a sketch: box, arrow, pen or text, with colour and undo. Attach a screenshot if helpful. **N** lists notes; edit, reply, reopen or remove them there.
 4. **Submit** in the toolbar or Notes panel lists how many open notes and pages it will send. It sends the entire app's open notes, regardless of the Notes filter. An unsaved draft blocks submission: Redline focuses it here or offers **Return to draft** if it is on another route. Both buttons are disabled while the agent works. Answer agent questions in the form on the page. Completion shows the agent's message and reloads the page, restoring a comment you started in the meantime. It waits for an in-progress text edit, sketch or revision that cannot be restored.
 
-Select a numbered pin to open its note. Where pins crowd together, a ringed pin shows the number of notes; select it and then choose a note from the list. In a narrow toolbar the modes and review actions can sit on separate rows, with **Notes** and **Close** always together. Select the progress text to read the full agent message.
+Select a numbered pin to open its note. Where pins crowd together, a ringed pin shows the number of notes; select it and then choose a note from the list. In a narrow toolbar the modes and review actions can sit on separate rows, with **Notes** and **Close** always together. On narrow touch screens, note actions sit below the target label so both stay readable and tappable. Select the progress text to read the full agent message.
 
 ## Edit the page directly
 
