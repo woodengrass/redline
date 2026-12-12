@@ -155,10 +155,10 @@ test('the removal menu identifies each point, region and drawing', async ({ page
   await openOverlay(page, f);
   await page.keyboard.press('e');
   const tool = page.getByLabel('Selection tool');
-  await tool.selectOption('Point'); await page.mouse.click(740, 120); await page.mouse.click(740, 250);
-  await tool.selectOption('Region'); await gesture(page, [840, 300], [900, 350]);
-  await tool.selectOption('Arrow'); await gesture(page, [940, 400], [990, 450]);
-  await gesture(page, [1030, 500], [1090, 550]);
+  await tool.selectOption('Point'); await page.mouse.click(930, 120); await page.mouse.click(800, 200);
+  await tool.selectOption('Region'); await gesture(page, [650, 300], [710, 350]);
+  await tool.selectOption('Arrow'); await gesture(page, [500, 400], [550, 450]);
+  await gesture(page, [350, 500], [410, 550]);
   const parts = page.getByLabel('Remove target or drawing');
   await expect(parts.locator('option')).toHaveText(['5 selected', 'Remove: Point 1', 'Remove: Point 2',
     'Remove: Region', 'Remove: Arrow 1', 'Remove: Arrow 2']);
@@ -166,7 +166,7 @@ test('the removal menu identifies each point, region and drawing', async ({ page
   const field = page.getByLabel('Instruction', { exact: true });
   await field.fill('Mark these spots');
   const saved = await recorded(page, () => field.press('Enter'));
-  expect(saved.regions).toEqual([[740, 120, 0, 0], [840, 300, 60, 50]]);
+  expect(saved.regions).toEqual([[930, 120, 0, 0], [650, 300, 60, 50]]);
 });
 
 test('a blank instruction cannot save and Enter explains how to proceed', async ({ page }) => {

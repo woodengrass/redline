@@ -65,3 +65,7 @@ Observe app layout only while live edit mode has element targets. Keep the pendi
 ## D84 — Save one colour edit per native picker adjustment (2026-12-12)
 
 Keep the browser's native picker. Preview intermediate values without saving. Use the picker closing as the save boundary where the browser exposes its open state, and a final `change` otherwise. The saved edit retains the values from before the adjustment.
+
+## D85 — Retargeting suspends the unfinished selection (2026-12-12)
+
+Keep one new-note draft in the tab while editing a saved note. **Update note** and **Cancel** return to that draft. Switching directly between saved notes asks before discarding the current edit.

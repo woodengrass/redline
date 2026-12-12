@@ -16,7 +16,7 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 | Hover, click | See bounds, select the element. Shift/Ctrl/Cmd-click toggles one target. |
 | Drag from outside the selection, or choose **Marquee** and drag | Select fully enclosed elements. Hold Shift to add them. |
 | Choose **Point**, **Region**, **Arrow**, **Line**, **Pen** or **Label** | Click or drag on the page. Type a label and press Enter. Drawings and regions join the current selection. |
-| Type in **Instruction**, Enter or **Save** | One note for the entire selection. Use the selection count menu to remove individual parts. |
+| Type in **Instruction**, Enter or **Save** | One note for the entire selection. Save needs an instruction. Use the selection count menu to remove individual parts by name. Escape returns to the canvas without clearing your selection or instruction. |
 | Double-click a selected element, type, Enter | Replace its text. Escape cancels the replacement. |
 | Drag a selected element; arrow keys; Shift+arrow | Move the selection; nudge 1 px or 10 px. |
 | Drag the corner square | Resize the selection. |
@@ -25,7 +25,7 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 | **Reorder**, drag to a sibling | Move selected siblings together before/after the drop target. |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y on the canvas | Undo or redo a live edit; ordinary typing keeps the field's native undo. |
 
-Changes appear on the real page immediately but do not write source. Each gesture creates a separate item. **Notes** shows before/after values; use the pencil to revise an item, the target button to extend or retarget a comment, or the delete button twice to discard one item and its preview. Pending items reload from markdown; an unfinished selection and its instruction stay in this tab. Closing the toolbar leaves pins and pending previews on the page. If a component disappears, its preview waits until the locator can be resolved again.
+Changes appear on the real page immediately but do not write source. Each gesture creates a separate item. **Notes** shows before/after values; use the pencil to revise an item, the target button to extend or retarget a comment, or the delete button twice to discard one item and its preview. Retargeting shows **Update note** and **Cancel**. Either brings back your previous unfinished selection and instruction. Pending items reload from markdown; unfinished selections stay in this tab. Closing the toolbar leaves pins and pending previews on the page. If a component disappears, its preview waits until the locator can be resolved again.
 
 ## MCP tools
 

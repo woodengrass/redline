@@ -13,7 +13,7 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Long stdio waits keep other tools responsive, send tokened progress and release on cancellation; batches and answers can arrive between calls | `test/unit/mcp.test.ts` |
 | Redirects, cookie headers, compressed pages and streaming SSE | `test/unit/proxy.test.ts` |
 | Markdown round-trip, replies, note tools and attached screenshots | `test/unit/format.test.ts`, `mcp.test.ts` |
-| Compound selection, marquee, regions, label/pen/arrow/line, retargeting, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
+| Compound selection and individual part removal, marquee, points/regions, label/pen/arrow/line, draft-preserving retargeting, instruction validation/focus, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
 | Browser text, colours, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts` |
 | Native colour picker previews the whole selection; closing saves one edit and one screenshot, and cancelling saves nothing | `test/e2e/review.spec.ts` |
 | Pending Next.js edits replay after React hydration | Delayed React hydration in `test/e2e/review.spec.ts`; Chrome 158 on a Next.js 16 dev site |

@@ -26,18 +26,21 @@ export function visualEditor(ctx: Ctx) {
   const menu = h('div', { class: 'edit-menu' });
   const picker = h('select', { 'aria-label': 'Selection tool' });
   const instruction = h('input', { 'aria-label': 'Instruction', placeholder: 'Instruction…' });
-  const noteRow = h('div', { class: 'edit-row' });
   const controls = h('div', { class: 'edit-row' });
   const tools: Tool[] = ['Select', 'Marquee', 'Point', 'Region', 'Arrow', 'Line', 'Pen', 'Label'];
   const option = (tool: Tool) => h('option', { value: tool }, tool);
   picker.append(...tools.map(option));
   const btn = (name: string, fn: () => void) => h('button', { class: 'btn', onclick: fn }, name);
+  const saveButton = btn('Save', () => void saveAnnotation());
+  const clearButton = btn('Clear', () => { if (!saving) { reset(); surface.focus(); } });
+  const noteRow = h('div', { class: 'edit-row' }, instruction, saveButton);
   const parts = h('select', { 'aria-label': 'Remove target or drawing' });
   const toolRow = h('div', { class: 'edit-row' }, picker, parts);
   menu.append(toolRow, noteRow, controls);
   const layer = h('div', { class: 'edit-workspace', hidden: true }, surface, outlines, menu);
   ctx.ui.insertBefore(layer, ctx.el.bar);
   let selection = empty(), active = false, page = '', saving = false;
+  let suspended: Selection | undefined;
   let drag: { start: Point; end: Point; tool: Tool | 'Move' | 'Resize'; hit: HTMLElement | null; points: Point[]; additive: boolean } | undefined;
   let dragNote: Note | undefined;
   let baseline: Change[] = [];
@@ -48,11 +51,26 @@ export function visualEditor(ctx: Ctx) {
   let colourFrame = 0;
   let redo: Note[] = [];
   const key = () => `redline:selection:${ctx.app}:${ctx.page}`;
-  const persist = () => sessionStorage.setItem(key(), JSON.stringify(selection));
+  const persist = () => sessionStorage.setItem(key(), JSON.stringify({ ...selection, suspended }));
   const nodes = () => selection.targets.map(t => resolve(t) as HTMLElement | null);
   const hitAt = (x: number, y: number) => document.elementsFromPoint(x, y).find((n): n is HTMLElement =>
     n instanceof HTMLElement && n !== ctx.host && n !== document.body && n !== document.documentElement) ?? null;
   const count = () => selection.targets.length + selection.regions.length + selection.drawings.length;
+
+  function partNames() {
+    const names = [
+      ...selection.targets.map(t => t.name || t.text || t.tag || 'Element'),
+      ...selection.regions.map(([, , w, h]) => w || h ? 'Region' : 'Point'),
+      ...selection.drawings.map(d => ({ rect: 'Box', arrow: 'Arrow', line: 'Line', pen: 'Pen', text: 'Label' })[d.t]),
+    ];
+    const seen = new Map<string, number>();
+    return names.map(name => {
+      if (names.indexOf(name) === names.lastIndexOf(name)) return name;
+      const number = (seen.get(name) ?? 0) + 1;
+      seen.set(name, number);
+      return `${name} ${number}`;
+    });
+  }
 
   function draw(temporary?: Rect | Drawing) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -101,12 +119,13 @@ export function visualEditor(ctx: Ctx) {
     if (selected && !picker.querySelector('[value=Reorder]')) picker.append(option('Reorder'));
     if (!selected) picker.querySelector('[value=Reorder]')?.remove();
     parts.replaceChildren(h('option', {}, `${count()} selected`));
-    for (const name of [...selection.targets.map(t => t.name || t.text || t.tag || 'Element'), ...selection.regions.map(() => 'Region'), ...selection.drawings.map(d => d.t)])
+    for (const name of partNames())
       parts.append(h('option', {}, `Remove: ${name}`));
     parts.hidden = count() === 0;
-    noteRow.replaceChildren(instruction, btn('Save', () => void saveAnnotation()));
-    noteRow.hidden = !count();
-    instruction.value = selection.body;
+    noteRow.hidden = !count() && !selection.id;
+    if (instruction.value !== selection.body) instruction.value = selection.body;
+    saveButton.textContent = selection.id ? 'Update note' : 'Save';
+    syncSaveButton();
     controls.replaceChildren();
     if (selected && !selection.id) {
       for (const [name, property] of [['Text colour', 'color'], ['Background', 'background-color']] as const) {
@@ -123,14 +142,19 @@ export function visualEditor(ctx: Ctx) {
         controls.append(h('label', {}, input, name));
       }
     }
-    if (count()) controls.append(btn('Clear', () => reset()));
+    if (count() || selection.id) {
+      clearButton.textContent = selection.id ? 'Cancel' : 'Clear';
+      controls.append(clearButton);
+    }
     draw(); place(); persist();
   }
   function reset() {
-    selection = empty(); picker.value = 'Select'; textInput?.remove(); textInput = undefined;
-    render();
+    selection = suspended ?? empty(); suspended = undefined;
+    picker.value = 'Select'; textInput?.remove(); textInput = undefined;
+    if (active) render(); else persist();
   }
   parts.onchange = () => {
+    if (saving) { parts.selectedIndex = 0; return; }
     const i = parts.selectedIndex - 1, nt = selection.targets.length, nr = selection.regions.length;
     if (i < 0) return;
     if (i < nt) selection.targets.splice(i, 1);
@@ -138,8 +162,23 @@ export function visualEditor(ctx: Ctx) {
     else selection.drawings.splice(i - nt - nr, 1);
     render();
   };
-  instruction.oninput = () => { selection.body = instruction.value; persist(); };
-  instruction.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); void saveAnnotation(); } };
+  function syncSaveButton() {
+    saveButton.disabled = saving || !count() || !instruction.value.trim();
+    clearButton.disabled = saving;
+    parts.disabled = saving;
+  }
+  instruction.oninput = () => { selection.body = instruction.value; syncSaveButton(); persist(); };
+  instruction.onkeydown = e => {
+    if (e.isComposing) return;
+    if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) surface.focus(); }
+    if (e.key === 'Enter') { e.preventDefault(); void saveAnnotation(); }
+  };
+  ctx.life.on(window, 'keydown', event => {
+    const e = event as KeyboardEvent;
+    if (active && e.key === 'Escape' && e.repeat && ctx.shadow.activeElement === surface) {
+      e.preventDefault(); e.stopImmediatePropagation();
+    }
+  }, true);
   picker.onchange = () => surface.focus();
 
   function note(type: Note['type'], body: string): Note {
@@ -154,6 +193,7 @@ export function visualEditor(ctx: Ctx) {
   async function save(n: Note) {
     if (saving) return false;
     saving = true; ctx.busy = true; layer.setAttribute('aria-busy', 'true');
+    syncSaveButton();
     disableColours(true);
     try {
       if (n.changes) preview.pending(n);
@@ -165,19 +205,25 @@ export function visualEditor(ctx: Ctx) {
     finally { preview.pending(); saving = false; ctx.busy = false; layer.removeAttribute('aria-busy'); if (active) render(); }
   }
   async function saveAnnotation() {
-    if (colour || !count() || !instruction.value.trim() || saving) return;
+    if (colour || saving) return;
+    if (!instruction.value.trim()) { ctx.toast(ctx.t('writeFirst'), true); return; }
+    if (!count()) return;
+    const draft = selection;
+    const draftPage = ctx.page;
+    instruction.readOnly = true;
     const n = { ...note('comment', instruction.value.trim()), regions: selection.regions, drawings: selection.drawings };
     const { body, targets, regions, drawings, viewport, scroll } = n;
     let ok = false;
     if (selection.id) {
-      saving = true; ctx.busy = true;
+      saving = true; ctx.busy = true; syncSaveButton();
       try {
         const screenshotData = await ctx.shoot({ crop: false, sketch: outlines.querySelector('svg') });
         ok = await ctx.updateNote(selection.id, { body, targets, regions, drawings, viewport, scroll, screenshotData });
       } catch (e) { ctx.toast((e as Error).message, true); }
-      finally { saving = false; ctx.busy = false; }
+      finally { saving = false; ctx.busy = false; syncSaveButton(); }
     } else ok = await save(n);
-    if (ok) { reset(); surface.focus(); }
+    instruction.readOnly = false;
+    if (ok && draft === selection && draftPage === ctx.page) { reset(); if (active) surface.focus(); }
   }
   function changes(property: EditProperty, value: (el: HTMLElement, before: string) => string): Change[] {
     return nodes().flatMap((el, target) => {
@@ -408,7 +454,12 @@ export function visualEditor(ctx: Ctx) {
     active = open; layer.hidden = !active;
     if (page !== ctx.page) { redo = []; page = ctx.page; }
     if (!active) { watchLayout(false); return; }
-    try { selection = JSON.parse(sessionStorage.getItem(key()) ?? 'null') ?? empty(); } catch { selection = empty(); }
+    try {
+      const saved: Selection & { suspended?: Selection } = JSON.parse(sessionStorage.getItem(key()) ?? 'null') ?? empty();
+      const { suspended: previous, ...current } = saved;
+      selection = current;
+      suspended = previous;
+    } catch { selection = empty(); suspended = undefined; }
     surface.focus(); render();
   }
   ctx.life.on(window, 'scroll', () => { if (active) { draw(); place(); } }, true);
@@ -426,12 +477,16 @@ export function visualEditor(ctx: Ctx) {
   }
   ctx.life.add(() => watchLayout(false));
   function editSelection(n: Note) {
+    if (saving || colour) return;
     ctx.togglePanel(false);
     if (!active) ctx.setMode('edit');
+    if (selection.id === n.id) { surface.focus(); return; }
+    if (selection.id && !window.confirm('Discard your changes to the current note and edit another?')) return;
+    if (!selection.id && (count() || selection.body)) suspended = selection;
     selection = { ...empty(), id: n.id, body: n.body, targets: [...n.targets ?? (n.target ? [n.target] : [])], regions: [...n.regions ?? []], drawings: [...n.drawings ?? []] };
     const r = nodes()[0]?.getBoundingClientRect();
     selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : selection.regions[0]?.slice(0, 2) as Point ?? [10, 10];
-    render();
+    picker.value = 'Select'; surface.focus(); render();
   }
   return { syncEditor, editSelection };
 }
