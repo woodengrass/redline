@@ -5,7 +5,7 @@ invalid:
   - location.assign(url)
   - document.location.replace(url)
   - 'const { location: destination } = window; destination.reload()'
-  - 'const { location } = self; location.hash = hash'
+  - 'const { location } = self'
   - const dest = globalThis['location']; dest.href = next
   - document.defaultView?.[`location`].reload()
   - window.location = next

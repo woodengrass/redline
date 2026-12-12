@@ -10,7 +10,9 @@ invalid:
   - button.popovertarget = 'panel'
   - button.setAttribute(`popoverTarget`, 'panel')
   - button.popoverTargetAction = 'hide'
-  - 'const { showPopover: show, hidePopover, togglePopover = fallback } = panel'
+  - 'const { showPopover: show } = panel'
+  - 'const { hidePopover } = panel'
+  - 'const { togglePopover = fallback } = panel'
   - panel['showPopover']()
   - panel.matches(':popover-open')
   - panel.matches(`[popover]`)
