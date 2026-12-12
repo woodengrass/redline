@@ -121,6 +121,8 @@ Chromium can consume Escape keydown and close before Redline sees keyup. When th
 
 Using `describe()` alone for a comment recorded preview-owned text as locator evidence and lost the clicked node. Use page bindings to pick and retain the original label; resolve read-only duplicate comments with the D94 positional fallback on reload. `preview.spec.ts` checks the pins and stdio `note_dom` before and after reload, alongside the nested and ARIA-label ownership checks.
 
+An original label can go away when the app adopts a preview, and both saved positions can go away when HMR removes the first of two identical buttons. Keep recovery scoped to the saved structure and to read-only comments. `preview.spec.ts` exercises both source changes through the browser and checks the resulting pins and `note_dom` after reload.
+
 ## L79 — A scroll frame need not rebind targets or hit-test their neighbors (2026-12-12)
 
 On scroll, unambiguous pin positions can translate with their anchors. Run the preview reconciliation before building the pin snapshot so the first scroll frame can reuse it too. `pins.spec.ts` counts hit tests and locator queries during real scrolling over dense sibling and offscreen controls; `accessibility.spec.ts` still checks that sampled placement keeps Delete clear at 320px.

@@ -33,6 +33,6 @@ export function outline(el: Element): Record<string, unknown> {
 /** The answer to an MCP tool's ask: the console errors this page saw, or the DOM around a note's target now. */
 export function answer(a: LiveQueryRequest, errors: () => string[], bindings: Ctx['bindings']): unknown {
   if (a.kind === 'console') return { errors: errors(), url: currentPageUrl().href };
-  const el = bindings.resolve(bindings.reference(a.target, a.noteId, a.index, a.positional));
+  const el = bindings.resolve(bindings.reference(a.target, a.noteId, a.index, a.readOnlyComment));
   return el ? outline(el) : { missing: true, url: currentPageUrl().href };
 }
