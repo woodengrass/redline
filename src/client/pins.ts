@@ -2,50 +2,65 @@
 
 import type { Note } from '../shared/types.ts';
 import { clip, resolve } from './anchor.ts';
+import { closeDisclosure, initDisclosure, isDisclosureOpen, setDisclosureTarget, toggleFallbackDisclosure } from './disclosure.ts';
 import { esc, h } from './dom.ts';
 import type { Part } from './context.ts';
 
 type Point = { x: number; y: number };
-type Anchor = { note: Note; rect: DOMRect; point: Point };
+type Anchor = { note: Note; rect: DOMRect; points: Point[] };
 type Marker = { point: Point; notes: Note[] };
 const EDGE = 4;
 const GAP = 8;
 const MAX_SEPARATE = 3;
+const CONTROLS = 'a[href], area[href], button, input, select, textarea, summary, iframe, label, audio[controls], video[controls], ' +
+  '[tabindex], [onclick], [contenteditable]:not([contenteditable=false]), ' +
+  '[role~="button"], [role~="link"], [role~="checkbox"], [role~="radio"], [role~="switch"], [role~="slider"], ' +
+  '[role~="menuitem"], [role~="menuitemcheckbox"], [role~="menuitemradio"], [role~="tab"], [role~="option"], [role~="combobox"], [role~="textbox"]';
 
-function pinPoint(rect: DOMRect, fx: number, fy: number, size: number): Point {
+function pinPoints(rect: DOMRect, fx: number, fy: number, size: number): Point[] {
   const x = rect.left + rect.width * Math.max(0, Math.min(fx, 1)) - size / 2;
-  const above = rect.top >= size + GAP + EDGE;
-  const below = rect.bottom <= innerHeight - size - GAP - EDGE;
-  // Short controls often follow their labels or instructions. Use the space below them first.
-  if (below && (!above || rect.height <= 2 * size)) return { x, y: rect.bottom + GAP };
-  if (above) return { x, y: rect.top - size - GAP };
   const y = rect.top + rect.height * Math.max(0, Math.min(fy, 1)) - size / 2;
-  if (rect.right <= innerWidth - size - GAP - EDGE) return { x: rect.right + GAP, y };
-  if (rect.left >= size + GAP + EDGE) return { x: rect.left - size - GAP, y };
-  return { x, y };   // a viewport-filling target has no nearby edge with free space
+  const above = { x, y: rect.top - size - GAP };
+  const below = { x, y: rect.bottom + GAP };
+  // Short controls often follow their labels or instructions. Try below them first.
+  const vertical = rect.height <= 2 * size ? [below, above] : [above, below];
+  const points = vertical.filter(p => p.y >= EDGE && p.y + size <= innerHeight - EDGE);
+  const sides = [{ x: rect.right + GAP, y }, { x: rect.left - size - GAP, y }];
+  points.push(...sides.filter(p => p.x >= EDGE && p.x + size <= innerWidth - EDGE));
+  if (!points.length) points.push({ x, y });   // a viewport-filling target has no nearby edge
+  return points.map(p => ({
+    x: Math.max(EDGE, Math.min(p.x, innerWidth - size - EDGE)),
+    y: Math.max(EDGE, Math.min(p.y, innerHeight - size - EDGE)),
+  }));
 }
 
 function layout(anchors: Anchor[], size: number): Marker[] {
+  if (!anchors.length) return [];
   const pitch = size + 2 * GAP;
   const nearby = (a: Point, b: Point) => Math.abs(a.x - b.x) < pitch && Math.abs(a.y - b.y) < pitch;
+  const controls = Array.from(document.querySelectorAll(CONTROLS)).flatMap(el => Array.from(el.getClientRects()));
+  const clear = (p: Point, rect: DOMRect) =>
+    p.x + size <= rect.left || p.x >= rect.right || p.y + size <= rect.top || p.y >= rect.bottom;
+  const fits = (p: Point, rects: DOMRect[]) => p.x >= EDGE && p.x + size <= innerWidth - EDGE &&
+    p.y >= EDGE && p.y + size <= innerHeight - EDGE && rects.every(r => clear(p, r)) && controls.every(r => clear(p, r));
+  const candidates = ({ points }: Anchor) => points.flatMap(p =>
+    [0, 1, -1, 2, -2].map(offset => ({ x: p.x + offset * pitch, y: p.y })));
   const groups: { point: Point; items: Anchor[] }[] = [];
   for (const anchor of anchors) {
-    const group = groups.find(g => nearby(g.point, anchor.point));
+    const point = candidates(anchor).find(p => fits(p, [anchor.rect])) ?? anchor.points[0]!;
+    const group = groups.find(g => nearby(g.point, point));
     if (group) group.items.push(anchor);
-    else groups.push({ point: anchor.point, items: [anchor] });
+    else groups.push({ point, items: [anchor] });
   }
   const occupied = groups.map(g => g.point);
-  const freeOfTarget = (p: Point, r: DOMRect) =>
-    p.x + size <= r.left || p.x >= r.right || p.y + size <= r.top || p.y >= r.bottom;
   return groups.flatMap(({ point, items }): Marker[] => {
     const cluster = [{ point, notes: items.map(({ note }) => note) }];
-    if (items.length > MAX_SEPARATE) return cluster;
+    const rects = items.map(({ rect }) => rect);
+    if (items.length > MAX_SEPARATE || !fits(point, rects)) return cluster;
     const positions = [point];
-    for (const { point: anchor } of items.slice(1)) {
-      const slot = [0, 1, -1, 2, -2].map(offset => ({ x: anchor.x + offset * pitch, y: anchor.y }))
-        .find(p => p.x >= EDGE && p.x + size <= innerWidth - EDGE &&
-          !occupied.some(q => nearby(p, q)) && !positions.some(q => nearby(p, q)) &&
-          items.every(({ rect }) => freeOfTarget(p, rect)));
+    for (const anchor of items.slice(1)) {
+      const slot = candidates(anchor).find(p =>
+        fits(p, rects) && !occupied.some(q => nearby(p, q)) && !positions.some(q => nearby(p, q)));
       if (!slot) return cluster;
       positions.push(slot);
     }
@@ -58,7 +73,8 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
   const { el, state, config } = ctx;
   const pinEls = new Map<string, HTMLButtonElement>();
   let marked = new Map<string, Note[]>();
-  const picker = h('div', { class: 'pin-picker', popover: 'auto', role: 'group', 'aria-label': 'Notes in this cluster' });
+  const picker = h('div', { id: 'redline-pin-picker', class: 'pin-picker', role: 'group', 'aria-label': 'Notes in this cluster' });
+  initDisclosure(picker, ctx.life);
   el.pins.append(picker);
   let pickerId: string | undefined;
   let pickerContent = '';
@@ -79,7 +95,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
   }
 
   function openNote(id: string) {
-    picker.hidePopover();
+    closeDisclosure(picker, true);
     onPinHover(id, false);
     ctx.focusId = id; state.open = true; state.panel = true;
     ctx.persist(); ctx.renderAll();
@@ -140,6 +156,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
       pickerId = id;
       updatePicker(notes);
       positionPicker(button);
+      toggleFallbackDisclosure(picker, button);
     });
     el.pins.append(button);
     pinEls.set(id, button);
@@ -156,11 +173,8 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
       if (!target) continue;
       const r = target.getBoundingClientRect();
       if ((!r.width && !r.height) || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
-      const { x, y } = pinPoint(r, n.target!.fx ?? 1, n.target!.fy ?? 0, size);
-      anchors.push({ note: n, rect: r, point: {
-        x: Math.max(EDGE, Math.min(x, innerWidth - size - EDGE)),
-        y: Math.max(EDGE, Math.min(y, innerHeight - size - EDGE)),
-      } });
+      const points = pinPoints(r, n.target!.fx ?? 1, n.target!.fy ?? 0, size);
+      anchors.push({ note: n, rect: r, points });
     }
     marked = new Map();
     for (const { point, notes } of layout(anchors, size)) {
@@ -171,14 +185,14 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
       pin.className = `pin ${cluster ? 'cluster' : n.type}${notes.every(item => item.done) ? ' done' : ''}`;
       pin.setAttribute('aria-label', cluster ? `${number} notes` : `Note ${number}`);
       if (pin.textContent !== String(number)) pin.textContent = String(number);
-      pin.popoverTargetElement = cluster ? picker : null;
+      setDisclosureTarget(pin, cluster ? picker : null);
       pin.style.left = `${point.x}px`;
       pin.style.top = `${point.y}px`;
     }
     for (const [id, pin] of pinEls) if (!marked.has(id)) { pin.remove(); pinEls.delete(id); }
-    if (pickerId && picker.matches(':popover-open')) {
+    if (pickerId && isDisclosureOpen(picker)) {
       const notes = marked.get(pickerId);
-      if (!notes || notes.length < 2) picker.hidePopover();
+      if (!notes || notes.length < 2) closeDisclosure(picker);
       else {
         updatePicker(notes);
         positionPicker(pinEls.get(pickerId)!);

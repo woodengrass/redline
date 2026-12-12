@@ -1,6 +1,7 @@
 // The launcher button, the toolbar, the hover highlight, and the panel's footprint.
 
 import { esc, h } from './dom.ts';
+import { closeOpenDisclosure } from './disclosure.ts';
 import { ICON, type Mode, type Part } from './context.ts';
 
 export const barPart: Part<'renderBar' | 'renderLauncher' | 'syncPanel' | 'panelState' | 'showHl' | 'hideHl'> = ctx => {
@@ -14,6 +15,7 @@ export const barPart: Part<'renderBar' | 'renderLauncher' | 'syncPanel' | 'panel
   }
 
   function renderBar() {
+    closeOpenDisclosure(el.bar);
     el.bar.style.display = state.open && state.mode !== 'sketch' ? '' : 'none';
     if (!state.open) return;
     const { t } = ctx;

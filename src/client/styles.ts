@@ -4,10 +4,11 @@ export const CSS = /* css */ `
 /* Never in a printout or a print-to-PDF: !important here beats the host's inline display (shadow context wins for important). */
 @media print { :host, .rl { display: none !important; } }
 * { box-sizing: border-box; }
-/* Theme tokens on the host: a page rule on the host tag, or mount's \`theme\` option, overrides them. */
+/* Theme tokens on the host can be overridden by a page rule on the host tag. */
 :host {
   --ink: #ff2d55; --ink-2: #ff6b85; --bg: #131316; --bg-2: #1c1c21; --bg-3: #26262d;
-  --line: #34343c; --fg: #ececf1; --fg-2: #a3a3ad; --fg-3: #6e6e78; --ok: #3ecf8e;
+  --line: #34343c; --fg: #ececf1; --fg-2: #a3a3ad; --fg-3: #90909a; --ok: #3ecf8e;
+  --on-ink: #151317; --ink-on-white: #c81d42; --done: #6e6e78; --on-done: #fff;
 }
 .rl {
   --pin-size: 24px;
@@ -62,17 +63,20 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .tools .brand svg { width: 15px; height: 15px; }
 .launcher.dragging { opacity: 1; }
 .badge { position: absolute; top: -4px; right: -4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
-  background: var(--ink); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; }
+  background: var(--ink); color: var(--on-ink); font-size: 10.5px; font-weight: 700; display: grid; place-items: center; }
 
 @keyframes rl-spin { to { transform: rotate(360deg); } }
 .review { display: flex; min-width: 0; align-items: center; gap: 2px; }
-.review > button:first-child { flex: none; }
-.bar .progress-toggle { min-width: 0; padding-inline: 5px; }
-.progress-toggle [role=status] { min-width: 0; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.bar .review > button:first-child { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bar .progress-toggle { min-width: calc(4ch + 24px); padding-inline: 5px; }
+.progress-toggle [role=status] { min-width: 4ch; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
 .progress-detail, .pin-picker { color: var(--fg); background: var(--bg); border: 1px solid var(--line);
   border-radius: 9px; box-shadow: 0 8px 24px #0005; pointer-events: auto; }
+[data-disclosure-fallback] { z-index: 5; }
+[data-disclosure-fallback][hidden] { display: none; }
 .progress-detail { width: min(360px, calc(100vw - 24px)); max-height: 45vh; overflow: auto;
   padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.progress-detail[data-disclosure-fallback] { position: fixed; inset: 0; height: max-content; margin: auto; }
 .review-question { position: fixed; bottom: 70px; right: 12px; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; pointer-events: auto; }
 .review-question label { display: block; margin-bottom: 6px; }
 .review-question button { margin-left: 8px; }
@@ -94,22 +98,22 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .bar .sep { flex: none; width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 .bar button { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; color: var(--fg-2); }
 .bar button:hover { background: var(--bg-3); color: var(--fg); }
-.bar button.on { background: var(--ink); color: #fff; }
-.bar button.on kbd { background: rgba(255,255,255,.2); color: #fff; }
+.bar button.on { background: var(--ink); color: var(--on-ink); }
+.bar button.on kbd { background: rgba(255,255,255,.2); color: var(--on-ink); }
 .bar button:disabled { opacity: .4; cursor: default; background: none; color: var(--fg-2); }
 .bar .count { background: var(--bg-3); color: var(--fg); border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 650; }
-.bar button.on .count { background: rgba(255,255,255,.25); }
+.bar button.on .count { background: rgba(255,255,255,.25); color: inherit; }
 
 /* hover highlight */
 .hl { position: fixed; pointer-events: none; border: 2px solid var(--ink); border-radius: 3px; background: rgba(255,45,85,.07);
   box-shadow: 0 0 0 1px rgba(255,255,255,.5); transition: all .05s; }
 .hl.text { border-style: dashed; }
-.hl-label { position: fixed; pointer-events: none; padding: 2px 7px; border-radius: 5px; background: var(--ink); color: #fff;
+.hl-label { position: fixed; pointer-events: none; padding: 2px 7px; border-radius: 5px; background: var(--ink); color: var(--on-ink);
   font: 600 11px ui-monospace, SFMono-Regular, Consolas, monospace; white-space: nowrap; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; }
 
 /* pins */
 .pin { position: fixed; width: var(--pin-size); height: var(--pin-size); padding: 0; border-radius: 12px 12px 12px 2px;
-  background: var(--ink); color: #fff; font-size: 11px; font-weight: 750; display: grid; place-items: center;
+  background: var(--ink); color: var(--on-ink); font-size: 11px; font-weight: 750; display: grid; place-items: center;
   box-shadow: 0 2px 8px rgba(0,0,0,.35), 0 0 0 2px #fff; pointer-events: auto; cursor: pointer; transition: transform .12s; }
 .pin:hover { transform: scale(1.12); }
 .pin.cluster { border-radius: 50%; box-shadow: 0 2px 8px #0005, 0 0 0 2px #fff, 0 0 0 4px var(--ink); }
@@ -118,10 +122,12 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
   padding: 6px 8px; overflow-wrap: anywhere; border-radius: 6px; }
 .pin-picker button:hover, .pin-picker button:focus-visible { background: var(--bg-3); }
 .pin-number { color: var(--ink-2); font-weight: 650; }
-.pin.done { background: #6e6e78; }
+.pin.done { background: var(--done); color: var(--on-done); }
 .pin.resolved { background: var(--ok); color: #0b2a1c; }
-.pin.text::after { content: 'T'; position: absolute; right: -7px; bottom: -6px; font-size: 9px; background: #fff; color: var(--ink); border-radius: 4px; padding: 0 3px; }
-.pin.sketch::after { content: '✎'; position: absolute; right: -7px; bottom: -6px; font-size: 9px; background: #fff; color: var(--ink); border-radius: 4px; padding: 0 3px; }
+.pin.text::after, .pin.sketch::after { position: absolute; right: -7px; bottom: -6px; font-size: 9px;
+  background: #fff; color: var(--ink-on-white); border-radius: 4px; padding: 0 3px; pointer-events: none; }
+.pin.text::after { content: 'T'; }
+.pin.sketch::after { content: '✎'; }
 .tip { position: fixed; max-width: 300px; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line);
   box-shadow: 0 8px 24px rgba(0,0,0,.35); pointer-events: none; font-size: 12.5px; white-space: pre-wrap; }
 .tip .by { margin-bottom: 3px; color: var(--fg-3); font-size: 11px; }
@@ -148,7 +154,7 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .pop footer .btn { white-space: nowrap; }
 .btn { padding: 6px 12px; border-radius: 8px; background: var(--bg-3); color: var(--fg); font-weight: 550; }
 .btn:hover { background: #31313a; }
-.btn.primary { background: var(--ink); color: #fff; }
+.btn.primary { background: var(--ink); color: var(--on-ink); }
 .btn.primary:hover { background: #ff4468; }
 .btn:disabled { opacity: .5; cursor: default; }
 
@@ -161,7 +167,7 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .tools button { padding: 6px 10px; border-radius: 8px; color: var(--fg-2); display: flex; gap: 6px; align-items: center; }
 .tools button:hover { background: var(--bg-3); color: var(--fg); }
 .tools button.on { background: var(--bg-3); color: var(--fg); box-shadow: inset 0 0 0 1px var(--ink); }
-.tools button.done { background: var(--ink); color: #fff; }
+.tools button.done { background: var(--ink); color: var(--on-ink); }
 /* colour: one swatch; the palette folds out under it */
 .tools .colors { position: relative; display: flex; align-items: center; padding: 0 8px; margin: 0 2px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
 .tools button.sw { width: 20px; height: 20px; min-height: 0; padding: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); transition: transform .1s; }
@@ -193,10 +199,10 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .card { position: relative; margin: 6px 0; padding: 10px 12px; border-radius: 10px; background: var(--bg-2); border: 1px solid transparent; }
 .card:hover { border-color: var(--line); }
 .card.focus { border-color: var(--ink); }
-.card.done { opacity: .6; }
+.card.done { background: var(--bg); }
 .card .top { display: flex; align-items: center; gap: 8px; }
-.card .num { width: 20px; height: 20px; flex: none; border-radius: 10px 10px 10px 2px; background: var(--ink); color: #fff; font-size: 10.5px; font-weight: 750; display: grid; place-items: center; }
-.card.done .num { background: #6e6e78; }
+.card .num { width: 20px; height: 20px; flex: none; border-radius: 10px 10px 10px 2px; background: var(--ink); color: var(--on-ink); font-size: 10.5px; font-weight: 750; display: grid; place-items: center; }
+.card.done .num { background: var(--done); color: var(--on-done); }
 .card.resolved { border-color: rgba(62,207,142,.45); }
 .card.resolved .num { background: var(--ok); color: #0b2a1c; }
 .card .acts a.out { padding: 2px 6px; border-radius: 5px; color: var(--fg-2); font-size: 12px; text-decoration: none; }

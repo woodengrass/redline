@@ -3,6 +3,7 @@
 // never sees a pick (picks happen on pointerup, L3).
 
 import { labelFor, textBlockFor } from './anchor.ts';
+import { closeOpenDisclosure } from './disclosure.ts';
 import { isTyping, matchHotkey } from './dom.ts';
 import type { Ctx } from './context.ts';
 
@@ -94,6 +95,7 @@ function onKey(ctx: Ctx, e: KeyboardEvent) {
   const { state } = ctx;
   if (e.defaultPrevented) return;
   if (e.key === 'Escape' && ctx.closeZoom()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (e.key === 'Escape' && closeOpenDisclosure(ctx.shadow, true)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (matchHotkey(e, ctx.config.hotkey)) { e.preventDefault(); e.stopImmediatePropagation(); ctx.setOpen(!state.open); return; }
   if (!state.open || e.ctrlKey && e.key !== 'z' || e.metaKey || e.altKey) return;
   if (ctx.sketchKey(e)) return;
@@ -111,9 +113,7 @@ function onKey(ctx: Ctx, e: KeyboardEvent) {
 
 /** Esc steps back one level: disclosure, draft, mode, panel, overlay. */
 function escape(ctx: Ctx) {
-  const disclosure = ctx.shadow.querySelector<HTMLElement>('[popover]:popover-open');
-  if (disclosure) disclosure.hidePopover();
-  else if (ctx.draft) ctx.cancelDraft();
+  if (ctx.draft) ctx.cancelDraft();
   else if (ctx.state.mode !== 'idle') ctx.setMode('idle');
   else if (ctx.state.panel) ctx.togglePanel(false);
   else ctx.setOpen(false);
