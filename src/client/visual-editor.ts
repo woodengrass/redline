@@ -41,7 +41,7 @@ export function visualEditor(ctx: Ctx) {
   const menu = h('div', { class: 'edit-menu' });
   const grip = ctx.config.draggable ? h('span', { class: 'edit-grip', title: 'Drag editing menu', 'aria-hidden': 'true' }, '⋮⋮') : null;
   const picker = h('select', { 'aria-label': 'Selection tool' });
-  const instruction = h('textarea', { 'aria-label': 'Instruction', placeholder: 'Instruction…', rows: 2 });
+  const instruction = h('textarea', { 'aria-label': 'Instruction', placeholder: 'Instruction…', rows: 1 });
   const controls = h('div', { class: 'edit-row' });
   const tools: Tool[] = ['Select', 'Marquee', 'Point', 'Region', 'Arrow', 'Line', 'Pen', 'Label'];
   const option = (tool: Tool) => h('option', { value: tool }, tool);
@@ -218,7 +218,10 @@ export function visualEditor(ctx: Ctx) {
     parts.hidden = count() === 0;
     const showInstruction = count() > 0 || !!(selection.id || selection.body.trim());
     noteRow.hidden = !showInstruction;
-    if (instruction.value !== selection.body) instruction.value = selection.body;
+    if (instruction.value !== selection.body) {
+      instruction.value = selection.body;
+      syncInstructionRows();
+    }
     saveButton.textContent = selection.id ? 'Update note' : 'Save';
     syncSaveButton();
     controls.replaceChildren();
@@ -263,7 +266,18 @@ export function visualEditor(ctx: Ctx) {
     clearButton.disabled = saving;
     parts.disabled = saving;
   }
-  instruction.oninput = () => { selection.body = instruction.value; syncSaveButton(); persist(); };
+  function syncInstructionRows() {
+    const rows = instruction.value.includes('\n') ? 2 : 1;
+    if (rows === instruction.rows) return false;
+    instruction.rows = rows;
+    return true;
+  }
+  instruction.oninput = () => {
+    selection.body = instruction.value;
+    if (syncInstructionRows()) place();
+    syncSaveButton();
+    persist();
+  };
   instruction.onkeydown = e => {
     if (e.isComposing) return;
     if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) surface.focus(); }

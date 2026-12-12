@@ -73,7 +73,7 @@ A saved anchor can also change when the server normalizes its source path, and a
 
 ## L71 — A draft or focused reply must not freeze Notes (2026-12-12)
 
-Keep the pencil form and unsent replies while updating route actions and displayed revisions. A done toggle races a newer instruction just like Save or Delete. `notes.spec.ts` holds a browser toggle across a second revision and checks that it is rejected. The same suite verifies that Submit's scope matches its draft check, including a suspended retarget on another route.
+Keep the pencil form and unsent replies while updating route actions and displayed revisions. A done toggle races a newer instruction just like Save or Delete. `notes.spec.ts` holds a browser toggle across a second revision and checks that it is rejected. The same suite verifies that Submit's scope matches its draft check, including a suspended retarget on another route. Keep an empty visual instruction field compact: a taller menu can cover the next pick, as the compound selection test in `overlay.spec.ts` showed.
 
 ## L72 — A new wait does not replace the result of the previous round (2026-12-12)
 
