@@ -187,6 +187,42 @@ test('an SVG comment shows a pin and hover outline and resolves in note_dom', as
   });
 });
 
+test('a comment follows the heading under a saved text preview across reload', async ({ page }) => {
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await openEdit(page, (opened.structuredContent as { url: string }).url);
+    const heading = page.locator('section.card h2').first();
+    await expect(heading).toHaveText('Logs');
+    await replaceText(page, heading, 'Recent events');
+    await page.keyboard.press('Escape');
+    const previewed = page.getByRole('heading', { name: 'Recent events' });
+    const note = await comment(page, previewed, 'Explain what counts as recent');
+    for (const phase of ['after save', 'after reload']) {
+      await expect.soft(ui(page, '.pin'), phase).toHaveCount(2, { timeout: 1500 });
+      const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
+      expect.soft(dom.content, phase).toMatchObject([{ text: expect.stringContaining('"text": "Recent events"') }]);
+      if (phase === 'after save') await page.reload();
+    }
+  });
+});
+
+test('a comment on the second identical Publish button keeps its position across reload', async ({ page }) => {
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.sveltekit.url } });
+    await page.goto((opened.structuredContent as { url: string }).url);
+    await ui(page, '.launcher').click();
+    const buttons = page.locator('.publish-actions button');
+    await expect(buttons).toHaveText(['Publish', 'Publish']);
+    const note = await comment(page, buttons.nth(1), 'Explain the second Publish action');
+    for (const phase of ['after save', 'after reload']) {
+      await expect.soft(ui(page, '.pin'), phase).toHaveCount(1, { timeout: 1500 });
+      const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
+      expect.soft(dom.content, phase).toMatchObject([{ text: expect.stringContaining('"index": 1') }]);
+      if (phase === 'after save') await page.reload();
+    }
+  });
+});
+
 test('a legacy positional reorder replays once on reload and leaves the page usable', async ({ page }) => {
   await withClient(async (client, dir) => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
