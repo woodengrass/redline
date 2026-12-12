@@ -100,7 +100,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
 
   function panelDraft() {
     if (revision) return () => { if (!state.panel) togglePanel(true); revision?.focus(); };
-    const note = ctx.notes.find(n => replyDrafts.get(n.id)?.trim());
+    const note = ctx.savedNotes.find(n => replyDrafts.get(n.id)?.trim());
     if (!note) return;
     return () => {
       if (!ctx.pageNotes().includes(note)) state.scope = 'all';
@@ -199,7 +199,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     let armed = false;
     return action(t('delete'), '✕', e => {
       const b = e.currentTarget as HTMLButtonElement;
-      if (armed) { void ctx.removeNote(n.id, n.revision); return; }
+      if (armed) { void ctx.notes.remove(n); return; }
       armed = true; b.textContent = t('deleteConfirm'); b.style.color = '#ff6b85';
       b.setAttribute('aria-label', t('deleteConfirm'));
       setTimeout(() => { armed = false; b.textContent = '✕'; b.style.color = ''; b.setAttribute('aria-label', t('delete')); }, 2500);
@@ -218,7 +218,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
         !here || (!n.whole && tg) || n.regions?.length
           ? action(here ? t('showOnPage') : t('openPage'), here ? '◎' : '↗', () => goTo(n, here)) : null,
         action(n.done ? t('reopen') : t('markDone'), n.done ? '↺' : '✓', () => {
-          void ctx.updateNote(n.id, { done: !n.done, revision: n.revision });
+          void ctx.notes.setDone(n, !n.done);
         }),
         action(t('edit'), '✎', () => editCard(c(), n)),
         deleteButton(n),
@@ -247,7 +247,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
       if (!body || sending.has(n.id)) return;
       sending.add(n.id);
       ta.disabled = send.disabled = true;
-      const sent = await ctx.sendMessage(n.id, body);
+      const sent = await ctx.notes.message(n.id, body);
       if (sent) { replyDrafts.delete(n.id); ta.value = ''; saveReplyDrafts(); }
       sending.delete(n.id);
       ta.disabled = send.disabled = false;
@@ -352,8 +352,8 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
         if (n.screenshot && visualChange && revised?.length && !n.done && ctx.pageNotes().some(note => note.id === n.id)) {
           screenshotData = await ctx.captureRevision({ ...n, changes: revised }).catch(() => undefined);
         }
-        saved = await ctx.updateNote(n.id, { revision: n.revision, body, afterValues, screenshotData, discardEdit });
-        if (saved && discardEdit && !ctx.notes.some(note => note.id === n.id) && replyDrafts.delete(n.id)) saveReplyDrafts();
+        saved = await ctx.notes.revise(n, { body, afterValues, screenshotData, discardEdit });
+        if (saved && discardEdit && !ctx.savedNotes.some(note => note.id === n.id) && replyDrafts.delete(n.id)) saveReplyDrafts();
       } finally {
         editor.saving = false;
         ctx.busy = false;
@@ -388,13 +388,13 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     }
     // Grouped by app + page; in a monorepo other apps' notes are listed too (they open in their own app).
     const key = (n: Note) => `${n.app ?? ''}\u0000${n.page}`, mine = `${ctx.app}\u0000${ctx.page}`;
-    const groups = [...new Set(ctx.notes.filter(visible).map(key))].sort((a, b) => (a === mine ? -1 : b === mine ? 1 : a.localeCompare(b)));
+    const groups = [...new Set(ctx.savedNotes.filter(visible).map(key))].sort((a, b) => (a === mine ? -1 : b === mine ? 1 : a.localeCompare(b)));
     if (!groups.length) listEl.append(h('div', { class: 'empty' }, t('emptyAll')));
     for (const g of groups) {
       const [gApp, gPage] = g.split('\u0000');
       const label = (gApp && gApp !== ctx.app ? `${gApp} · ` : '') + gPage;
       listEl.append(h('div', { class: 'group' }, g === mine ? t('thisPageGroup', { label }) : label));
-      for (const n of ctx.notes.filter(x => key(x) === g && visible(x))) listEl.append(card(n, g === mine));
+      for (const n of ctx.savedNotes.filter(x => key(x) === g && visible(x))) listEl.append(card(n, g === mine));
     }
     return listEl;
   }
@@ -447,7 +447,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
 
   function renderPanel() {
     if (revision) {
-      const note = ctx.notes.find(n => n.id === revision?.id);
+      const note = ctx.savedNotes.find(n => n.id === revision?.id);
       if (!note) revision = undefined;
       else if (state.scope === 'page' && !ctx.pageNotes().includes(note)) {
         state.scope = 'all';

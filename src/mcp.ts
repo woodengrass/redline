@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import type { StoredNote } from './shared/types.ts';
 import { relativeAge } from './shared/age.ts';
 import { headingFor, serializeNote } from './server/format.ts';
-import { createStore, type NotePatch, type Store } from './server/store.ts';
+import { createStore, type Store } from './server/store.ts';
 import { openReview } from './server/handler.ts';
 import { LIVE_TOOLS, liveTools } from './server/mcp-tools.ts';
 import type { ReviewWait } from './server/review.ts';
@@ -12,7 +12,7 @@ export interface Backend {
   /** Where the notes come from, for the agent ("dev server http://…", ".redline/ (markdown)"). */
   label: string;
   list(): Promise<StoredNote[]>;
-  update: Store['update'];
+  agentReply: Store['agentReply'];
   complete: Store['complete'];
   asset(name: string): Promise<{ type: string; data: Buffer } | null>;
 }
@@ -21,7 +21,7 @@ function fileBackend(store: Store): Backend {
   return {
     label: `${store.dir}/ (markdown; no dev server running)`,
     list: store.list,
-    update: store.update,
+    agentReply: store.agentReply,
     complete: store.complete,
     asset: store.asset,
   };
@@ -101,7 +101,7 @@ async function callTool(backend: Backend, name: string, args: Record<string, unk
     return out;
   }
   if (name === 'update_note') {
-    const patch: NotePatch = {};
+    const patch: { reply?: string; done?: boolean } = {};
     if (typeof args.reply === 'string') patch.reply = args.reply.replace(/\s*\n\s*/g, ' ').trim();
     if (typeof args.done === 'boolean') patch.done = args.done;
     if (!Object.keys(patch).length) throw new ToolError('give reply and/or done');
@@ -113,7 +113,7 @@ async function callTool(backend: Backend, name: string, args: Record<string, unk
       const detail = result.matched ? '' : 'Completion skipped: that revision is no longer current or was not in the active batch.\n\n';
       return [{ type: 'text', text: detail + summary(result.note) }];
     }
-    const n = await backend.update(id, patch);
+    const n = await backend.agentReply(id, patch.reply, patch.done === false);
     if (!n) throw new ToolError(`no note with id ${id}`);
     return [{ type: 'text', text: summary(n) }];
   }

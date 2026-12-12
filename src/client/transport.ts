@@ -1,4 +1,4 @@
-import type { NewNoteRequest, NoteUpdateRequest, NotesResponse, StoredNote, Target } from '../shared/types.ts';
+import type { NewNoteRequest, NoteCommand, NotesResponse, Opened, RevisionChanges, StoredNote, Target } from '../shared/types.ts';
 import { API_BASE } from '../shared/types.ts';
 import type { OverlayConfig } from './options.ts';
 
@@ -19,8 +19,33 @@ export class NoteRequestError extends Error {
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const r = await fetch(API_BASE + path, { method, headers: { 'content-type': 'application/json', 'x-redline': '1' }, body: body ? JSON.stringify(body) : undefined });
-  if (!r.ok) throw new NoteRequestError(r.status, (await r.json().catch(() => ({}))).error ?? r.statusText);
+  if (!r.ok) {
+    const message = r.headers.get('content-type')?.includes('application/json') ? (await r.json()).error : await r.text();
+    throw new NoteRequestError(r.status, message || r.statusText);
+  }
   return r.json();
+}
+
+function send(command: NoteCommand) {
+  if (command.kind === 'message' || command.kind === 'reply') {
+    const { id, kind, ...body } = command;
+    return api('PATCH', `/notes/${id}`, body);
+  }
+  const { id, revision } = command.opened;
+  if (command.kind === 'remove') return api('DELETE', `/notes/${id}`, { revision });
+  const changes = command.kind === 'setDone' ? { done: command.done } : command.changes;
+  return api('PATCH', `/notes/${id}`, { ...changes, revision });
+}
+
+export function noteCommands(run: (command: NoteCommand, request: () => Promise<unknown>) => Promise<boolean>) {
+  const execute = (command: NoteCommand) => run(command, () => send(command));
+  return {
+    setDone: (opened: Opened, done: boolean) => execute({ kind: 'setDone', opened, done }),
+    revise: (opened: Opened, changes: RevisionChanges) => execute({ kind: 'revise', opened, changes }),
+    remove: (opened: Opened) => execute({ kind: 'remove', opened }),
+    message: (id: string, body: string) => execute({ kind: 'message', id, message: { body } }),
+    reply: (id: string, reply: string) => execute({ kind: 'reply', id, reply }),
+  };
 }
 
 export const transport = {
@@ -36,9 +61,11 @@ export const transport = {
     return data;
   },
   create: (req: NewNoteRequest) => api<StoredNote>('POST', '/notes', req),
-  update: (id: string, patch: NoteUpdateRequest) => api('PATCH', `/notes/${id}`, patch),
-  remove: (id: string, revision: string) => api('DELETE', `/notes/${id}`, { revision }),
-  message: (id: string, body: string) => api('PATCH', `/notes/${id}`, { message: { body } }),
+  review: {
+    status: () => api<{ state: string; message: string; queued: boolean; question: string; questionId?: string; revision: number }>('GET', '/review'),
+    submit: () => api('POST', '/submit', {}),
+    answer: (questionId: string, answer: string) => api('POST', '/answer', { questionId, answer }),
+  },
   assetUrl: (rel: string) => `${API_BASE}/assets/${rel.split('/').pop()}`,
   live(q: LiveQuery, on: LiveHandlers): LiveConnection {
     let id = '';

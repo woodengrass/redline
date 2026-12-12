@@ -89,7 +89,15 @@ export interface NewNoteRequest {
   sketch?: string;          // raw SVG
 }
 
-export type NoteUpdateRequest = Partial<Note> & { revision?: string; afterValues?: string[]; screenshotData?: string; discardEdit?: boolean };
+export type Opened = Pick<StoredNote, 'id' | 'revision'>;
+export type RevisionChanges = Partial<Pick<Note, 'body' | 'to' | 'targets' | 'regions' | 'drawings' | 'scroll' | 'viewport'>> &
+  { afterValues?: string[]; screenshotData?: string; discardEdit?: boolean; done?: boolean; message?: NoteMessage; reply?: string };
+export type NoteCommand =
+  | { kind: 'setDone'; opened: Opened; done: boolean }
+  | { kind: 'revise'; opened: Opened; changes: RevisionChanges }
+  | { kind: 'remove'; opened: Opened }
+  | { kind: 'reply'; id: string; reply: string }
+  | { kind: 'message'; id: string; message: NoteMessage };
 
 export interface NotesResponse {
   version: string;

@@ -1,4 +1,4 @@
-import type { Note, NoteUpdateRequest, StoredNote } from '../shared/types.ts';
+import type { Note, StoredNote } from '../shared/types.ts';
 
 import { pageKey } from '../shared/page.ts';
 import { launcherPlace, launcherVars } from '../shared/place.ts';
@@ -7,7 +7,7 @@ import { h, inFrame, Life, storage } from './dom.ts';
 import { captureErrors } from './errors.ts';
 import { shieldApp } from './shield.ts';
 import { CSS } from './styles.ts';
-import { transport, NoteRequestError, type LiveConnection, type LiveQuery } from './transport.ts';
+import { transport, noteCommands, NoteRequestError, type LiveConnection, type LiveQuery } from './transport.ts';
 import { gatedFeed } from './feed.ts';
 import { answer } from './live.ts';
 import { ICON, type Ctx, type Layers, type Mode, type ViewState } from './context.ts';
@@ -58,7 +58,7 @@ export async function mount() {
     app: config.app ?? '',
     errors, t, ns,
     shoot: mark => builtInShot(host, mark),
-    state, notes: [] as StoredNote[], version: '', draft: null, page: keyNow(), focusId: null, busy: false,
+    state, savedNotes: [] as StoredNote[], version: '', draft: null, page: keyNow(), focusId: null, busy: false,
     persist: () => store.saveSession({ open: state.open, mode: state.mode, panel: state.panel, scope: state.scope, showDone: state.showDone }),
   } as Partial<Ctx> as Ctx;
 
@@ -128,7 +128,7 @@ function core(ctx: Ctx, keyNow: () => string) {
         return;
       }
       ctx.version = data.version;
-      ctx.notes = data.notes;
+      ctx.savedNotes = data.notes;
       config.dir = data.root;
       ctx.renderAll();
     } catch {
@@ -142,36 +142,23 @@ function core(ctx: Ctx, keyNow: () => string) {
     if (error instanceof NoteRequestError && (error.status === 409 || error.status === 404)) await poll(true);
   }
 
-  async function updateNote(id: string, patch: NoteUpdateRequest) {
-    try { await ctx.transport.update(id, patch); }
+  const notes = noteCommands(async ({ kind }, request) => {
+    try { await request(); }
     catch (e) {
       await refreshOnConflict(e);
-      const toggle = patch.done !== undefined && patch.body === undefined;
-      const error = toggle && e instanceof NoteRequestError && e.status === 409
+      const error = kind === 'setDone' && e instanceof NoteRequestError && e.status === 409
         ? 'This note changed. Review the latest instruction and try again.' : errorMessage(e);
-      ctx.toast(ctx.t('updateFailed', { error }), true);
+      ctx.toast(ctx.t(kind === 'remove' ? 'deleteFailed' : kind === 'message' ? 'sendFailed' : 'updateFailed', { error }), true);
       return false;
     }
     await poll(true);
     return true;
-  }
-  async function removeNote(id: string, revision: string) {
-    try { await ctx.transport.remove(id, revision); }
-    catch (e) { await refreshOnConflict(e); ctx.toast(ctx.t('deleteFailed', { error: errorMessage(e) }), true); return false; }
-    await poll(true);
-    return true;
-  }
-  async function sendMessage(id: string, body: string) {
-    try { await ctx.transport.message(id, body); }
-    catch (e) { ctx.toast(ctx.t('sendFailed', { error: errorMessage(e) }), true); return false; }
-    await poll(true);
-    return true;
-  }
+  });
 
   // Monorepos: every app's notes come back from the store; this app only pins and numbers its own.
-  const pageNotes = (p = ctx.page, a = ctx.app) => ctx.notes.filter(n => n.page === p && (n.app ?? '') === a);
+  const pageNotes = (p = ctx.page, a = ctx.app) => ctx.savedNotes.filter(n => n.page === p && (n.app ?? '') === a);
   const numberOf = (n: Note) => pageNotes(n.page, n.app ?? '').indexOf(n as StoredNote) + 1;
-  const openCount = () => ctx.notes.filter(n => !n.done).length;
+  const openCount = () => ctx.savedNotes.filter(n => !n.done).length;
 
   // An autofocused field would swallow the single-key shortcuts (C, T, S, N). Only text fields
   // are blurred (a focused menu item keeps focus), and quietly, so an open combobox stays open.
@@ -229,7 +216,7 @@ function core(ctx: Ctx, keyNow: () => string) {
     return true;
   }
 
-  return { poll, updateNote, removeNote, sendMessage, pageNotes, numberOf, openCount, releaseTextFocus, setOpen, setMode, renderAll, checkPage };
+  return { poll, notes, pageNotes, numberOf, openCount, releaseTextFocus, setOpen, setMode, renderAll, checkPage };
 }
 
 /** Keep visible pins in place and the agent's live tab address up to date. */

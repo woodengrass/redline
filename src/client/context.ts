@@ -2,14 +2,14 @@
 // keys). Each part is a function `(ctx) => { its actions }`; mount() assigns them all onto ctx,
 // so a part calls another through ctx and never imports it.
 
-import type { Note, NoteType, NoteUpdateRequest, StoredNote, Target } from '../shared/types.ts';
+import type { Note, NoteType, StoredNote, Target } from '../shared/types.ts';
 import type { Life, Store } from './dom.ts';
 import type { Shield } from './shield.ts';
 import type { Mark } from './capture.ts';
 import type { SketchLayer } from './sketch.ts';
 import type { OverlayConfig } from './options.ts';
 import type { Translate } from './strings.ts';
-import type { transport } from './transport.ts';
+import type { noteCommands, transport } from './transport.ts';
 
 export interface ToastAction { label: string; title?: string; primary?: boolean; onClick(): void }
 export type Mode = 'idle' | 'text' | 'comment' | 'sketch' | 'edit';
@@ -53,7 +53,7 @@ export interface Ctx {
 
   /* changing state */
   state: ViewState;
-  notes: StoredNote[];
+  savedNotes: StoredNote[];
   version: string;
   draft: Draft | null;
   page: string;
@@ -80,9 +80,7 @@ export interface Ctx {
   numberOf(n: Note): number;
   openCount(): number;
   /** Store calls from the UI: toast on failure, reload on success. */
-  updateNote(id: string, patch: NoteUpdateRequest): Promise<boolean>;
-  removeNote(id: string, revision: string): Promise<boolean>;
-  sendMessage(id: string, body: string): Promise<boolean>;
+  notes: ReturnType<typeof noteCommands>;
 
   /* toast.ts */
   /** Returns close. With `actions` (v7): clickable, 8 s by default, paused on hover, with ✕. */

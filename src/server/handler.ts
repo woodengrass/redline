@@ -1,6 +1,6 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { cleanPatch, RevisionConflict, type Store } from './store.ts';
+import { parseCommand, RevisionConflict, type Store } from './store.ts';
 import { json, readBody } from './http.ts';
 import { appOf, normaliseSource } from './root.ts';
 import { liveHub } from './live.ts';
@@ -45,13 +45,12 @@ export async function openReview(address: string, root: string, cwd: string, sto
       const body = JSON.parse(await readBody(req) || '{}');
       const id = /^\/notes\/([a-z0-9]+)$/.exec(route)?.[1];
       try {
-        if (id && req.method === 'PATCH') {
-          const patch = cleanPatch(body);
-          if (patch.done !== undefined && !patch.revision) throw new RevisionConflict();
-          normaliseTargets(patch.targets ?? []);
-          const n = await store.update(id, patch); return json(res, n ? 200 : 404, n);
+        if (id && (req.method === 'PATCH' || req.method === 'DELETE')) {
+          const command = parseCommand(id, req.method, body);
+          if (command.kind === 'revise') normaliseTargets(command.changes.targets ?? []);
+          const n = await store.execute(command);
+          return json(res, n ? 200 : 404, command.kind === 'remove' ? {} : n);
         }
-        if (id && req.method === 'DELETE') return json(res, await store.remove(id, cleanPatch(body).revision) ? 200 : 404, {});
       } catch (error) {
         if (error instanceof RevisionConflict) return json(res, 409, { error: error.message });
         throw error;

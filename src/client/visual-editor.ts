@@ -11,10 +11,10 @@ type Tool = 'Select' | 'Marquee' | 'Point' | 'Region' | 'Arrow' | 'Line' | 'Pen'
 type Point = [number, number];
 type Movement = { change: Change; after(dx: number, dy: number): string };
 const arrows: Partial<Record<string, Point>> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-interface Selection {
-  targets: Target[]; regions: Rect[]; drawings: Drawing[]; body: string; anchor: Point; id?: string;
-  menuPosition?: Point; revision?: string;
-}
+type Selection = {
+  targets: Target[]; regions: Rect[]; drawings: Drawing[]; body: string; anchor: Point;
+  menuPosition?: Point;
+} & (Pick<StoredNote, 'id' | 'revision'> | { id?: never; revision?: never });
 type SavedSelection = Selection & { suspended?: Selection; url?: string };
 interface ColourAdjustment {
   input: HTMLInputElement; note: Note; before: Change[]; cancelled: boolean;
@@ -339,11 +339,11 @@ export function visualEditor(ctx: Ctx) {
     const { body, targets, regions, drawings, viewport, scroll } = n;
     let ok = false;
     const id = draft.id;
-    if (id) {
+    if (draft.id) {
       startSave();
       try {
         const screenshotData = await ctx.shoot({ crop: false, sketch: outlines.querySelector('svg') });
-        ok = await ctx.updateNote(id, { revision: draft.revision, body, targets, regions, drawings, viewport, scroll, screenshotData, done: false });
+        ok = await ctx.notes.revise(draft, { body, targets, regions, drawings, viewport, scroll, screenshotData, done: false });
       } catch (e) { ctx.toast((e as Error).message, true); }
       finally { endSave(); }
     } else ok = await save(n);
@@ -511,7 +511,7 @@ export function visualEditor(ctx: Ctx) {
       if (n) {
         startSave();
         try {
-          if (await ctx.removeNote(n.id, n.revision)) {
+          if (await ctx.notes.remove(n)) {
             redo.push(n);
             render();
           }
@@ -652,7 +652,7 @@ export function visualEditor(ctx: Ctx) {
     preview.reconcile();
     if (checkedVersion !== ctx.version && ctx.version) {
       checkedVersion = ctx.version;
-      const present = new Set(ctx.notes.filter(n => (n.app ?? '') === ctx.app).map(n => n.id));
+      const present = new Set(ctx.savedNotes.filter(n => (n.app ?? '') === ctx.app).map(n => n.id));
       for (const storageKey of selectionKeys()) {
         const saved = readSelection(storageKey);
         if (!saved.id || present.has(saved.id)) continue;

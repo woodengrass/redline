@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pageSlug, parsePage, serializePage } from '../../src/server/format.ts';
-import { cleanPatch, createStore } from '../../src/server/store.ts';
+import { cleanPatch, createStore, parseCommand } from '../../src/server/store.ts';
 import { normaliseSource } from '../../src/server/root.ts';
 import type { Note } from '../../src/shared/types.ts';
 
@@ -58,9 +58,9 @@ test('retargeting labels a retained screenshot until a fresh capture replaces it
   const target = { testid: 'save' };
   const { id, revision } = await store.create({ note: base({ target, targets: [target] }), screenshot });
   const targets = [{ testid: 'delete' }];
-  await store.update(id, { targets, revision });
+  await store.execute({ kind: 'revise', opened: { id, revision }, changes: { targets } });
   assert.equal((await store.list())[0].screenshotOriginal, true);
-  await store.update(id, { targets, revision: (await store.list())[0].revision, screenshotData: 'data:image/png;base64,Yg==' });
+  await store.execute({ kind: 'revise', opened: (await store.list())[0], changes: { targets, screenshotData: 'data:image/png;base64,Yg==' } });
   assert.equal((await store.list())[0].screenshotOriginal, undefined);
 });
 
@@ -70,8 +70,8 @@ test('a fresh screenshot after discard supersedes the original edit image', asyn
   const store = createStore({ root });
   const { id, revision } = await store.create({ note: base({ type: 'edit', messages: [{ body: 'Keep' }],
     changes: [{ target: 0, property: 'text', before: 'Save', after: 'Send' }] }), screenshot: 'data:image/png;base64,YQ==' });
-  const discarded = await store.update(id, { revision, afterValues: ['Save'], discardEdit: true });
-  await store.update(id, { revision: discarded!.revision, targets: [{ testid: 'delete' }], screenshotData: 'data:image/png;base64,Yg==' });
+  const discarded = await store.execute({ kind: 'revise', opened: { id, revision }, changes: { afterValues: ['Save'], discardEdit: true } });
+  await store.execute({ kind: 'revise', opened: discarded!, changes: { targets: [{ testid: 'delete' }], screenshotData: 'data:image/png;base64,Yg==' } });
   assert.equal((await store.list())[0].screenshotOriginal, undefined);
 });
 
@@ -110,16 +110,16 @@ test('store: create, update keeps concurrent edits, remove cleans up', async () 
   // an agent closes note a by hand
   const md = await fs.readFile(file, 'utf8');
   await fs.writeFile(file, md.replace(/^### \[ \]/m, '### [x]').replace('One\n', 'One\n\n> fixed\n'));
-  await store.update(b.id, { body: 'Two, edited', revision: b.revision });
+  await store.execute({ kind: 'revise', opened: b, changes: { body: 'Two, edited' } });
   const all = await store.list();
   assert.equal(all.find(n => n.id === a.id)!.done, true);
   assert.equal(all.find(n => n.id === a.id)!.reply, 'fixed');
   assert.equal(all.find(n => n.id === b.id)!.body, 'Two, edited');
   assert.match(await fs.readFile(path.join(root, '.redline/INDEX.md'), 'utf8'), /\| `\/` \| 1 \| 1 \|/);
   assert.ok(await fs.stat(path.join(root, `.redline/assets/${a.id}.png`)));
-  await store.remove(a.id, a.revision);
+  await store.execute({ kind: 'remove', opened: a });
   await assert.rejects(fs.stat(path.join(root, `.redline/assets/${a.id}.png`)));
-  await store.remove(b.id, all.find(n => n.id === b.id)!.revision);
+  await store.execute({ kind: 'remove', opened: all.find(n => n.id === b.id)! });
   await assert.rejects(fs.stat(file));
 });
 
@@ -134,8 +134,8 @@ test('store: a message patch appends to the thread; the page sets body and kind 
   assert.deepEqual(cleanPatch({ message: 'not an object' }), {});
   assert.equal(cleanPatch({ message: { body: 'x'.repeat(5000) } }).message!.body.length, 4000);
 
-  await store.update(n.id, cleanPatch({ message: { body: 'Bigger please' } }));
-  await store.update(n.id, cleanPatch({ message: { body: 'Done, 20px now', kind: 'agent' }, done: true }));
+  await store.execute(parseCommand(n.id, 'PATCH', { message: { body: 'Bigger please' } }));
+  await store.execute(parseCommand(n.id, 'PATCH', { message: { body: 'Done, 20px now', kind: 'agent' }, done: true, revision: n.revision }));
   const [got] = await store.list();
   assert.deepEqual(got.messages!.map(m => [m.body, m.kind]), [['Bigger please', 'reviewer'], ['Done, 20px now', 'agent']]);
   assert.match(got.messages![0].at!, /^\d{4}-\d\d-\d\d \d\d:\d\d$/);   // stamped by the store
@@ -157,7 +157,7 @@ test('store: reads always see all the notes during a page rewrite', async t => {
   const counts: number[] = [];
   for (let i = 0; i < 30; i++) {
     await Promise.all([
-      store.update(notes[0].id, { reply: `Progress ${i}` }),
+      store.execute({ kind: 'reply', id: notes[0].id, reply: `Progress ${i}` }),
       (async () => { for (let j = 0; j < 6; j++) counts.push((await store.list()).length); })(),
     ]);
   }

@@ -202,7 +202,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
   }
 
   function onPinHover(id: string, on: boolean) {
-    const n = ctx.notes.find(x => x.id === id);
+    const n = ctx.savedNotes.find(x => x.id === id);
     if (!on || !n) { el.tip.style.display = 'none'; if (!ctx.draft) ctx.hideHl(); return; }
     const target = targetOf(n);
     if (target && !ctx.draft) ctx.showHl(target, null);

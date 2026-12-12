@@ -6,7 +6,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { Note, NewNoteRequest, NoteMessage, StoredNote } from '../shared/types.ts';
+import type { Note, NewNoteRequest, NoteCommand, NoteMessage, RevisionChanges, StoredNote } from '../shared/types.ts';
 import { pageFile, parsePage, serializeIndex, serializePage } from './format.ts';
 import { equivalent, revisedChanges } from '../shared/changes.ts';
 
@@ -15,7 +15,7 @@ export interface StoreOptions {
   dir?: string;     // folder for notes, relative to root (default .redline)
 }
 
-export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to' | 'targets' | 'regions' | 'drawings' | 'scroll' | 'viewport'>> & { revision?: string; message?: NoteMessage; afterValues?: string[]; screenshotData?: string; discardEdit?: boolean };
+type NotePatch = RevisionChanges & { revision?: string };
 
 export class RevisionConflict extends Error {
   constructor() { super('This note changed while it was open. Close the editor and reopen it to work from the latest version.'); }
@@ -40,6 +40,19 @@ export function cleanPatch(p: unknown): NotePatch {
   if (Array.isArray(src.scroll) && src.scroll.length === 2 && src.scroll.every(Number.isFinite)) out.scroll = [src.scroll[0], src.scroll[1]];
   if (Array.isArray(src.viewport) && src.viewport.length === 3 && src.viewport.every(Number.isFinite)) out.viewport = [src.viewport[0], src.viewport[1], src.viewport[2]];
   return out;
+}
+
+export function parseCommand(id: string, method: 'DELETE' | 'PATCH', input: unknown): NoteCommand {
+  const { revision, message, reply, done, ...changes } = cleanPatch(input);
+  if (method === 'PATCH' && done === undefined && !Object.keys(changes).length) {
+    if (message) return { kind: 'message', id, message };
+    if (reply !== undefined) return { kind: 'reply', id, reply };
+  }
+  if (!revision) throw new RevisionConflict();
+  const opened = { id, revision };
+  if (method === 'DELETE') return { kind: 'remove', opened };
+  if (done !== undefined && !message && reply === undefined && !Object.keys(changes).length) return { kind: 'setDone', opened, done };
+  return { kind: 'revise', opened, changes: { ...changes, done, message, reply } };
 }
 
 /** Note ids are lowercase base36, 4–24 chars; the API routes on it. */
@@ -244,14 +257,48 @@ export function createStore(opts: StoreOptions) {
       });
     },
 
-    update(id: string, patch: NotePatch): Promise<StoredNote | null> {
+    execute(command: NoteCommand) {
+      return mutate(command);
+    },
+
+    agentReply(id: string, reply?: string, reopen = false) {
+      return mutate({ kind: 'agent', id, reply, reopen });
+    },
+
+    assetPath,
+
+    async asset(name: string) {
+      const file = assetPath(name);
+      if (!file) return null;
+      try { return { type: name.endsWith('.svg') ? 'image/svg+xml' : 'image/png', data: await fs.readFile(file) }; }
+      catch { return null; }
+    },
+  };
+
+  function mutate(command: NoteCommand | { kind: 'agent'; id: string; reply?: string; reopen: boolean }) {
       return serial(async () => {
-        const hit = await findNote(id);
+        const hit = await findNote('opened' in command ? command.opened.id : command.id);
         if (!hit) return null;
         const n = hit.notes[hit.i];
-        const updatesInstruction = patch.body !== undefined || patch.to !== undefined || patch.targets || patch.regions ||
-          patch.drawings || patch.afterValues || patch.discardEdit || patch.screenshotData !== undefined || patch.viewport || patch.scroll;
-        if ((updatesInstruction || patch.revision !== undefined) && patch.revision !== revisionOf(n)) throw new RevisionConflict();
+        if ('opened' in command && command.opened.revision !== revisionOf(n)) throw new RevisionConflict();
+        switch (command.kind) {
+          case 'remove': hit.notes.splice(hit.i, 1); await removeAssets(n); break;
+          case 'setDone': n.done = command.done; break;
+          case 'message': n.messages = [...(n.messages ?? []), withTime(command.message)]; break;
+          case 'reply': n.reply = command.reply; break;
+          case 'agent':
+            if (command.reply !== undefined) n.reply = command.reply;
+            if (command.reopen) n.done = false;
+            break;
+          case 'revise': await revise(n, hit.notes, command.changes); break;
+        }
+        await writeFile(hit.file, hit.notes);
+        await writeIndex();
+        return stored(n, hit.file);
+      });
+  }
+
+  async function revise(n: Note, notes: Note[], patch: RevisionChanges) {
         const before = instruction(n);
         if (patch.afterValues) {
           if (n.type !== 'edit' || n.changes?.length !== patch.afterValues.length)
@@ -263,7 +310,7 @@ export function createStore(opts: StoreOptions) {
               n.type = 'comment'; n.done = true; delete n.changes;
               if (n.screenshot) n.screenshotOriginal = true;
             } else {
-              hit.notes.splice(hit.i, 1);
+              notes.splice(notes.indexOf(n), 1);
               await removeAssets(n);
             }
           } else {
@@ -276,7 +323,6 @@ export function createStore(opts: StoreOptions) {
           }
         }
         if (typeof patch.body === 'string') n.body = patch.body;
-        if (typeof patch.reply === 'string') n.reply = patch.reply;
         if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
         if (n.type === 'comment') {
           const original = JSON.stringify(selection(n));
@@ -293,36 +339,9 @@ export function createStore(opts: StoreOptions) {
           delete n.previewFinished;
         }
         if (typeof patch.done === 'boolean') n.done = patch.done;
-        if (patch.message) n.messages = [...(Array.isArray(n.messages) ? n.messages : []), withTime(patch.message)];
-        await writeFile(hit.file, hit.notes);
-        await writeIndex();
-        return stored(n, hit.file);
-      });
-    },
-
-    remove(id: string, revision: string | undefined): Promise<boolean> {
-      return serial(async () => {
-        const hit = await findNote(id);
-        if (!hit) return false;
-        const n = hit.notes[hit.i];
-        if (revision !== revisionOf(n)) throw new RevisionConflict();
-        hit.notes.splice(hit.i, 1);
-        await removeAssets(n);
-        await writeFile(hit.file, hit.notes);
-        await writeIndex();
-        return true;
-      });
-    },
-
-    assetPath,
-
-    async asset(name: string) {
-      const file = assetPath(name);
-      if (!file) return null;
-      try { return { type: name.endsWith('.svg') ? 'image/svg+xml' : 'image/png', data: await fs.readFile(file) }; }
-      catch { return null; }
-    },
-  };
+        if (patch.reply !== undefined) n.reply = patch.reply;
+        if (patch.message) n.messages = [...(n.messages ?? []), withTime(patch.message)];
+  }
   return store;
 }
 

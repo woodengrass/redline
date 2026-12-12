@@ -38,6 +38,101 @@ async function seed(page: Page, override: Partial<NewNoteRequest['note']>, scree
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=';
 const editTarget = { testid: 'agent-save', selector: '[data-testid="agent-save"]' };
 
+async function holdRequest(page: Page, path: string) {
+  let intercepted!: () => void, release!: () => void;
+  const reached = new Promise<void>(resolve => { intercepted = resolve; });
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**/__redline/${path}`, async route => {
+    intercepted();
+    await held;
+    await route.continue();
+  }, { times: 1 });
+  const response = page.waitForResponse(r => r.url().endsWith(`/__redline/${path}`));
+  return { reached, release, response };
+}
+
+for (const action of ['Mark done', 'Reopen', 'Save changes', 'Discard edit', 'Delete']) {
+  test(`held ${action} cannot change another tab’s newer instruction`, async ({ page, context }) => {
+    await review(page, async () => {
+      const n = await seed(page, { type: 'edit', target: editTarget, targets: [editTarget],
+        changes: [{ target: 0, property: 'width', before: '90px', after: '100px' }] });
+      const other = await context.newPage();
+      await other.goto(page.url());
+      await ui(other, '.launcher').click();
+      for (const tab of [page, other]) {
+        await openNotes(tab);
+        await notes(tab).getByLabel(/Show done/).check();
+      }
+      if (action === 'Reopen') {
+        await notes(page).getByTitle('Mark done').click();
+        await expect(notes(page).getByTitle('Reopen')).toBeVisible();
+      }
+      const held = await holdRequest(page, `notes/${n.id}`);
+      const editing = action === 'Save changes' || action === 'Discard edit';
+      try {
+        if (editing) {
+          await notes(page).getByTitle('Edit', { exact: true }).click();
+          await page.getByLabel('Note text').fill('Still mine');
+          if (action === 'Discard edit') await page.getByLabel(/Width \(px\)/).fill('90');
+          await notes(page).getByText('Save changes').click();
+          if (action === 'Discard edit') await notes(page).getByText('Discard edit').click();
+        } else {
+          await notes(page).getByTitle(action, { exact: true }).click();
+          if (action === 'Delete') await notes(page).getByRole('button', { name: 'Delete?' }).click();
+        }
+        await held.reached;
+        await notes(other).getByTitle('Edit', { exact: true }).click();
+        await other.getByLabel('Note text').fill('Newer instruction');
+        await notes(other).getByText('Save changes').click();
+        await expect(notes(other).locator('.body')).toHaveText('Newer instruction');
+      } finally { held.release(); }
+      const response = await held.response;
+      expect(response.request().postDataJSON().revision).toBe(n.revision);
+      expect(response.status()).toBe(409);
+      await expect(ui(page, '.toast')).toContainText('This note changed');
+      if (editing) await expect(page.getByLabel('Note text')).toHaveValue('Still mine');
+      const snapshot = await page.request.get(new URL('/__redline/notes', page.url()).href);
+      expect((await snapshot.json()).notes).toMatchObject([{ id: n.id, body: 'Newer instruction', done: false, type: 'edit' }]);
+    });
+  });
+}
+
+for (const next of ['Which label?', 'Which colour?']) {
+  test(`held browser answer cannot reach the next question: ${next}`, async ({ page, context }) => {
+    await review(page, async call => {
+      await comment(page, target(page), 'First');
+      const other = await context.newPage();
+      await other.goto(page.url());
+      await ui(other, '.launcher').click();
+      await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+      const { id: batchId } = (await call('wait_for_batch')).structuredContent as DeliveredBatch;
+      const first = call('ask_user', { question: 'Which label?' });
+      const held = await holdRequest(page, 'answer');
+      try {
+        await page.getByLabel('Answer', { exact: true }).fill('Delayed');
+        await page.getByText('Send answer').click();
+        await held.reached;
+        await other.getByLabel('Answer', { exact: true }).fill('Count');
+        await other.getByText('Send answer').click();
+        expect((await first).structuredContent).toEqual({ answer: 'Count' });
+        const second = call('ask_user', { question: next });
+        await expect.poll(async () => (await (await page.request.get(new URL('/__redline/review', page.url()).href)).json()).question).toBe(next);
+        held.release();
+        expect((await held.response).status()).toBe(409);
+        await expect(page.getByLabel('Answer', { exact: true })).toHaveValue('');
+        await page.getByLabel('Answer', { exact: true }).fill('Blue');
+        await page.getByText('Send answer').click();
+        expect((await second).structuredContent).toEqual({ answer: 'Blue' });
+        await call('finish_batch', { batchId, message: 'Finished' });
+        const listening = call('wait_for_batch');
+        await expect(ui(page, '[role=status]')).toHaveText('done: Finished');
+        await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+        expect((await listening).structuredContent).toMatchObject({ notes: [{ body: 'First' }] });
+      } finally { held.release(); }
+    });
+  });
+}
+
 test('Parent and Page keep the same comment field, selection, screenshot choice and position', async ({ page }) => {
   await review(page, async () => {
     await startComment(page, 'Keep my exact text');
