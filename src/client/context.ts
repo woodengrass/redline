@@ -84,7 +84,7 @@ export interface Ctx extends UiParts {
 export interface UiParts {
   syncLoop(hasPins: boolean): void;
   syncEditor(): void;
-  captureRevision(note: Note): Promise<string | undefined>;
+  preview: Pick<ReturnType<typeof import('./preview.ts').livePreview>, 'captureAt'>;
   bindings: ReturnType<typeof import('./anchor.ts').createBindings>;
   editSelection(note: StoredNote): void;
   /* toast.ts */

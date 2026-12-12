@@ -58,7 +58,15 @@ export function equivalent(property: EditProperty, before: string, after: string
   return normalise(property, before) === normalise(property, after);
 }
 
-export function revisedChanges(changes: Change[], afterValues: string[]) {
-  return changes.map((c, i) => ({ ...c, after: afterValues[i] }))
+export function reviseValues(changes: Change[], afterValues: string[]) {
+  const revised = changes.map((c, i) => ({ ...c, after: afterValues[i] }))
     .filter(c => !equivalent(c.property, c.before, c.after));
+  const changed = revised.length !== changes.length ||
+    revised.some((c, i) => !equivalent(c.property, c.after, changes[i].after));
+  return { changes: revised, changed };
+}
+
+export function captureResult(previous?: string, data?: string) {
+  if (data?.startsWith('data:image/png;base64,')) return { kind: 'fresh', data } as const;
+  return previous ? { kind: 'retained' } as const : { kind: 'unavailable' } as const;
 }

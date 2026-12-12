@@ -2,7 +2,7 @@ import type { Change, Drawing, EditProperty, Note, Rect, StoredNote } from '../s
 import { equivalent } from '../shared/changes.ts';
 import { labelFor } from './anchor.ts';
 import type { Ctx } from './context.ts';
-import { h } from './dom.ts';
+import { deferredView, h } from './dom.ts';
 import { movementFrom } from './geometry.ts';
 import { currentValue, livePreview } from './preview.ts';
 import { bboxOf, shapeSvg } from './sketch.ts';
@@ -197,9 +197,21 @@ export function visualEditor(ctx: Ctx) {
     grip.onlostpointercapture = () => { grip.onpointermove = null; persist(); };
     e.preventDefault(); // Keep the same focused control while moving the menu.
   };
+  const editorView = deferredView(() => {
+    if (colour || textInput) return true;
+    if (![...controls.querySelectorAll('input')].some(pickerOpen)) return false;
+    watchColour();
+    return true;
+  });
   function render() {
-    if (!active || colour) return;
-    notesVersion = ctx.version;
+    editorView.invalidate();
+    refreshEditor();
+  }
+  function refreshEditor() {
+    if (!active) return;
+    if (!editorView.renderWhenReady(ctx.version, paintEditor)) place();
+  }
+  function paintEditor() {
     watchLayout(selection.targets.length > 0);
     const selected = nodes().filter(el => el !== null);
     if (selected.length && !picker.querySelector('[value=Reorder]')) picker.append(option('Reorder'));
@@ -227,6 +239,7 @@ export function visualEditor(ctx: Ctx) {
         input.onchange = () => updateColour(input, name, property, true);
         input.onblur = () => {
           if (colour?.input === input) watchColour();
+          else refreshEditor();
         };
         const chip = status ? h('span', { class: 'edit-colour-chip' }, input,
           h('span', { style: value ? `background-color:${value}` : undefined })) : input;
@@ -307,8 +320,8 @@ export function visualEditor(ctx: Ctx) {
     startSave();
     try {
       if (n.changes && !queuedScreenshot) preview.pending(n);
-      const screenshot = await (queuedScreenshot ?? ctx.shoot({ crop: false,
-        sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined }));
+      const screenshot = queuedScreenshot ? await queuedScreenshot : (await preview.captureAt({ kind: 'current',
+        sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined })).data;
       await ctx.transport.create({ note: n, screenshot });
       await ctx.poll(true);
       return true;
@@ -334,7 +347,7 @@ export function visualEditor(ctx: Ctx) {
     if (draft.id) {
       startSave();
       try {
-        const screenshotData = await ctx.shoot({ crop: false, sketch: outlines.querySelector('svg') });
+        const { data: screenshotData } = await preview.captureAt({ kind: 'current', sketch: outlines.querySelector('svg') });
         ok = await ctx.notes.revise(draft, { body, targets, regions, drawings, viewport, scroll, screenshotData, done: false });
       } catch (e) { ctx.toast((e as Error).message, true); }
       finally { endSave(); }
@@ -386,7 +399,7 @@ export function visualEditor(ctx: Ctx) {
     // The browser may dispatch its final change as part of closing the picker.
     colourFrame = requestAnimationFrame(() => {
       colourFrame = 0;
-      if (!colour) return;
+      if (!colour) { refreshEditor(); return; }
       if (pickerOpen(colour.input)) { watchColour(); return; }
       void finishColour();
     });
@@ -462,7 +475,8 @@ export function visualEditor(ctx: Ctx) {
     if (nudge.note.changes?.length) {
       const n = nudge.note;
       const prefix = [...nudgeQueue.map(entry => entry.note), n];
-      const capture = () => n.page === ctx.page && !ctx.life.ended ? preview.captureNudge(prefix) : undefined;
+      const capture = async () => n.page === ctx.page && !ctx.life.ended
+        ? (await preview.captureAt({ kind: 'queue', notes: prefix })).data : undefined;
       const prior = nudgeQueue.at(-1);
       const screenshot = (prior ? prior.screenshot.then(capture) : Promise.resolve(capture())).catch(() => undefined);
       nudgeQueue.push({ note: n, screenshot });
@@ -648,10 +662,7 @@ export function visualEditor(ctx: Ctx) {
       if (selection.id && draftStore.selections.get(page)?.id !== selection.id) reset();
     }
     if (open === active && page === ctx.page) {
-      if (active) {
-        if (notesVersion !== ctx.version && ![...controls.querySelectorAll('input')].some(pickerOpen)) render();
-        else place();
-      }
+      refreshEditor();
       return;
     }
     active = open; layer.hidden = !active;
@@ -668,7 +679,7 @@ export function visualEditor(ctx: Ctx) {
     if (!active) { watchLayout(false); return; }
     surface.focus(); render();
   }
-  let notesVersion = '', checkedVersion = '';
+  let checkedVersion = '';
   function reveal() {
     if (!active && !ctx.setMode('edit')) return;
     if (ctx.state.panel) ctx.togglePanel(false);
@@ -717,5 +728,5 @@ export function visualEditor(ctx: Ctx) {
     selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : selection.regions[0]?.slice(0, 2) as Point ?? [10, 10];
     picker.value = 'Select'; surface.focus(); render();
   }
-  return { syncEditor, editSelection, captureRevision: preview.captureRevision, bindings };
+  return { syncEditor, editSelection, preview, bindings };
 }

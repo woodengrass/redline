@@ -1,5 +1,5 @@
 import type { EditProperty, Note } from '../shared/types.ts';
-import { equivalent } from '../shared/changes.ts';
+import { captureResult, equivalent } from '../shared/changes.ts';
 import { canEditReactDom, createBindings } from './anchor.ts';
 import type { Ctx } from './context.ts';
 import { settledStyle, withoutTransitions } from './geometry.ts';
@@ -82,6 +82,9 @@ function applyOrder(parent: Element, groups: Map<Element, number>[], original: E
   place(preview);
   return { original, owns, restore() { if (owns()) place(original); } };
 }
+
+type Snapshot = { kind: 'revision'; note: Note } | { kind: 'queue'; notes: Note[] } |
+  { kind: 'current'; sketch?: SVGSVGElement | null };
 
 export function livePreview(ctx: Ctx) {
   type Layer = Effect & { wanted: string };
@@ -171,33 +174,35 @@ export function livePreview(ctx: Ctx) {
   const observer = new MutationObserver(reconcile);
   observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
   ctx.life.add(() => { observer.disconnect(); clearTimeout(hydrationCheck); });
-  async function captureRevision(n: Note) {
-    revising = n;
+  function visibleRevision(n: Note) {
+    let visible = false;
+    for (const c of n.changes ?? []) {
+      const el = bindings.resolve(bindings.ref(n, c.target));
+      if (!el?.isConnected || !equivalent(c.property, currentValue(el, c.property), c.after)) return false;
+      const r = el.getBoundingClientRect();
+      visible ||= r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+    }
+    return visible;
+  }
+  async function captureAt(snapshot: Snapshot) {
+    const revision = snapshot.kind === 'revision' ? snapshot.note : undefined;
+    if (revision && (!revision.screenshot || revision.done || !ctx.pageNotes().some(n => n.id === revision.id)))
+      return captureResult(revision.screenshot);
+    if (revision) revising = revision;
+    if (snapshot.kind === 'queue') capturingQueue = snapshot.notes;
     try {
-      reconcile();
-      let visible = false;
-      for (const c of n.changes ?? []) {
-        const el = bindings.resolve(bindings.ref(n, c.target));
-        if (!el?.isConnected || !equivalent(c.property, currentValue(el, c.property), c.after)) return;
-        const r = el.getBoundingClientRect();
-        visible ||= r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
-      }
-      if (!visible) return;
-      return await ctx.shoot({ crop: false });
+      if (snapshot.kind !== 'current') reconcile();
+      if (revision && !visibleRevision(revision)) return captureResult(revision.screenshot);
+      const sketch = snapshot.kind === 'current' ? snapshot.sketch : undefined;
+      return captureResult(revision?.screenshot, await ctx.shoot({ crop: false, sketch }));
+    } catch (error) {
+      if (snapshot.kind === 'current') throw error;
+      return captureResult(revision?.screenshot);
     } finally {
-      revising = undefined;
-      reconcile();
+      if (revision) revising = undefined;
+      if (snapshot.kind === 'queue') capturingQueue = undefined;
+      if (snapshot.kind !== 'current') reconcile();
     }
   }
-  async function captureNudge(notes: Note[]) {
-    capturingQueue = notes;
-    try {
-      reconcile();
-      return await ctx.shoot({ crop: false });
-    } finally {
-      capturingQueue = undefined;
-      reconcile();
-    }
-  }
-  return { reconcile, captureRevision, captureNudge, bindings, pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
+  return { reconcile, captureAt, bindings, pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
 }

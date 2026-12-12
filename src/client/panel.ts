@@ -3,10 +3,10 @@
 import type { Change, Note } from '../shared/types.ts';
 import type { NoteType } from '../shared/types.ts';
 import { isStale, relativeAge, STALE_DAYS } from '../shared/age.ts';
-import { equivalent, pickerColour, revisedChanges } from '../shared/changes.ts';
+import { pickerColour, reviseValues } from '../shared/changes.ts';
 import { clip } from './anchor.ts';
 import { startTabCapture, stopTabCapture } from './capture.ts';
-import { esc, h, inFrame } from './dom.ts';
+import { deferredView, esc, h, inFrame } from './dom.ts';
 import { movementDistance, movementPixels, translateTo } from './geometry.ts';
 import type { Ctx, Part } from './context.ts';
 import type { StoredNote } from '../shared/types.ts';
@@ -90,7 +90,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
   const revising = (n: Note) => revision?.note.id === n.id && (revision.note.app ?? '') === (n.app ?? '');
   let zoomDialog: HTMLDialogElement | undefined;
   let zoomTrigger: HTMLButtonElement | undefined;
-  let refreshAfterZoom = false;
+  const cards = deferredView(() => !!zoomDialog);
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
   ctx.work.track(() => revision ? [{ kind: 'pencil', note: revision.note,
@@ -147,10 +147,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
     const trigger = zoomTrigger;
     zoomDialog.close(); zoomDialog.remove(); zoomDialog = undefined;
     zoomTrigger = undefined;
-    if (refreshAfterZoom) {
-      refreshAfterZoom = false;
-      renderPanel();
-    }
+    if (state.open && state.panel) cards.renderWhenReady(ctx.version, paintPanel);
     if (trigger?.isConnected) trigger.focus();
     else {
       const id = trigger?.closest<HTMLElement>('.card')?.dataset.id;
@@ -309,14 +306,12 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       if (editor.saving || ctx.busy) return;
       const body = ta.value.trim();
       const afterValues = fields?.map(read => read());
-      const revised = afterValues && revisedChanges(changes!, afterValues);
-      if (revised && !revised.length && !discardEdit) {
+      const revised = afterValues && reviseValues(changes!, afterValues);
+      if (revised && !revised.changes.length && !discardEdit) {
         confirmation.hidden = false;
         discard.focus();
         return;
       }
-      const visualChange = revised && (revised.length !== changes!.length ||
-        revised.some((change, i) => !equivalent(change.property, change.after, changes![i].after)));
       editor.saving = true;
       ctx.busy = true;
       const controls = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>(
@@ -326,8 +321,9 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       let saved = false;
       try {
         let screenshotData: string | undefined;
-        if (n.screenshot && visualChange && revised?.length && !n.done && ctx.pageNotes().some(note => note.id === n.id)) {
-          screenshotData = await ctx.captureRevision({ ...n, changes: revised }).catch(() => undefined);
+        if (revised?.changed && revised.changes.length) {
+          const result = await ctx.preview.captureAt({ kind: 'revision', note: { ...n, changes: revised.changes } });
+          screenshotData = result.data;
         }
         saved = await ctx.notes.revise(n, { body, afterValues, screenshotData, discardEdit });
       } finally {
@@ -433,7 +429,10 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
     const shown = state.open && state.panel;
     panel.style.display = shown ? '' : 'none';
     if (!shown) { closeZoom(); return; }
-    if (zoomDialog) { refreshAfterZoom = true; return; }
+    if (!zoomDialog) cards.invalidate();
+    cards.renderWhenReady(ctx.version, paintPanel);
+  }
+  function paintPanel() {
     const active = ctx.shadow.activeElement;
     const replyId = active?.matches('.reply-box') ? active.closest<HTMLElement>('.card')?.dataset.id : undefined;
     const field = active instanceof HTMLTextAreaElement ? [active.selectionStart, active.selectionEnd, active.selectionDirection] as const : undefined;

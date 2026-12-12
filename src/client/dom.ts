@@ -3,6 +3,18 @@
 
 type Kid = Node | string | null | undefined | false;
 
+// The last downloaded version can be newer than the controls on screen.
+export function deferredView(blocked: () => boolean) {
+  let applied: string | undefined;
+  function renderWhenReady(version: string, render: () => void) {
+    if (applied === version || blocked()) return false;
+    render();
+    applied = version;
+    return true;
+  }
+  return { renderWhenReady, invalidate() { applied = undefined; } };
+}
+
 /** `h('button', { class: 'on', onclick }, 'Label')`. `html` sets innerHTML: only for markup the overlay wrote itself. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Kid[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);

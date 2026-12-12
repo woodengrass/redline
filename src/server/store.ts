@@ -8,7 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import type { Note, NewNoteRequest, NoteCommand, NoteMessage, RevisionChanges, StoredNote } from '../shared/types.ts';
 import { pageFile, parsePage, serializeIndex, serializePage } from './format.ts';
-import { equivalent, revisedChanges } from '../shared/changes.ts';
+import { captureResult, reviseValues } from '../shared/changes.ts';
 
 export interface StoreOptions {
   root: string;     // project root
@@ -85,7 +85,7 @@ function instruction(n: Note) {
 const revisionOf = (n: Note) => crypto.createHash('sha256').update(instruction(n)).digest('hex');
 const notFound = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 
-function keepChangedTargets(n: Note) {
+function normalizeEdit(n: Note) {
   const { targets, changes } = n;
   if (!targets || !changes?.length) return;
   const used = [...new Set(changes.map(c => c.target))].sort((a, b) => a - b);
@@ -169,13 +169,16 @@ export function createStore(opts: StoreOptions) {
     }
   }
 
-  async function saveScreenshot(n: Note, data?: string) {
-    if (!data?.startsWith('data:image/png;base64,')) return false;
+  async function saveScreenshot(n: Note, data?: string, changed = false) {
+    const result = captureResult(n.screenshot, data);
+    if (result.kind !== 'fresh') {
+      if (changed && result.kind === 'retained') n.screenshotOriginal = true;
+      return;
+    }
     await fs.mkdir(assetsDir, { recursive: true });
-    await fs.writeFile(path.join(assetsDir, `${n.id}.png`), Buffer.from(data.slice(22), 'base64'));
+    await fs.writeFile(path.join(assetsDir, `${n.id}.png`), Buffer.from(result.data.slice(22), 'base64'));
     n.screenshot = `../assets/${n.id}.png`;
     delete n.screenshotOriginal;
-    return true;
   }
 
   const store = {
@@ -225,7 +228,7 @@ export function createStore(opts: StoreOptions) {
       return serial(async () => {
         const id = validId(req.note.id) ? req.note.id : newId();
         const note: Note = { ...req.note, id, at: stamp(), body: req.note.body ?? '', reply: '', done: false };
-        if (note.type === 'edit') keepChangedTargets(note);
+        if (note.type === 'edit') normalizeEdit(note);
         await saveScreenshot(note, req.screenshot);
         if (req.sketch?.trimStart().startsWith('<svg')) {
           await fs.mkdir(assetsDir, { recursive: true });
@@ -307,23 +310,21 @@ export function createStore(opts: StoreOptions) {
     if (patch.afterValues) {
       if (n.type !== 'edit' || n.changes?.length !== patch.afterValues.length)
         throw new Error('This edit changed while it was open. Close it and try again.');
-      const changes = revisedChanges(n.changes, patch.afterValues);
+      const { changes, changed } = reviseValues(n.changes, patch.afterValues);
       if (!changes.length) {
         if (!patch.discardEdit) throw new Error('Confirm discarding the reverted edit.');
         if (n.reply || n.messages?.length) {
           n.type = 'comment'; n.done = true; delete n.changes;
-          if (n.screenshot) n.screenshotOriginal = true;
+          await saveScreenshot(n, undefined, true);
         } else {
           notes.splice(notes.indexOf(n), 1);
           await removeAssets(n);
         }
       } else {
         if (patch.discardEdit) throw new Error('This edit has changes to keep.');
-        const revised = changes.length !== n.changes.length ||
-          changes.some((c, i) => !equivalent(c.property, c.after, n.changes![i].after));
         n.changes = changes;
-        keepChangedTargets(n);
-        if (revised && !await saveScreenshot(n, patch.screenshotData) && n.screenshot) n.screenshotOriginal = true;
+        normalizeEdit(n);
+        if (changed) await saveScreenshot(n, patch.screenshotData, true);
       }
     }
     if (typeof patch.body === 'string') n.body = patch.body;
@@ -335,8 +336,7 @@ export function createStore(opts: StoreOptions) {
       if (patch.drawings) n.drawings = patch.drawings;
       if (patch.scroll) n.scroll = patch.scroll;
       if (patch.viewport) n.viewport = patch.viewport;
-      if (!await saveScreenshot(n, patch.screenshotData) && n.screenshot && original !== JSON.stringify(selection(n)))
-        n.screenshotOriginal = true;
+      await saveScreenshot(n, patch.screenshotData, original !== JSON.stringify(selection(n)));
     }
     if (!patch.discardEdit && before !== instruction(n)) {
       n.done = false;
