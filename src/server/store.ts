@@ -203,7 +203,14 @@ export function createStore(opts: StoreOptions) {
             if (patch.discardEdit) throw new Error('This edit has changes to keep.');
             const revised = changes.length !== n.changes.length ||
               changes.some((c, i) => !equivalent(c.property, c.after, n.changes![i].after));
-            n.changes = changes;
+             n.changes = changes;
+            if (n.targets && changes.length < patch.afterValues.length) {
+              const targets = n.targets;
+              const used = [...new Set(changes.map(c => c.target))].sort((a, b) => a - b);
+              n.targets = used.map(index => targets[index]);
+              n.target = n.targets[0];
+              n.changes = changes.map(c => ({ ...c, target: used.indexOf(c.target) }));
+            }
             if (revised) {
               if (await saveScreenshot(n, patch.screenshotData)) delete n.screenshotOriginal;
               else if (n.screenshot) n.screenshotOriginal = true;

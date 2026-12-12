@@ -45,7 +45,7 @@ Keydown began a save as soon as it moved the selection, and the save lock discar
 Retarget only the comment header and highlight so the browser keeps its textarea, selection and checkbox. Reply text belongs to the note ID rather than the current card. The revision form saves explicitly: removing its focused editor no longer triggers a blur-driven PATCH. `notes.spec.ts` exercises those transitions plus the completion reload and both Submit buttons through the proxy.
 
 ## L61 — Revised edit assets must show which state they depict (2026-12-12)
-Capture with the revised changes in the same live preview stack, then restore that stack until the patch succeeds. A capture outside the current viewport or page may be unavailable; label the retained image instead. `notes.spec.ts` checks that the PNG changes following a colour revision; `format.test.ts` checks the original-capture label round-trips without going into the note body.
+Capture with the revised changes in the same live preview stack, then restore that stack until the patch succeeds. Later edits can mask the revised value; check the live values before taking a screenshot and label the retained image if the revision cannot be shown. `notes.spec.ts` inspects the PNG pixels with and without an overlapping edit. A body image labelled **original capture** is literal unless the anchor flags the matching screenshot path; `format.test.ts` covers Markdown written before that flag existed.
 
 ## L62 — A toolbar can fit the viewport while its controls are clipped (2026-12-12)
 
@@ -54,3 +54,7 @@ The old phone toolbar fit at 390 px, but Notes and Close fell outside its hidden
 ## L63 — Selecting a cluster note must reveal its card (2026-12-12)
 
 A selected card can start in view and move below the visible Notes list once thumbnails above it load. Re-reveal it as thumbnails load unless the list has scrolled. `overlay.spec.ts` delays the thumbnails and checks that each cluster choice brings its matching card into view.
+
+## L64 — An up-to-date notes response can still leave a stale panel (2026-12-12)
+
+The poll updates its version while screenshot zoom is open, so the next request can return 304 even though the card was never repainted. Apply the skipped render when zoom closes and restore focus if the thumbnail still exists. `notes.spec.ts` marks a note done through MCP while its screenshot is zoomed.

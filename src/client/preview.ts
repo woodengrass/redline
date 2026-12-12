@@ -1,4 +1,5 @@
-import type { EditProperty, Note } from '../shared/types.ts';
+import type { EditProperty, Note, Target } from '../shared/types.ts';
+import { equivalent } from '../shared/changes.ts';
 import { canEditReactDom, resolve } from './anchor.ts';
 import type { Ctx } from './context.ts';
 
@@ -24,10 +25,11 @@ function apply(el: HTMLElement, property: EditProperty, value: string) {
 export function livePreview(ctx: Ctx) {
   type Layer = { wanted: string; observed: string; restore(): void };
   const applied = new Map<HTMLElement, Map<EditProperty, Layer>>();
-  const located = new Map<string, HTMLElement>();
+  const located = new Map<string, { target: Target; el: HTMLElement }>();
   const orders = new Map<Element, { original: Element[]; preview: Element[] }>();
   let pending: Note | undefined;
   let queued: Note[] = [];
+  let capturingQueue: Note[] | undefined;
   let revising: Note | undefined;
   let page = ctx.page;
   // These Next.js boot markers are present in the HTML before the client scripts run.
@@ -35,30 +37,34 @@ export function livePreview(ctx: Ctx) {
     ? document.documentElement
     : document.getElementById('__NEXT_DATA__') && document.getElementById('__next');
   let hydrationCheck: number | undefined;
+  function locate(n: Note, index: number) {
+    const target = n.targets?.[index];
+    if (!target) return;
+    const key = `${n.id}:${index}`;
+    const cached = located.get(key);
+    if (cached?.target === target && cached.el.isConnected) return cached.el;
+    const el = resolve(target);
+    if (!(el instanceof HTMLElement)) return;
+    located.set(key, { target, el });
+    return el;
+  }
   function reconcile() {
     if (page !== ctx.page) { located.clear(); page = ctx.page; }
     const wanted = new Map<HTMLElement, Map<EditProperty, string>>();
     const orderEdits = new Map<Element, Map<Element, number>[]>();
     const notes = ctx.pageNotes().map(n => n.id === revising?.id ? revising : n);
-    if (pending && !notes.some(n => n.id === pending!.id)) notes.push(pending);
+    if (pending?.page === page && !notes.some(n => n.id === pending!.id)) notes.push(pending);
     const saved = new Set(notes.map(n => n.id));
-    notes.push(...queued.filter(n => n.page === page && !saved.has(n.id)));
+    notes.push(...(capturingQueue ?? queued).filter(n => n.page === page && !saved.has(n.id)));
     const keys = new Set<string>();
     let awaitingHydration = false;
     for (const n of notes) {
       if (n.done || n.previewFinished) continue;
       const group = new Map<Element, Map<Element, number>>();
       for (const change of n.changes ?? []) {
-        const target = n.targets?.[change.target];
-        if (!target) continue;
-        const key = `${n.id}:${change.target}`;
-        keys.add(key);
-        let el = located.get(key);
-        if (!el?.isConnected) {
-          const match = resolve(target);
-          if (!(match instanceof HTMLElement)) continue;
-          el = match; located.set(key, el);
-        }
+        const el = locate(n, change.target);
+        if (!el) continue;
+        keys.add(`${n.id}:${change.target}`);
         if (nextRoot?.contains(el) && !canEditReactDom(el)) {
           awaitingHydration = true;
           continue;
@@ -124,22 +130,32 @@ export function livePreview(ctx: Ctx) {
   observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
   ctx.life.add(() => { observer.disconnect(); clearTimeout(hydrationCheck); });
   async function captureRevision(n: Note) {
-    const visible = n.changes?.some(c => {
-      const key = `${n.id}:${c.target}`, anchor = n.targets?.[c.target];
-      const el = located.get(key) ?? (anchor && resolve(anchor));
-      if (!el?.isConnected) return false;
-      const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
-    });
-    if (!visible) return;
     revising = n;
     try {
       reconcile();
+      let visible = false;
+      for (const c of n.changes ?? []) {
+        const el = locate(n, c.target);
+        if (!el?.isConnected || !equivalent(c.property, currentValue(el, c.property), c.after)) return;
+        const r = el.getBoundingClientRect();
+        visible ||= r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+      }
+      if (!visible) return;
       return await ctx.shoot({ crop: false });
     } finally {
       revising = undefined;
       reconcile();
     }
   }
-  return { reconcile, captureRevision, pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
+  async function captureNudge(notes: Note[]) {
+    capturingQueue = notes;
+    try {
+      reconcile();
+      return await ctx.shoot({ crop: false });
+    } finally {
+      capturingQueue = undefined;
+      reconcile();
+    }
+  }
+  return { reconcile, captureRevision, captureNudge, pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
 }

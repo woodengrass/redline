@@ -160,6 +160,8 @@ function core(ctx: Ctx, keyNow: () => string) {
   }
 
   function setOpen(v: boolean) {
+    const colourSave = !v && ctx.finishColour();
+    if (colourSave) { void colourSave.then(saved => { if (saved) setOpen(false); }); return; }
     if (!v && keepDraft('closing Redline')) return;
     state.open = v;
     if (v) releaseTextFocus();
@@ -177,6 +179,8 @@ function core(ctx: Ctx, keyNow: () => string) {
   }
 
   function setMode(m: Mode) {
+    const colourSave = ctx.finishColour();
+    if (colourSave) { void colourSave.then(saved => { if (saved) setMode(m); }); return false; }
     if (keepDraft('switching modes')) return false;
     if (ctx.draft) ctx.cancelDraft();
     if (m !== 'idle' && !state.open) { state.open = true; }

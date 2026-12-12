@@ -69,6 +69,8 @@ export interface Ctx {
   renderAll(): void;
   syncLoop(hasPins: boolean): void;
   syncEditor(): void;
+  finishColour(): Promise<boolean> | undefined;
+  visualDraftFocus(): (() => void) | undefined;
   captureRevision(note: Note): Promise<string | undefined>;
   editSelection(note: Note): void;
   releaseTextFocus(): void;

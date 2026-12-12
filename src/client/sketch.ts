@@ -71,6 +71,8 @@ export class SketchLayer {
   private live: Shape | null = null;
   private input: HTMLInputElement | null = null;
 
+  get unsavedLabel() { return this.input?.value.trim() ? this.input : undefined; }
+
   /** `before`: mount the drawing surface under the overlay's toolbars, or it eats their taps (L16). */
   constructor(private root: HTMLElement, private onChange: () => void, before: Node | null = null) {
     this.el = document.createElementNS(NS, 'svg');

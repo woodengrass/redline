@@ -64,15 +64,15 @@ Observe app layout only while live edit mode has element targets. Keep the pendi
 
 ## D84 — Save one colour edit per native picker adjustment (2026-12-12)
 
-Keep the browser's native picker. Preview intermediate values without saving. Use the picker closing as the save boundary where the browser exposes its open state, and a final `change` otherwise. The saved edit retains the values from before the adjustment.
+Keep the browser's native picker. Preview intermediate values without saving. Use the picker closing as the save boundary where the browser exposes its open state, and a final `change` or blur otherwise. Submit and mode switches wait for that save. The saved edit retains the values from before the adjustment.
 
 ## D85 — Retargeting suspends the unfinished selection (2026-12-12)
 
-Keep one new-note draft in the tab while editing a saved note. **Update note** and **Cancel** return to that draft. Switching directly between saved notes asks before discarding the current edit.
+Keep one new-note draft in the tab while editing a saved note. **Update note** and **Cancel** return to that draft. Switching directly between saved notes asks before discarding the current edit. A saved retarget revision reopens the same note if an agent has already closed it, keeping its discussion.
 
 ## D86 — Releasing the arrow keys commits a movement gesture (2026-12-12)
 
-Preview each repeated keydown. Save one movement when the held arrows are released, with later gestures queued separately so screenshot capture and saving cannot drop input.
+Preview repeats as one movement until the held arrows are released. Queue each gesture separately and start its capture independently of the network save. Later input can queue during capture, but its position cannot enter an earlier screenshot.
 
 ## D87 — Keep the contextual controls accessible (2026-12-12)
 

@@ -61,11 +61,12 @@ export function visualEditor(ctx: Ctx) {
   let textInput: HTMLInputElement | undefined;
   const supportsOpen = CSS.supports('selector(input:open)');
   let colour: ColourAdjustment | undefined;
+  let colourSave: Promise<boolean> | undefined;
   let colourFrame = 0;
   let colourSample: CanvasRenderingContext2D | null | undefined;
   let redo: Note[] = [];
   let nudge: { note: Note; before: Change[]; dx: number; dy: number; held: Set<string> } | undefined;
-  const nudgeQueue: Note[] = [];
+  const nudgeQueue: { note: Note; screenshot: Promise<string | undefined> }[] = [];
   let flushing = false;
   const key = () => `redline:selection:${ctx.app}:${ctx.page}`;
   const persist = () => sessionStorage.setItem(key(), JSON.stringify({ ...selection, suspended }));
@@ -194,6 +195,7 @@ export function visualEditor(ctx: Ctx) {
   };
   function render() {
     if (!active || colour) return;
+    notesVersion = ctx.version;
     watchLayout(selection.targets.length > 0);
     const selected = nodes().filter(el => el !== null);
     if (selected.length && !picker.querySelector('[value=Reorder]')) picker.append(option('Reorder'));
@@ -202,7 +204,8 @@ export function visualEditor(ctx: Ctx) {
     for (const name of partNames())
       parts.append(h('option', {}, `Remove: ${name}`));
     parts.hidden = count() === 0;
-    noteRow.hidden = !count() && !selection.id;
+    const showInstruction = count() > 0 || !!(selection.id || selection.body.trim());
+    noteRow.hidden = !showInstruction;
     if (instruction.value !== selection.body) instruction.value = selection.body;
     saveButton.textContent = selection.id ? 'Update note' : 'Save';
     syncSaveButton();
@@ -216,15 +219,14 @@ export function visualEditor(ctx: Ctx) {
         input.oninput = () => updateColour(input, name, property, false);
         input.onchange = () => updateColour(input, name, property, true);
         input.onblur = () => {
-          // Browsers without a detectable open state may blur without a final change.
-          if (colour?.input === input && !colourFrame) clearColour();
+          if (colour?.input === input) watchColour();
         };
         const chip = status ? h('span', { class: 'edit-colour-chip' }, input,
           h('span', { style: value ? `background-color:${value}` : undefined })) : input;
         controls.append(h('label', { class: 'edit-colour' }, chip, h('span', {}, name, status && h('small', {}, status))));
       }
     }
-    if (count() || selection.id) {
+    if (showInstruction) {
       clearButton.textContent = selection.id ? 'Cancel' : 'Clear';
       controls.append(clearButton);
     }
@@ -282,17 +284,18 @@ export function visualEditor(ctx: Ctx) {
     if (active) render();
     void flushNudges();
   }
-  async function save(n: Note, queued = false) {
+  async function save(n: Note, queuedScreenshot?: Promise<string | undefined>) {
     if (saving) return false;
     startSave();
     try {
-      if (n.changes && !queued) preview.pending(n);
-      await ctx.transport.create({ note: n, screenshot: await ctx.shoot({ crop: false,
-        sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined }) });
+      if (n.changes && !queuedScreenshot) preview.pending(n);
+      const screenshot = await (queuedScreenshot ?? ctx.shoot({ crop: false,
+        sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined }));
+      await ctx.transport.create({ note: n, screenshot });
       await ctx.poll(true);
       return true;
     } catch (e) { ctx.toast((e as Error).message, true); return false; }
-    finally { if (!queued) preview.pending(); endSave(); }
+    finally { if (!queuedScreenshot) preview.pending(); endSave(); }
   }
   async function saveAnnotation() {
     if (colour || saving) return;
@@ -304,11 +307,12 @@ export function visualEditor(ctx: Ctx) {
     const n = { ...note('comment', instruction.value.trim()), regions: selection.regions, drawings: selection.drawings };
     const { body, targets, regions, drawings, viewport, scroll } = n;
     let ok = false;
-    if (selection.id) {
+    const id = draft.id;
+    if (id) {
       startSave();
       try {
         const screenshotData = await ctx.shoot({ crop: false, sketch: outlines.querySelector('svg') });
-        ok = await ctx.updateNote(selection.id, { body, targets, regions, drawings, viewport, scroll, screenshotData });
+        ok = await ctx.updateNote(id, { body, targets, regions, drawings, viewport, scroll, screenshotData, done: false });
       } catch (e) { ctx.toast((e as Error).message, true); }
       finally { endSave(); }
     } else ok = await save(n);
@@ -336,6 +340,22 @@ export function visualEditor(ctx: Ctx) {
     cancelAnimationFrame(colourFrame); colourFrame = 0;
     preview.pending();
   }
+  function finishColour() {
+    if (!colour) return colourSave;
+    const adjustment = colour;
+    adjustment.input.blur();
+    const differences = colourChanges(adjustment);
+    colour = undefined;
+    cancelAnimationFrame(colourFrame); colourFrame = 0;
+    if (differences.length) {
+      colourSave = commitEdit({ ...adjustment.note, changes: differences })
+        .finally(() => { colourSave = undefined; });
+    } else {
+      preview.pending();
+      render();
+    }
+    return colourSave;
+  }
   function watchColour() {
     if (colourFrame) return;
     // The browser may dispatch its final change as part of closing the picker.
@@ -343,15 +363,7 @@ export function visualEditor(ctx: Ctx) {
       colourFrame = 0;
       if (!colour) return;
       if (pickerOpen(colour.input)) { watchColour(); return; }
-      const { note: n, input } = colour;
-      const differences = colourChanges(colour);
-      colour = undefined;
-      if (input.isConnected && active && !saving && differences.length) {
-        void commitEdit({ ...n, changes: differences });
-      } else {
-        preview.pending();
-        render();
-      }
+      void finishColour();
     });
   }
   function updateColour(input: HTMLInputElement, name: string, property: 'color' | 'background-color', changed: boolean) {
@@ -380,22 +392,32 @@ export function visualEditor(ctx: Ctx) {
     return commitEdit({ ...note('edit', body), changes: differences });
   }
   async function commitEdit(n: Note) {
-    if (await save(n)) redo = [];
-    surface.focus();
+    const saved = await save(n);
+    if (saved) redo = [];
+    if (active) surface.focus();
+    return saved;
   }
   function translated(before: string, dx: number, dy: number) {
     const [x, y] = before.split(' ').map(parseFloat);
     return `${(x || 0) + dx}px ${(y || 0) + dy}px`;
   }
   function showNudges() {
-    preview.queue(nudge ? [...nudgeQueue, nudge.note] : [...nudgeQueue]);
+    const notes = nudgeQueue.map(entry => entry.note);
+    if (nudge) notes.push(nudge.note);
+    preview.queue(notes);
     if (active) { draw(); place(); }
   }
   function stepNudge(e: KeyboardEvent, [x, y]: Point) {
-    if (colour || drag || textInput) return;
+    if (colour || drag || textInput || (saving && !nudgeQueue.length)) return;
     if (!nudge) {
       const before = changes('translate', () => '');
       if (!before.length) return;
+      // Capture may still be showing an earlier position. Start from the latest gesture.
+      const previous = nudgeQueue.at(-1)?.note;
+      if (previous?.page === ctx.page) for (const c of before) {
+        const last = previous.changes?.find(change => previous.targets?.[change.target] === selection.targets[c.target]);
+        if (last) c.before = last.after.replace(/ 0px$/, '');
+      }
       nudge = { note: note('edit', 'Move'), before, dx: 0, dy: 0, held: new Set() };
     }
     const step = e.shiftKey ? 10 : 1;
@@ -407,7 +429,14 @@ export function visualEditor(ctx: Ctx) {
   }
   function finishNudge() {
     if (!nudge) return;
-    if (nudge.note.changes?.length) nudgeQueue.push(nudge.note);
+    if (nudge.note.changes?.length) {
+      const n = nudge.note;
+      const prefix = [...nudgeQueue.map(entry => entry.note), n];
+      const capture = () => n.page === ctx.page && !ctx.life.ended ? preview.captureNudge(prefix) : undefined;
+      const prior = nudgeQueue.at(-1);
+      const screenshot = (prior ? prior.screenshot.then(capture) : Promise.resolve(capture())).catch(() => undefined);
+      nudgeQueue.push({ note: n, screenshot });
+    }
     nudge = undefined;
     showNudges();
     void flushNudges();
@@ -417,7 +446,8 @@ export function visualEditor(ctx: Ctx) {
     flushing = true;
     try {
       while (nudgeQueue.length && !ctx.life.ended) {
-        if (await save(nudgeQueue[0], true)) redo = [];
+        const { note, screenshot } = nudgeQueue[0];
+        if (await save(note, screenshot)) redo = [];
         nudgeQueue.shift();
         showNudges();
       }
@@ -575,19 +605,36 @@ export function visualEditor(ctx: Ctx) {
   };
   function syncEditor() {
     const open = ctx.state.open && ctx.state.mode === 'edit';
-    if (open !== active || page !== ctx.page) { clearColour(); finishNudge(); }
+    if (open !== active || page !== ctx.page) { void finishColour(); finishNudge(); }
     preview.reconcile();
-    if (open === active && page === ctx.page) { if (active) place(); return; }
+    if (open === active && page === ctx.page) {
+      if (active) {
+        if (notesVersion !== ctx.version && ![...controls.querySelectorAll('input')].some(pickerOpen)) render();
+        else place();
+      }
+      return;
+    }
     active = open; layer.hidden = !active;
-    if (page !== ctx.page) { redo = []; page = ctx.page; }
+    if (page !== ctx.page) {
+      redo = []; page = ctx.page;
+      try {
+        const saved: Selection & { suspended?: Selection } = JSON.parse(sessionStorage.getItem(key()) ?? 'null') ?? empty();
+        const { suspended: previous, ...current } = saved;
+        selection = current;
+        suspended = previous;
+      } catch { selection = empty(); suspended = undefined; }
+    }
     if (!active) { watchLayout(false); return; }
-    try {
-      const saved: Selection & { suspended?: Selection } = JSON.parse(sessionStorage.getItem(key()) ?? 'null') ?? empty();
-      const { suspended: previous, ...current } = saved;
-      selection = current;
-      suspended = previous;
-    } catch { selection = empty(); suspended = undefined; }
     surface.focus(); render();
+  }
+  let notesVersion = '';
+  function visualDraftFocus() {
+    if (colour) return () => colour?.input.focus();
+    if (!textInput && !selection.id && !selection.body.trim()) return;
+    return () => {
+      if (!active && !ctx.setMode('edit')) return;
+      (textInput ?? instruction).focus();
+    };
   }
   ctx.life.on(window, 'scroll', () => { if (active) { draw(); place(); } }, true);
   ctx.life.on(window, 'resize', () => { if (active) { draw(); place(); } });
@@ -621,5 +668,5 @@ export function visualEditor(ctx: Ctx) {
     selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : selection.regions[0]?.slice(0, 2) as Point ?? [10, 10];
     picker.value = 'Select'; surface.focus(); render();
   }
-  return { syncEditor, editSelection, captureRevision: preview.captureRevision };
+  return { syncEditor, editSelection, finishColour, visualDraftFocus, captureRevision: preview.captureRevision };
 }

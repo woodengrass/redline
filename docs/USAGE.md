@@ -18,18 +18,18 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 | Hover, click | See bounds, select the element. Shift/Ctrl/Cmd-click toggles one target. |
 | Drag from outside the selection, or choose **Marquee** and drag | Select fully enclosed elements. Hold Shift to add them. |
 | Choose **Point**, **Region**, **Arrow**, **Line**, **Pen** or **Label** | Click or drag on the page. Type a label and press Enter. Drawings and regions join the current selection. |
-| Type in **Instruction**, Enter or **Save** | One note for the entire selection. Save needs an instruction. Use the selection count menu to remove individual parts by name. Escape returns to the canvas without clearing your selection or instruction. |
+| Type in **Instruction**, Enter or **Save** | One note for the entire selection. Save needs an instruction and a selected part. Removing the last part keeps your instruction visible; select a new part or choose **Clear**. |
 | Double-click a selected element, type, Enter | Replace its text. Escape cancels the replacement. |
 | Drag a selected element; arrow keys; Shift+arrow | Move the selection; nudge 1 px or 10 px. Hold to repeat and release to save the whole movement as one edit. |
 | Drag the corner square | Resize the selection. |
-| **Text colour**, **Background** | Swatches indicate transparent, partially opaque and mixed colours. Adjust the picker to preview a new colour on all selected elements; close it to save one edit. Escape cancels without leaving Edit mode, and opening and closing without adjusting saves nothing. |
+| **Text colour**, **Background** | Swatches reflect the live preview, including changes made in Notes. Adjust the picker to preview a new colour on all selected elements; close it to save one edit, including when submitting or leaving Edit. Escape cancels without leaving Edit mode, and opening and closing without adjusting saves nothing. |
 | Delete | Remove selected elements. |
 | **Reorder**, drag to a sibling | Move selected siblings together before/after the drop target. |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y on the canvas | Undo or redo a live edit; ordinary typing keeps the field's native undo. |
 
 Changes appear on the real page immediately but do not write source. Each gesture creates a separate item. **Notes** describes movement, position and colour in everyday terms. Use the pencil to revise an item, the target button to extend or retarget a comment, or the delete button twice to discard one item and its preview. In a revision, **Escape** cancels and **Ctrl/Cmd+Enter** saves. If you return an edit to its original values, **Discard edit** restores the preview and keeps any discussion under **Show done**. Its screenshot is refreshed when the revised preview can be captured; an older screenshot is labelled **Original capture**.
 
-Retargeting shows **Update note** and **Cancel**. Either brings back your previous unfinished selection and instruction.
+Retargeting shows **Update note** and **Cancel**. Either brings back your previous unfinished selection and instruction. If you leave Edit during a retarget, Submit brings you back to the draft. Updating a note that was completed in the meantime reopens it for the next batch. Reverting just part of a live edit moves its pin to the first remaining changed element.
 
 **Show on page** scrolls to an element or marked region. Use the screenshot thumbnail to enlarge it; **Escape** returns to the thumbnail. Unsent replies stay with their notes across filters, panel close, refresh and failed sends. Pending items reload from markdown; an unfinished selection and its instruction stay in this tab. Closing the toolbar leaves pins and pending previews on the page. If a component disappears, its preview waits until the locator can be resolved again.
 

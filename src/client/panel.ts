@@ -84,6 +84,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
   let revision: { focus(): void } | undefined;
   let zoomDialog: HTMLDialogElement | undefined;
   let zoomTrigger: HTMLButtonElement | undefined;
+  let refreshAfterZoom = false;
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
   function saveReplyDrafts() {
@@ -146,8 +147,19 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
 
   function closeZoom() {
     if (!zoomDialog) return false;
+    const trigger = zoomTrigger;
     zoomDialog.close(); zoomDialog.remove(); zoomDialog = undefined;
-    zoomTrigger?.focus(); zoomTrigger = undefined;
+    zoomTrigger = undefined;
+    if (refreshAfterZoom) {
+      refreshAfterZoom = false;
+      renderPanel(true);
+    }
+    if (trigger?.isConnected) trigger.focus();
+    else {
+      const id = trigger?.closest<HTMLElement>('.card')?.dataset.id;
+      const thumb = id && panel.querySelector<HTMLButtonElement>(`[data-id="${CSS.escape(id)}"] .shot`);
+      (thumb || panel.querySelector<HTMLButtonElement>('header button'))?.focus();
+    }
     return true;
   }
 
@@ -410,7 +422,8 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     const shown = state.open && state.panel;
     panel.style.display = shown ? '' : 'none';
     if (!shown) { closeZoom(); return; }
-    if (zoomDialog || revision) return;
+    if (zoomDialog) { refreshAfterZoom = true; return; }
+    if (revision) return;
     const active = ctx.shadow.activeElement;
     if (!force && panel.contains(active) && active?.tagName === 'TEXTAREA') return;
     const scroll = panel.querySelector('.list')?.scrollTop ?? 0;

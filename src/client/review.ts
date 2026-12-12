@@ -39,16 +39,12 @@ export const reviewPart: Part<'review'> = ctx => {
     event.preventDefault(); void post('answer', { answer: input.value });
   } }, question, input, h('button', { type: 'submit' }, 'Send answer'));
   ctx.ui.append(form);
-  const visualDraft = () => {
-    const workspace = ctx.ui.querySelector('.edit-workspace:not([hidden])');
-    const instruction = workspace?.querySelector<HTMLInputElement>('[aria-label="Instruction"]');
-    return workspace?.querySelector<HTMLInputElement>('.edit-text') ?? (instruction?.value.trim() ? instruction : null);
-  };
   async function post(route: string, body: object) {
     if (route === 'submit') {
+      const colourSave = ctx.finishColour();
+      if (colourSave && !await colourSave) return;
       if (ctx.busy) { ctx.toast('Saving the current edit. Submit when it finishes.'); return; }
-      const visual = visualDraft();
-      const focus = ctx.draftFocus() ?? ctx.panelDraft() ?? (visual && (() => visual.focus()));
+      const focus = ctx.draftFocus() ?? ctx.panelDraft() ?? ctx.visualDraftFocus();
       if (focus) { focus(); ctx.toast('Save or cancel your draft before submitting.', true); return; }
     }
     try {
@@ -66,7 +62,7 @@ export const reviewPart: Part<'review'> = ctx => {
       setSubmitState(true, data.queued || ['asking', 'answered', 'working'].includes(data.state));
       form.style.display = data.question ? '' : 'none';
       if (question.textContent !== data.question) { question.textContent = data.question; input.value = ''; }
-      if (!ctx.busy && ctx.canReloadPanel() && !visualDraft() &&
+      if (!ctx.busy && ctx.canReloadPanel() && !ctx.visualDraftFocus() &&
         data.revision > Number(sessionStorage.getItem('redline:revision')) && ctx.stashDraft()) {
         sessionStorage.setItem('redline:revision', String(data.revision)); location.reload();
       }

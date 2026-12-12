@@ -20,6 +20,8 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
 
   function draftFocus() {
     const d = ctx.draft, field = popLayer.querySelector('textarea');
+    const label = d?.sketch?.unsavedLabel;
+    if (label) return () => label.focus();
     if (!d || !(field?.value.trim() || d.sketch?.shapes.length || d.to !== undefined ||
       d.editor && d.editor.innerText.trim() !== d.from)) return;
     return () => (field ?? d.editor ?? ctx.ui.querySelector<HTMLElement>('.tools .done'))?.focus();
