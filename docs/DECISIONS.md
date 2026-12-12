@@ -132,6 +132,8 @@ Only page bindings resolve locator evidence for previews, pins, outlines and liv
 
 Text, inline declarations and sibling order each restore only what they still own. Plan visible text replacements per text node, with descendants claiming shared nodes first. Leave SVG and hidden descendants alone; use pre-preview text for binding labels, including referenced names, while a preview still owns those writes. An unchanged stack makes no further app DOM writes. Movement, resize, revision fields and summaries share transition-free layout probes. Resize converts the drag into CSS dimension changes using the movement projection.
 
+Sibling order tracks the position of moved targets relative to surviving siblings. Added siblings do not take ownership away from a preview. Undo returns the moved elements to surviving original neighbors without moving app-added siblings.
+
 Read-only comments use `b7c6270`’s saved locators and lookup inside page bindings. On-page saves describe the element at save time using its displayed text. Pins and outlines share main’s 1.5-second per-page locator cache; `note_dom` resolves the saved locator on each request. Comments never bind to a picked or resolved node or add fallback matching. Strict edit resolution still governs DOM mutations.
 
 Normalize changed targets at both store entry points. Capture a requested preview stack, distinguishing a fresh image from a retained or unavailable one. A downloaded version is not an applied view version. Keep completion visible independently of the next waiter.

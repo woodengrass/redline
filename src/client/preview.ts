@@ -99,21 +99,66 @@ function applyStyle(el: HTMLElement, property: string, value: string): Effect {
   };
 }
 
-function applyOrder(parent: Element, groups: Map<Element, number>[], original: Element[]) {
-  let preview = original;
-  for (const edits of groups) {
-    preview = preview.filter(el => !edits.has(el));
-    for (const [el, index] of [...edits].sort((a, b) => a[1] - b[1])) preview.splice(index, 0, el);
+type OrderGroup = Map<Element, number>;
+
+function restoreOrder(current: Element[], original: Element[], moved: Set<Element>) {
+  if (!moved.size) return current;
+  const restored = current.filter(el => !moved.has(el));
+  const placed = new Set(restored);
+  let next: Element | undefined;
+  for (let i = original.length - 1; i >= 0; i--) {
+    const el = original[i];
+    if (moved.has(el)) {
+      // Put the item back against a surviving original neighbor, leaving app children in place.
+      const previous = next ? undefined : original.slice(0, i).reverse().find(peer => placed.has(peer));
+      const index = next ? restored.indexOf(next) : previous ? restored.indexOf(previous) + 1 : current.indexOf(el);
+      restored.splice(index, 0, el);
+      placed.add(el);
+    }
+    if (placed.has(el)) next = el;
   }
-  function place(order: Element[]) {
+  return restored;
+}
+
+function orderPreview(parent: Element) {
+  let groups: OrderGroup[] = [];
+  let original: Element[] = [], preview: Element[] = [];
+  let affected = new Set<Element>();
+  return (wanted: OrderGroup[]) => {
     if (!parent.isConnected) return;
-    order.forEach((el, i) => {
-      if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] ?? null);
+    const current = [...parent.children];
+    const positions = new Map(current.map((el, index) => [el, index]));
+    const owned = [...affected].filter(el => {
+      const at = positions.get(el), expected = preview.indexOf(el);
+      return at !== undefined && preview.every((peer, index) => {
+        const peerAt = positions.get(peer);
+        return peer === el || peerAt === undefined || (peerAt < at) === (index < expected);
+      });
     });
-  }
-  const owns = () => parent.children.length === preview.length && preview.every((el, i) => parent.children[i] === el);
-  place(preview);
-  return { original, owns, restore() { if (owns()) place(original); } };
+    const same = wanted.length === groups.length && wanted.every((group, i) =>
+      group.size === groups[i].size && [...group].every(([el, index]) => groups[i].get(el) === index));
+    if (same && owned.length === affected.size) return;
+
+    const moved = new Set(owned.filter(el => original.indexOf(el) !== preview.indexOf(el)));
+    original = restoreOrder(current, original, moved);
+    preview = original;
+    affected = new Set();
+    for (const edits of wanted) {
+      preview = preview.filter(el => !edits.has(el));
+      for (const [el, index] of [...edits].sort((a, b) => a[1] - b[1])) {
+        preview.splice(index, 0, el);
+        affected.add(el);
+      }
+    }
+    // Only move targeted siblings, never use an app child to fill a preview's old index.
+    let next: Element | null = null;
+    for (let i = preview.length - 1; i >= 0; i--) {
+      const el = preview[i];
+      if ((moved.has(el) || affected.has(el)) && el.nextElementSibling !== next) parent.insertBefore(el, next);
+      next = el;
+    }
+    groups = wanted;
+  };
 }
 
 type Snapshot = { kind: 'revision'; note: Note } | { kind: 'queue'; notes: Note[] } |
@@ -122,7 +167,7 @@ type Snapshot = { kind: 'revision'; note: Note } | { kind: 'queue'; notes: Note[
 export function livePreview(ctx: Ctx) {
   type Layer = Effect & { wanted: string };
   const applied = new Map<HTMLElement, Map<EditProperty, Layer>>();
-  const orders = new Map<Element, ReturnType<typeof applyOrder>>();
+  const orders = new Map<Element, ReturnType<typeof orderPreview>>();
   let pending: Note | undefined;
   let queued: Note[] = [];
   let capturingQueue: Note[] | undefined;
@@ -138,7 +183,7 @@ export function livePreview(ctx: Ctx) {
     const page = ctx.page;
     const wanted = new Map<HTMLElement, Map<EditProperty, string>>();
     const wantedText = new Map<HTMLElement, string>();
-    const orderEdits = new Map<Element, Map<Element, number>[]>();
+    const orderEdits = new Map<Element, OrderGroup[]>();
     const pageNotes = ctx.pageNotes();
     const notes = pageNotes.map(n => n.id === revising?.id ? revising : n);
     if (pending?.page === page && !notes.some(n => n.id === pending!.id)) notes.push(pending);
@@ -148,7 +193,7 @@ export function livePreview(ctx: Ctx) {
     let awaitingHydration = false;
     for (const n of notes) {
       if (n.done || n.previewFinished) continue;
-      const group = new Map<Element, Map<Element, number>>();
+      const group = new Map<Element, OrderGroup>();
       for (const change of n.changes ?? []) {
         const el = bindings.resolve(bindings.ref(n, change.target));
         if (!(el instanceof HTMLElement)) continue;
@@ -176,9 +221,10 @@ export function livePreview(ctx: Ctx) {
       }
     }
     for (const parent of new Set([...orders.keys(), ...orderEdits.keys()])) {
-      const last = orders.get(parent), edits = orderEdits.get(parent);
-      if (edits) orders.set(parent, applyOrder(parent, edits, last?.owns() ? last.original : [...parent.children]));
-      else { last?.restore(); orders.delete(parent); }
+      const apply = orders.get(parent) ?? orderPreview(parent), edits = orderEdits.get(parent);
+      apply(edits ?? []);
+      if (edits) orders.set(parent, apply);
+      else orders.delete(parent);
     }
     for (const [el, props] of wanted) {
       const geometry = props.has('translate') || props.has('width') || props.has('height');

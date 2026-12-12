@@ -142,3 +142,7 @@ Tie a repaint to its refresh sequence before changing the question or answer fie
 ## Screen pixels are not CSS dimensions under a scaled ancestor (2026-12-12)
 
 Adding the raw pointer delta to the CSS size made a 30px drag grow a 1.5× scaled selection by 45px. Use the same measured projection for resize and movement. `preview.spec.ts` checks both the visible bounds and the recorded width and height.
+
+## A new app sibling is not a new baseline for Undo (2026-12-12)
+
+Comparing the whole child list invalidated an order preview when the app appended an unrelated sibling. Keep the original neighbors for targets that still have their previewed position relative to surviving siblings, and move only edit targets. `preview.spec.ts` appends a fourth sibling, checks that replay stays quiet, and undoes the moved first sibling.
