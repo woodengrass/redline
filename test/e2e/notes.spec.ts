@@ -103,7 +103,7 @@ test('a comment started while the agent works survives the completion reload', a
   });
 });
 
-test('Submit returns to a suspended retarget revision and sends it after saving', async ({ page }) => {
+for (const anotherRoute of [false, true]) test(`Submit returns to a suspended retarget revision ${anotherRoute ? 'on another route' : 'on this page'}`, async ({ page }) => {
   await review(page, async call => {
     const saved = await comment(page, target(page), 'Original target');
     await openNotes(page);
@@ -114,20 +114,47 @@ test('Submit returns to a suspended retarget revision and sends it after saving'
     const edit = ui(page, '.bar').getByRole('button', { name: /^Edit/ });
     await edit.click();
     await expect(field).toBeHidden();
+    if (anotherRoute) await page.evaluate(() => history.pushState({}, '', '/second'));
     const submit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
     const posts: string[] = [];
-    page.on('request', r => { if (r.url().endsWith('/__redline/submit')) posts.push(r.method()); });
+    await page.route('**/__redline/submit', route => { posts.push(route.request().method()); return route.abort(); });
     await submit.click();
+    if (anotherRoute) {
+      await expect(page.getByRole('button', { name: 'Return to draft' })).toBeVisible({ timeout: 1500 });
+      expect(posts).toEqual([]);
+      await page.getByRole('button', { name: 'Return to draft' }).click();
+      await expect(page).toHaveURL(/\/$/);
+    }
     await expect(ui(page, '.toast')).toContainText('Save or cancel your draft before submitting.', { timeout: 1500 });
     await expect(field).toBeFocused();
     expect(posts).toEqual([]);
     await field.press('Enter');
     await expect(field).toBeHidden();
+    await page.unroute('**/__redline/submit');
     const batch = call('wait_for_batch');
     await submit.click();
     expect((await batch).structuredContent).toMatchObject({
       notes: [{ id: saved.id, body: 'Retargeted instruction', target: { testid: 'agent-delete' } }],
     });
+  });
+});
+
+test('the selection editor keeps multiline instructions and Shift+Enter inserts a line break', async ({ page }) => {
+  await review(page, async () => {
+    const body = 'Change the label to:\nSave\n> not Publish';
+    await comment(page, target(page), body);
+    await openNotes(page);
+    await page.getByTitle('Edit selection and drawings').click();
+    const field = page.getByLabel('Instruction', { exact: true });
+    await expect(field).toHaveValue(body, { timeout: 1500 });
+    await field.press('End');
+    await field.press('Shift+Enter');
+    await field.press('End');
+    await expect(field).toHaveValue(`${body}\n`);
+    await mouseAt(page, page.getByTestId('agent-delete'));
+    const response = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().includes('/__redline/notes/'));
+    await field.press('Enter');
+    expect(await (await response).json()).toMatchObject({ body, target: { testid: 'agent-delete' } });
   });
 });
 
@@ -290,6 +317,92 @@ test('the pencil on another route returns the reviewer to the suspended retarget
     await expect(field).toHaveValue('Retarget draft');
     await ui(page, '.edit-menu').getByRole('button', { name: 'Cancel' }).click();
     await expect(field).toHaveValue('New selection');
+  });
+});
+
+test('an open pencil keeps its draft while SPA navigation refreshes other cards’ page actions', async ({ page }) => {
+  await review(page, async () => {
+    const one = await comment(page, target(page), 'One');
+    const two = await comment(page, target(page), 'Two');
+    await openNotes(page);
+    await notes(page).getByRole('button', { name: /^All/ }).click();
+    const first = notes(page).locator(`[data-id="${one.id}"]`);
+    const second = notes(page).locator(`[data-id="${two.id}"]`);
+    await first.getByTitle('Edit', { exact: true }).click();
+    await page.getByLabel('Note text').fill('Draft One');
+    await page.evaluate(() => history.pushState({}, '', '/second'));
+    await expect(second.getByTitle('Edit selection and drawings')).toHaveCount(0, { timeout: 1500 });
+    await expect(second.getByTitle('Open page')).toBeVisible();
+    await expect(first.getByLabel('Note text')).toHaveValue('Draft One');
+    await page.getByLabel('Note text').press('Escape');
+    await second.getByTitle('Edit', { exact: true }).click();
+    await expect(second.getByLabel('Note text')).toBeVisible();
+    await expect(page.getByLabel('Instruction', { exact: true })).toBeHidden();
+    await page.evaluate(() => history.back());
+    await second.getByTitle('Edit selection and drawings').click();
+    await expect(second.getByLabel('Note text')).toBeFocused();
+  });
+});
+
+test('opening another page asks before discarding an open pencil revision', async ({ page }) => {
+  await review(page, async () => {
+    const here = await comment(page, target(page), 'One');
+    const other = await seed(page, { page: '/second', url: new URL('/second', page.url()).href });
+    await openNotes(page);
+    await notes(page).getByRole('button', { name: /^All/ }).click();
+    await notes(page).locator(`[data-id="${here.id}"]`).getByTitle('Edit', { exact: true }).click();
+    const field = page.getByLabel('Note text');
+    await field.fill('Keep my edit');
+    let prompt = '';
+    page.once('dialog', dialog => { prompt = dialog.message(); void dialog.dismiss(); });
+    const open = notes(page).locator(`[data-id="${other.id}"]`).getByTitle('Open page');
+    await open.click();
+    await expect.poll(() => prompt, { timeout: 1500 }).toContain('Discard');
+    await expect(field).toHaveValue('Keep my edit');
+    await expect(field).toBeFocused();
+  });
+});
+
+test('a focused reply sees a remote revision and an out-of-date done action is rejected', async ({ page, context }) => {
+  await review(page, async () => {
+    const saved = await comment(page, target(page), 'Original instruction');
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await ui(other, '.launcher').click();
+    await openNotes(page);
+    await openNotes(other);
+    const reply = notes(page).locator('.reply-box');
+    await reply.fill('Unsent reply');
+    await notes(other).getByTitle('Edit', { exact: true }).click();
+    await other.getByLabel('Note text').fill('New instruction');
+    await notes(other).getByText('Save changes').click();
+    await expect.soft(notes(page).locator('.body')).toHaveText('New instruction', { timeout: 3500 });
+    await expect(reply).toHaveValue('Unsent reply');
+    await expect(reply).toBeFocused();
+
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let intercepted!: () => void;
+    const reached = new Promise<void>(resolve => { intercepted = resolve; });
+    await page.route(`**/__redline/notes/${saved.id}`, async route => {
+      intercepted();
+      await held;
+      await route.continue();
+    });
+    const done = notes(page).getByTitle('Mark done');
+    const response = page.waitForResponse(r => r.url().endsWith(`/__redline/notes/${saved.id}`) && r.request().method() === 'PATCH');
+    await done.click();
+    await reached;
+    try {
+      await notes(other).getByTitle('Edit', { exact: true }).click();
+      await other.getByLabel('Note text').fill('Newest instruction');
+      await notes(other).getByText('Save changes').click();
+      await expect(notes(other).locator('.body')).toHaveText('Newest instruction');
+    } finally { release(); }
+    expect((await response).status()).toBe(409);
+    await expect(notes(page).locator('.body')).toHaveText('Newest instruction');
+    await expect(done).toBeVisible();
+    await expect(reply).toHaveValue('Unsent reply');
   });
 });
 
