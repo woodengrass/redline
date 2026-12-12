@@ -1,8 +1,7 @@
 // Describe an element so an agent can find it in code (source location, component
-// chain, test id, selector) and so the overlay can find it again after reloads
-// (selector → test id → id → xpath → tag+text).
+// chain, test id, selector). Only the page's bindings interpret locator evidence.
 
-import type { SourceLoc, Target } from '../shared/types.ts';
+import type { Note, SourceLoc, Target } from '../shared/types.ts';
 import { clip } from '../shared/text.ts';
 
 export { clip };
@@ -357,30 +356,7 @@ export function describe(el: Element, clickX?: number, clickY?: number): Target 
   return t;
 }
 
-/** Find the element a stored target pointed at, or null. */
-export function resolve(t: Target): Element | null {
-  const textOk = (el: Element) => !t.text || clip((el as HTMLElement).innerText ?? el.textContent, 80).startsWith(t.text.slice(0, 20).replace(/…$/, ''));
-  const tagOk = (el: Element | null): el is Element => !!el && (!t.tag || el.localName === t.tag);
-  const q = (sel: string) => { try { return document.querySelector(sel); } catch { return null; } };
-
-  if (t.selector) { const el = q(t.selector); if (tagOk(el) && textOk(el)) return el; }
-  if (t.testid) { const el = q(TESTID_ATTRS.map(a => `[${a}="${cssEsc(t.testid!)}"]`).join(',')); if (tagOk(el)) return el; }
-  if (t.id) { const el = document.getElementById(t.id); if (tagOk(el)) return el; }
-  if (t.xpath) {
-    try {
-      const el = document.evaluate(t.xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue as Element | null;
-      if (tagOk(el) && textOk(el)) return el;
-    } catch { /* bad xpath */ }
-  }
-  if (t.tag && t.text) {
-    const list = document.getElementsByTagName(t.tag);
-    for (let i = 0; i < list.length && i < 3000; i++) if (textOk(list[i])) return list[i];
-  }
-  if (t.selector) { const el = q(t.selector); if (tagOk(el)) return el; }
-  return null;
-}
-
-export function matchesAnchor(el: Element, target: Target): boolean {
+function matchesAnchor(el: Element, target: Target): boolean {
   return (!target.tag || el.localName === target.tag) &&
     (!target.testid || testIdOf(el)?.value === target.testid) &&
     (!target.id || el.id === target.id);
@@ -398,24 +374,24 @@ function identifierSelectors({ testid, id }: Target): string[] {
   return id ? [`#${cssEsc(id)}`] : [];
 }
 
-export function hadUniqueAnchor(target: Target): boolean {
+function hadUniqueAnchor(target: Target): boolean {
   // A pick only records a bare ID selector when it was unique on the original page.
   return !target.selector || identifierSelectors(target).includes(target.selector);
 }
 
-export function uniqueAnchor(target: Target): HTMLElement | undefined {
+function uniqueAnchor(target: Target): HTMLElement | undefined {
   const selectors = identifierSelectors(target);
   if (!selectors.length) return;
   const matches = matching(query(selectors.join(',')), target);
   if (matches.length === 1) return matches[0];
 }
 
-export function previewLabel(el: HTMLElement, originalText?: (el: HTMLElement) => string | undefined) {
+function previewLabel(el: HTMLElement, originalText?: (el: HTMLElement) => string | undefined) {
   return clip(originalText?.(el) ?? el.innerText ?? el.textContent, 80);
 }
 
 /** Mutation placement requires identity or structural evidence; matching text alone is unsafe. */
-export function resolvePreview(target: Target, knownText: ReadonlySet<string> | undefined,
+function resolvePreview(target: Target, knownText: ReadonlySet<string> | undefined,
   excluded: (el: HTMLElement) => boolean, originalText?: (el: HTMLElement) => string | undefined): HTMLElement | undefined {
   const { selector, xpath, tag, text, name } = target;
   const css = selector ? matching(query(selector), target) : [];
@@ -451,4 +427,102 @@ export function textBlockFor(el: Element): Element | null {
   while (cur.parentElement && cur.parentElement !== document.body && inlineOnly(cur.parentElement) &&
          getComputedStyle(cur).display.startsWith('inline')) cur = cur.parentElement;
   return cur;
+}
+
+type TargetRef = { target: Target; key: string };
+
+export function createBindings(pageNow: () => string, originalText: (el: HTMLElement) => string | undefined) {
+  let page = pageNow();
+  const references = new WeakMap<Note, TargetRef[]>();
+  function reference(target: Target, noteId: string, index: number): TargetRef {
+    return { target, key: target.anchorId ?? `${noteId}:${index}` };
+  }
+  function ref(note: Note, index = 0) {
+    let refs = references.get(note);
+    if (!refs) {
+      const targets = note.targets ?? (note.target ? [note.target] : []);
+      refs = targets.map((target, i) => reference(target, note.id, i));
+      references.set(note, refs);
+    }
+    return refs[index];
+  }
+  type Binding = {
+    el: WeakRef<HTMLElement>;
+    strong: boolean;
+    label: string;
+    siblings: WeakSet<Element>;
+    siblingLabels: Set<string>;
+  };
+  const bindings = new Map<string, Binding>();
+  const knownText = new Map<string, Set<string>>();
+  const label = (el: HTMLElement) => JSON.stringify([clip(originalText(el) ?? el.textContent, 80), nameOf(el)]);
+  function syncPage() {
+    if (page !== pageNow()) { bindings.clear(); knownText.clear(); page = pageNow(); }
+  }
+  function rememberSiblings(binding: Binding, el: HTMLElement, target: Target) {
+    for (const other of el.parentElement?.children ?? []) {
+      if (other === el || binding.siblings.has(other)) continue;
+      binding.siblings.add(other);
+      if (other instanceof HTMLElement && matchesAnchor(other, target)) binding.siblingLabels.add(label(other));
+    }
+  }
+  function bind(key: string, el: HTMLElement, target: Target, strong: boolean) {
+    const previous = bindings.get(key);
+    const binding = { el: new WeakRef(el), strong, label: label(el),
+      siblings: previous?.siblings ?? new WeakSet<Element>(), siblingLabels: previous?.siblingLabels ?? new Set<string>() };
+    bindings.set(key, binding);
+    rememberSiblings(binding, el, target);
+  }
+  function pick(el: HTMLElement, x?: number, y?: number) {
+    syncPage();
+    const target = describe(el, x, y);
+    const original = originalText(el);
+    if (original !== undefined) target.text = clip(original, 80) || undefined;
+    target.anchorId = crypto.randomUUID();
+    bind(target.anchorId, el, target, uniqueAnchor(target) === el);
+    return target;
+  }
+  function resolve(ref: TargetRef | undefined) {
+    if (!ref) return;
+    const { target, key } = ref;
+    syncPage();
+    const bound = bindings.get(key);
+    const cached = bound?.el.deref();
+    const unique = uniqueAnchor(target);
+    const identified = (bound?.strong ?? hadUniqueAnchor(target)) ? unique : undefined;
+    if (bound && cached?.isConnected && matchesAnchor(cached, target)) {
+      if (identified === cached) return cached;
+      // A duplicate identifier is never promoted just because its other users disappear.
+      bound.strong = false;
+      if (label(cached) === bound.label) {
+        rememberSiblings(bound, cached, target);
+        return cached;
+      }
+    }
+    if (unique && !identified) return;
+    const found = identified ?? resolvePreview(target, knownText.get(key),
+      el => el === cached || !!bound && (bound.siblings.has(el) || bound.siblingLabels.has(label(el))), originalText);
+    if (found) bind(key, found, target, found === identified);
+    return found;
+  }
+  function rememberText(n: Note) {
+    for (const change of n.changes ?? []) {
+      if (change.property !== 'text') continue;
+      const key = ref(n, change.target)?.key;
+      if (!key) continue;
+      if (!knownText.has(key)) knownText.set(key, new Set());
+      const texts = knownText.get(key)!;
+      texts.add(clip(change.before, 80));
+      texts.add(clip(change.after, 80));
+    }
+  }
+  function ingest(notes: Note[]) {
+    syncPage();
+    knownText.clear();
+    for (const note of notes) {
+      ref(note);
+      rememberText(note);
+    }
+  }
+  return { ingest, ref, reference, resolve, pick };
 }

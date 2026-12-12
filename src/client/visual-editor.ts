@@ -72,7 +72,9 @@ export function visualEditor(ctx: Ctx) {
   let pageUrl = location.href;
   const { draftStore } = ctx;
   const persist = () => draftStore.saveSelection(page, { ...selection, suspended, url: pageUrl });
-  const nodes = () => selection.targets.map(t => preview.locate(t) ?? null);
+  const { bindings } = preview;
+  const nodes = () => selection.targets.map((target, index) =>
+    bindings.resolve(bindings.reference(target, selection.id ?? 'selection', index)) ?? null);
   const hitAt = (x: number, y: number) => document.elementsFromPoint(x, y).find((n): n is HTMLElement =>
     n instanceof HTMLElement && n !== ctx.host && n !== document.body && n !== document.documentElement) ?? null;
   const count = () => selection.targets.length + selection.regions.length + selection.drawings.length;
@@ -613,13 +615,13 @@ export function visualEditor(ctx: Ctx) {
       });
       if (!additive) selection.targets = [];
       const chosen = new Set(contained);
-      for (const el of contained) if (el instanceof HTMLElement && !chosen.has(el.parentElement!) && !nodes().includes(el)) selection.targets.push(preview.pick(el));
+      for (const el of contained) if (el instanceof HTMLElement && !chosen.has(el.parentElement!) && !nodes().includes(el)) selection.targets.push(bindings.pick(el));
     } else if (hit) {
       const index = nodes().indexOf(hit);
       if (additive && index >= 0) selection.targets.splice(index, 1);
       else if (index < 0 || !additive && tool !== 'Move') {
         if (!additive) selection.targets = [];
-        selection.targets.push(preview.pick(hit, e.clientX, e.clientY));
+        selection.targets.push(bindings.pick(hit, e.clientX, e.clientY));
       }
     } else selection.regions.push([...end, 0, 0]);
     selection.anchor = end;
@@ -715,5 +717,5 @@ export function visualEditor(ctx: Ctx) {
     selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : selection.regions[0]?.slice(0, 2) as Point ?? [10, 10];
     picker.value = 'Select'; surface.focus(); render();
   }
-  return { syncEditor, editSelection, captureRevision: preview.captureRevision, previewTarget: preview.locate };
+  return { syncEditor, editSelection, captureRevision: preview.captureRevision, bindings };
 }

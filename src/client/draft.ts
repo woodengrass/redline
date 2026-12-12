@@ -1,7 +1,7 @@
 // The note being written: its popover, optional screenshot,
 // and saving it with its target, screenshot and sketch.
 
-import { describe, labelFor, resolve } from './anchor.ts';
+import { describe, labelFor } from './anchor.ts';
 import { startTabCapture, tabCaptureActive } from './capture.ts';
 import { bboxOf, sketchFile } from './sketch.ts';
 import { esc, h, inFrame } from './dom.ts';
@@ -47,7 +47,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
     const snapshot = ctx.draftStore.takeComment();
     if (!snapshot) return false;
     const { draft, target, body, screenshot, selection } = snapshot;
-    openDraft({ type: 'comment', ...draft, target, el: target ? resolve(target) : null });
+    openDraft({ type: 'comment', ...draft, target, el: target ? ctx.bindings.resolve(ctx.bindings.reference(target, 'draft', 0)) : null });
     const field = popLayer.querySelector('textarea')!;
     field.value = body;
     field.setSelectionRange(...selection);

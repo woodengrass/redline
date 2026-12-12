@@ -85,7 +85,7 @@ export interface UiParts {
   syncLoop(hasPins: boolean): void;
   syncEditor(): void;
   captureRevision(note: Note): Promise<string | undefined>;
-  previewTarget(target: Target, noteId?: string, index?: number): HTMLElement | undefined;
+  bindings: ReturnType<typeof import('./anchor.ts').createBindings>;
   editSelection(note: StoredNote): void;
   /* toast.ts */
   /** Returns close. With `actions` (v7): clickable, 8 s by default, paused on hover, with ✕. */

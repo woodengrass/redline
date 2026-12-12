@@ -105,4 +105,6 @@ export interface NotesResponse {
   notes: StoredNote[];
 }
 
+export type LiveQueryRequest = { kind: 'console' } | { kind: 'dom'; target: Target; noteId: string; index: number };
+
 export const API_BASE = '/__redline';

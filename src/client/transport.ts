@@ -1,10 +1,10 @@
-import type { NewNoteRequest, NoteCommand, NotesResponse, Opened, RevisionChanges, StoredNote, Target } from '../shared/types.ts';
+import type { NewNoteRequest, NoteCommand, NotesResponse, Opened, RevisionChanges, StoredNote, LiveQueryRequest } from '../shared/types.ts';
 import { API_BASE } from '../shared/types.ts';
 import type { OverlayConfig } from './options.ts';
 
 /** Where a live page is: its page key, path and title. */
 export interface LiveQuery { page: string; path: string; title: string }
-export interface LiveAsk { req: string; kind: string; target?: Target; editId?: string }
+export type LiveAsk = LiveQueryRequest & { req: string };
 export interface LiveHandlers { up(on: boolean): void; ask(a: LiveAsk): void }
 export interface LiveConnection {
   close(): void;

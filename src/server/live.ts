@@ -5,11 +5,11 @@
 
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Target } from '../shared/types.ts';
+import type { LiveQueryRequest } from '../shared/types.ts';
 
 export interface LivePage { id: string; page: string; path: string; title: string; since: number }
 interface Conn extends LivePage { res: ServerResponse }
-export type LiveAsk = { kind: 'console' } | { kind: 'dom'; target: Target; editId?: string };
+export type LiveAsk = LiveQueryRequest;
 
 export function liveHub() {
   const conns = new Map<string, Conn>();

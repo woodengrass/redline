@@ -1,7 +1,7 @@
 // Numbered pins, nearby note clusters, and their hover tooltip.
 
 import type { Note } from '../shared/types.ts';
-import { clip, resolve } from './anchor.ts';
+import { clip } from './anchor.ts';
 import { closeDisclosure, initDisclosure, isDisclosureOpen, setDisclosureTarget, toggleFallbackDisclosure } from './disclosure.ts';
 import { esc, h } from './dom.ts';
 import type { Part } from './context.ts';
@@ -78,20 +78,8 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
   el.pins.append(picker);
   let pickerId: string | undefined;
   let pickerContent = '';
-  // Resolving a target is a few DOM queries: cached briefly, re-done once the element is gone.
-  const resolved = new Map<string, { target: Note['target']; el: Element | null; at: number }>();
-  let resolvedFor = ctx.page;   // a new page key (route change) starts a fresh cache
-
   function targetOf(n: Note) {
-    if (resolvedFor !== ctx.page) { resolved.clear(); resolvedFor = ctx.page; }
-    const primary = n.targets?.[0] ?? n.target;
-    if (primary && (primary.anchorId || n.type === 'edit' && !n.done && !n.previewFinished))
-      return ctx.previewTarget(primary, n.id) ?? null;
-    const c = resolved.get(n.id);
-    if (c && c.target === n.target && (!c.el || c.el.isConnected) && Date.now() - c.at < 1500) return c.el;
-    const found = n.target ? resolve(n.target) : null;
-    resolved.set(n.id, { target: n.target, el: found, at: Date.now() });
-    return found;
+    return ctx.bindings.resolve(ctx.bindings.ref(n)) ?? null;
   }
 
   function openNote(id: string) {
