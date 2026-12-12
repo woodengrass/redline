@@ -300,7 +300,12 @@ for (const keys of ['index', 'stable']) {
       await contacts.getByRole('button', { name: 'Reverse contacts' }).click();
       await expect(list.getByRole('button')).toHaveText(['Message Clara', 'Message Bob', 'Message Alice']);
       expect(await first.textContent()).toBe(keys === 'index' ? 'Message Clara' : 'Message Alice');
-      if (keys === 'stable') await page.reload();
+      if (keys === 'stable') {
+        await Promise.all([
+          page.waitForResponse(response => new URL(response.url()).pathname === '/__redline/live' && response.ok()),
+          page.reload(),
+        ]);
+      }
       const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
       expect(dom.content).toMatchObject([{ text: expect.stringContaining('"text": "Message Alice"') }]);
       await expectPinOn(page, alice);
