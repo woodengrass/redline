@@ -111,6 +111,9 @@ test('a duplicate SvelteKit test ID does not gain identity when HMR removes the 
       await writeFile(source, original.replace('<button data-testid="publish">Publish A</button>', ''));
       await expect(a).toHaveCount(0);
       await expect(b).toHaveCSS('translate', 'none', { timeout: 1500 });
+      await page.reload();
+      await expect(ui(page, '.bar').getByRole('button', { name: 'Submit 1 note · 1 page' })).toBeVisible();
+      await expect(b).toHaveCSS('translate', 'none', { timeout: 1500 });
     } finally {
       await writeFile(source, original);
     }
