@@ -5,7 +5,7 @@ import type { Ctx } from './context.ts';
 import { settledStyle, withoutTransitions } from './geometry.ts';
 
 export function currentValue(el: HTMLElement, property: EditProperty): string {
-  if (property === 'text') return el.textContent ?? '';
+  if (property === 'text') return textNodes(el, true).map(node => node.data).join('');
   if (property === 'siblingIndex') return String(Array.from(el.parentElement!.children).indexOf(el));
   return settledStyle(el, property);
 }
@@ -13,44 +13,77 @@ export function currentValue(el: HTMLElement, property: EditProperty): string {
 interface Effect {
   owns(): boolean;
   restore(): void;
-  originalText?(): string;
 }
 
-function textNodes(el: HTMLElement): Text[] {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+function textNodes(el: Element, visible: boolean): Text[] {
+  const walker = visible
+    ? document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, node => {
+      if (node instanceof Text) {
+        const visibility = getComputedStyle(node.parentElement!).visibility;
+        return visibility === 'visible' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      }
+      if (!(node instanceof HTMLElement) || node.hidden) return NodeFilter.FILTER_REJECT;
+      const style = getComputedStyle(node);
+      return style.display === 'none' || style.contentVisibility === 'hidden'
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    })
+    : document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
   return nodes;
 }
 
-function applyText(el: HTMLElement, value: string): Effect {
-  // A framework may still hold references to every child, including individual text nodes.
-  const nodes = textNodes(el);
-  const inserted = nodes.length ? undefined : document.createTextNode('');
-  if (inserted) { el.append(inserted); nodes.push(inserted); }
-  const edits = new Map(nodes.map((node, i) => [node, { before: node.data, after: i === 0 ? value : '' }]));
-  const ownsText = (node: Text, after: string) => el.contains(node) && node.data === after;
-  for (const [node, { after }] of edits) if (node.data !== after) node.data = after;
-  return {
-    owns() {
-      const live = textNodes(el);
-      return live.length === nodes.length && live.every((node, i) =>
-        node === nodes[i] && node.data === edits.get(node)?.after);
-    },
-    originalText() {
-      return textNodes(el).map(node => {
-        const edit = edits.get(node);
-        return edit && node.data === edit.after ? edit.before : node.data;
-      }).join('');
-    },
-    restore() {
-      for (const [node, { before, after }] of edits) {
-        if (!ownsText(node, after)) continue;
-        if (node === inserted) node.remove();
-        else if (before !== after) node.data = before;
+function textPreview() {
+  const applied = new Map<Text, { before: string; after: string }>();
+  const inserted = new WeakMap<Text, HTMLElement>();
+  function originalData(node: Text) {
+    const edit = applied.get(node);
+    return edit && node.data === edit.after ? edit.before : node.data;
+  }
+  function originalText(el: Element, visible = false) {
+    for (const [node, edit] of applied) {
+      if (el.contains(node) && node.data === edit.after)
+        return textNodes(el, visible).map(originalData).join('');
+    }
+  }
+  function reconcile(wanted: Map<HTMLElement, string>) {
+    const desired = new Map<Text, string>();
+    // Descendants claim their own text before ancestors can replace it. Plan all writes
+    // before touching the DOM so an unchanged stack never restores and reapplies a node.
+    const targets = [...wanted].sort(([a], [b]) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1);
+    for (const [el, value] of targets) {
+      const nodes = textNodes(el, true).filter(node => !inserted.has(node) || inserted.get(node) === el);
+      if (!nodes.length && value && getComputedStyle(el).visibility === 'visible') {
+        const node = document.createTextNode('');
+        el.append(node);
+        inserted.set(node, el);
+        nodes.push(node);
       }
-    },
-  };
+      const free = nodes.filter(node => !desired.has(node));
+      const alreadyMatches = equivalent('text', free.map(originalData).join(''), value);
+      const first = free.find(node => originalData(node).trim()) ?? free[0];
+      for (const node of free) desired.set(node, alreadyMatches ? originalData(node) : node === first ? value : '');
+    }
+    for (const [node, edit] of applied) {
+      if (node.data !== edit.after) {
+        // The app has reclaimed the node, even if it was originally inserted for a preview.
+        inserted.delete(node);
+        applied.delete(node);
+      } else if (!desired.has(node)) {
+        if (inserted.has(node)) node.remove();
+        else node.data = edit.before;
+        applied.delete(node);
+      }
+    }
+    for (const [node, after] of desired) {
+      const before = originalData(node);
+      if (node.data !== after) node.data = after;
+      if (before !== after || inserted.has(node)) applied.set(node, { before, after });
+      else applied.delete(node);
+    }
+  }
+  return { originalText, reconcile };
 }
 
 function applyStyle(el: HTMLElement, property: string, value: string): Effect {
@@ -99,11 +132,12 @@ export function livePreview(ctx: Ctx) {
     ? document.documentElement
     : document.getElementById('__NEXT_DATA__') && document.getElementById('__next');
   let hydrationCheck: number | undefined;
-  const originalText = (el: HTMLElement) => applied.get(el)?.get('text')?.originalText?.();
-  const bindings = createBindings(() => ctx.page, originalText);
+  const text = textPreview();
+  const bindings = createBindings(() => ctx.page, text.originalText);
   function reconcile() {
     const page = ctx.page;
     const wanted = new Map<HTMLElement, Map<EditProperty, string>>();
+    const wantedText = new Map<HTMLElement, string>();
     const orderEdits = new Map<Element, Map<Element, number>[]>();
     const pageNotes = ctx.pageNotes();
     const notes = pageNotes.map(n => n.id === revising?.id ? revising : n);
@@ -117,7 +151,7 @@ export function livePreview(ctx: Ctx) {
       const group = new Map<Element, Map<Element, number>>();
       for (const change of n.changes ?? []) {
         const el = bindings.resolve(bindings.ref(n, change.target));
-        if (!el) continue;
+        if (!(el instanceof HTMLElement)) continue;
         if (nextRoot?.contains(el) && !canEditReactDom(el)) {
           awaitingHydration = true;
           continue;
@@ -127,6 +161,10 @@ export function livePreview(ctx: Ctx) {
           if (!parent) continue;
           if (!group.has(parent)) group.set(parent, new Map());
           group.get(parent)!.set(el, Number(change.after));
+          continue;
+        }
+        if (change.property === 'text') {
+          wantedText.set(el, change.after);
           continue;
         }
         if (!wanted.has(el)) wanted.set(el, new Map());
@@ -161,11 +199,12 @@ export function livePreview(ctx: Ctx) {
         if (layers.has(property)) continue;
         const original = currentValue(el, property);
         if (equivalent(property, original, value)) continue;
-        const effect = property === 'text' ? applyText(el, value) : applyStyle(el, property, value);
+        const effect = applyStyle(el, property, value);
         layers.set(property, { ...effect, wanted: value });
       }
       if (layers.size) applied.set(el, layers);
     }
+    text.reconcile(wantedText);
     // Attaching React metadata need not cause a DOM mutation for the observer to see.
     if (awaitingHydration && hydrationCheck === undefined) {
       hydrationCheck = window.setTimeout(() => { hydrationCheck = undefined; reconcile(); }, 100);
@@ -178,7 +217,7 @@ export function livePreview(ctx: Ctx) {
     let visible = false;
     for (const c of n.changes ?? []) {
       const el = bindings.resolve(bindings.ref(n, c.target));
-      if (!el?.isConnected || !equivalent(c.property, currentValue(el, c.property), c.after)) return false;
+      if (!(el instanceof HTMLElement) || !el.isConnected || !equivalent(c.property, currentValue(el, c.property), c.after)) return false;
       const r = el.getBoundingClientRect();
       visible ||= r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
     }

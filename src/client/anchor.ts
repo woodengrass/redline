@@ -61,7 +61,8 @@ export function xpathFor(el: Element): string {
   for (let cur: Element | null = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
     const tag = cur.localName;
     const sibs = cur.parentElement ? Array.from(cur.parentElement.children).filter(c => c.localName === tag) : [cur];
-    segs.unshift(sibs.length > 1 ? `${tag}[${sibs.indexOf(cur) + 1}]` : tag);
+    const step = cur instanceof HTMLElement ? tag : `*[local-name()="${tag}"]`;
+    segs.unshift(sibs.length > 1 ? `${step}[${sibs.indexOf(cur) + 1}]` : step);
   }
   return '/' + segs.join('/');
 }
@@ -83,16 +84,20 @@ function roleOf(el: Element): string | undefined {
   return IMPLICIT_ROLE[el.localName];
 }
 
-export function nameOf(el: Element): string | undefined {
+export function nameOf(el: Element, textOf: (el: Element) => string | null = el => el.textContent): string | undefined {
   const label = el.getAttribute('aria-label');
   if (label) return label;
   const by = el.getAttribute('aria-labelledby');
   if (by) {
-    const t = by.split(/\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' ');
+    const t = by.split(/\s+/).map(id => {
+      const label = document.getElementById(id);
+      return label ? textOf(label) ?? '' : '';
+    }).join(' ');
     if (t.trim()) return clip(t, 80);
   }
   for (const a of ['alt', 'title', 'placeholder']) { const v = el.getAttribute(a); if (v) return v; }
-  if ((el as HTMLInputElement).labels?.[0]) return clip((el as HTMLInputElement).labels![0].textContent, 80);
+  const nativeLabel = (el as HTMLInputElement).labels?.[0];
+  if (nativeLabel) return clip(textOf(nativeLabel), 80);
   return undefined;
 }
 
@@ -363,7 +368,7 @@ function matchesAnchor(el: Element, target: Target): boolean {
 }
 
 const matching = (nodes: Iterable<Element>, target: Target) =>
-  [...nodes].filter((el): el is HTMLElement => el instanceof HTMLElement && matchesAnchor(el, target));
+  [...nodes].filter(el => matchesAnchor(el, target));
 
 function query(selector: string) {
   try { return document.querySelectorAll(selector); } catch { return []; }
@@ -379,39 +384,41 @@ function hadUniqueAnchor(target: Target): boolean {
   return !target.selector || identifierSelectors(target).includes(target.selector);
 }
 
-function uniqueAnchor(target: Target): HTMLElement | undefined {
+function uniqueAnchor(target: Target): Element | undefined {
   const selectors = identifierSelectors(target);
   if (!selectors.length) return;
   const matches = matching(query(selectors.join(',')), target);
   if (matches.length === 1) return matches[0];
 }
 
-function previewLabel(el: HTMLElement, originalText?: (el: HTMLElement) => string | undefined) {
-  return clip(originalText?.(el) ?? el.innerText ?? el.textContent, 80);
+type OriginalText = (el: Element, visible?: boolean) => string | undefined;
+
+function previewLabel(el: Element, originalText: OriginalText) {
+  return clip(originalText(el, true) ?? (el instanceof HTMLElement ? el.innerText : el.textContent), 80);
 }
 
 /** Mutation placement requires identity or structural evidence; matching text alone is unsafe. */
 function resolvePreview(target: Target, knownText: ReadonlySet<string> | undefined,
-  excluded: (el: HTMLElement) => boolean, originalText?: (el: HTMLElement) => string | undefined): HTMLElement | undefined {
+  excluded: (el: Element) => boolean, originalText: OriginalText, originalName: (el: Element) => string | undefined): Element | undefined {
   const { selector, xpath, tag, text, name } = target;
   const css = selector ? matching(query(selector), target) : [];
-  let path: HTMLElement | undefined;
+  let path: Element | undefined;
   if (xpath) {
     try {
       const node = document.evaluate(xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
-      if (node instanceof HTMLElement && matchesAnchor(node, target)) path = node;
+      if (node instanceof Element && matchesAnchor(node, target)) path = node;
     } catch { /* malformed stored locator */ }
   }
   if (css.length > 1 || path && css[0] && path !== css[0]) return;
   const el = css[0] ?? path;
-  if (!el || excluded(el) || name && nameOf(el) !== name) return;
+  if (!el || excluded(el) || name && originalName(el) !== name) return;
   const current = previewLabel(el, originalText);
   if (current !== (text ?? '') && !knownText?.has(current)) return;
   // A replacement that already shows the new text can distinguish itself from an old-text twin.
   // Two matching siblings with no unique ID cannot establish which item survived a replacement.
   if (el.parentElement && matching(el.parentElement.children, target).some(other =>
     other !== el && other.localName === (tag ?? el.localName) &&
-    (!name || nameOf(other) === name) && previewLabel(other, originalText) === current)) return;
+    (!name || originalName(other) === name) && previewLabel(other, originalText) === current)) return;
   return el;
 }
 
@@ -431,11 +438,16 @@ export function textBlockFor(el: Element): Element | null {
 
 type TargetRef = { target: Target; key: string };
 
-export function createBindings(pageNow: () => string, originalText: (el: HTMLElement) => string | undefined) {
+export function createBindings(pageNow: () => string, originalText: OriginalText) {
   let page = pageNow();
   const references = new WeakMap<Note, TargetRef[]>();
   function reference(target: Target, noteId: string, index: number): TargetRef {
-    return { target, key: target.anchorId ?? `${noteId}:${index}` };
+    const { anchorId, selector, xpath, tag, testid, id, text, name } = target;
+    // A surviving legacy target can move to a different index during compaction.
+    const legacyKey = selector || xpath || testid || id
+      ? JSON.stringify([noteId, selector, xpath, tag, testid, id, text, name])
+      : `${noteId}:${index}`;
+    return { target, key: anchorId ?? legacyKey };
   }
   function ref(note: Note, index = 0) {
     let refs = references.get(note);
@@ -447,7 +459,7 @@ export function createBindings(pageNow: () => string, originalText: (el: HTMLEle
     return refs[index];
   }
   type Binding = {
-    el: WeakRef<HTMLElement>;
+    el: WeakRef<Element>;
     strong: boolean;
     label: string;
     siblings: WeakSet<Element>;
@@ -455,18 +467,19 @@ export function createBindings(pageNow: () => string, originalText: (el: HTMLEle
   };
   const bindings = new Map<string, Binding>();
   const knownText = new Map<string, Set<string>>();
-  const label = (el: HTMLElement) => JSON.stringify([clip(originalText(el) ?? el.textContent, 80), nameOf(el)]);
+  const originalName = (el: Element) => nameOf(el, label => originalText(label) ?? label.textContent);
+  const label = (el: Element) => JSON.stringify([clip(originalText(el) ?? el.textContent, 80), originalName(el)]);
   function syncPage() {
     if (page !== pageNow()) { bindings.clear(); knownText.clear(); page = pageNow(); }
   }
-  function rememberSiblings(binding: Binding, el: HTMLElement, target: Target) {
+  function rememberSiblings(binding: Binding, el: Element, target: Target) {
     for (const other of el.parentElement?.children ?? []) {
       if (other === el || binding.siblings.has(other)) continue;
       binding.siblings.add(other);
-      if (other instanceof HTMLElement && matchesAnchor(other, target)) binding.siblingLabels.add(label(other));
+      if (matchesAnchor(other, target)) binding.siblingLabels.add(label(other));
     }
   }
-  function bind(key: string, el: HTMLElement, target: Target, strong: boolean) {
+  function bind(key: string, el: Element, target: Target, strong: boolean) {
     const previous = bindings.get(key);
     const binding = { el: new WeakRef(el), strong, label: label(el),
       siblings: previous?.siblings ?? new WeakSet<Element>(), siblingLabels: previous?.siblingLabels ?? new Set<string>() };
@@ -476,8 +489,9 @@ export function createBindings(pageNow: () => string, originalText: (el: HTMLEle
   function pick(el: HTMLElement, x?: number, y?: number) {
     syncPage();
     const target = describe(el, x, y);
-    const original = originalText(el);
+    const original = originalText(el, true);
     if (original !== undefined) target.text = clip(original, 80) || undefined;
+    target.name = originalName(el);
     target.anchorId = crypto.randomUUID();
     bind(target.anchorId, el, target, uniqueAnchor(target) === el);
     return target;
@@ -501,7 +515,7 @@ export function createBindings(pageNow: () => string, originalText: (el: HTMLEle
     }
     if (unique && !identified) return;
     const found = identified ?? resolvePreview(target, knownText.get(key),
-      el => el === cached || !!bound && (bound.siblings.has(el) || bound.siblingLabels.has(label(el))), originalText);
+      el => el === cached || !!bound && (bound.siblings.has(el) || bound.siblingLabels.has(label(el))), originalText, originalName);
     if (found) bind(key, found, target, found === identified);
     return found;
   }

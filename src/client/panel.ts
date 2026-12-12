@@ -25,11 +25,11 @@ function colourSwatch(value: string) {
   return swatch;
 }
 
-function summary(c: Change, el?: HTMLElement) {
+function summary(c: Change, el?: Element) {
   switch (c.property) {
     case 'siblingIndex': return [`Move from ${ordinal(c.before)} to ${ordinal(c.after)}`];
     case 'translate': {
-      const offset = movementDistance(c.before, c.after, el);
+      const offset = movementDistance(c.before, c.after, el instanceof HTMLElement ? el : undefined);
       if (!offset) return ['Move'];
       const [dx, dy] = offset.map(axis => +axis.toFixed(3));
       const distance = [dx && `${dx < 0 ? 'left' : 'right'} ${Math.abs(dx)}px`, dy && `${dy < 0 ? 'up' : 'down'} ${Math.abs(dy)}px`]
@@ -44,14 +44,14 @@ function summary(c: Change, el?: HTMLElement) {
   }
 }
 
-function editValue(form: HTMLElement, c: Change, name: string, el?: HTMLElement): () => string {
+function editValue(form: HTMLElement, c: Change, name: string, el?: Element): () => string {
   const number = (label: string, value: string) => {
     const field = h('input', { type: 'number', step: 'any', required: true, value: parseFloat(value) || 0 });
     form.append(h('label', {}, `${name ? `${name} · ` : ''}${label} `, field));
     return field;
   };
   if (c.property === 'translate') {
-    const offset = movementPixels(c.after, el);
+    const offset = movementPixels(c.after, el instanceof HTMLElement ? el : undefined);
     if (!offset) {
       form.append(h('div', {}, `${name ? `${name} · ` : ''}Movement unavailable on this page`));
       return () => c.after;

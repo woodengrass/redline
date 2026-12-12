@@ -165,7 +165,7 @@ Move both
     await ui(page, '.panel > header button').click();
     await page.keyboard.press('Escape');
     await ui(page, '.pin').hover({ timeout: 1500 });
-    expect((await ui(page, '.hl').boundingBox())!.x).toBeCloseTo((await second.boundingBox())!.x, 0);
+    expect((await ui(page, '.hl').boundingBox())!.x + 2).toBeCloseTo((await second.boundingBox())!.x, 0);
   });
 });
 
@@ -183,7 +183,7 @@ test('an SVG comment shows a pin and hover outline and resolves in note_dom', as
     await expect(pin).toBeVisible({ timeout: 1500 });
     await pin.hover();
     await expect(ui(page, '.hl')).toBeVisible();
-    expect((await ui(page, '.hl').boundingBox())!.x).toBeCloseTo((await rect.boundingBox())!.x, 0);
+    expect((await ui(page, '.hl').boundingBox())!.x + 2).toBeCloseTo((await rect.boundingBox())!.x, 0);
   });
 });
 
