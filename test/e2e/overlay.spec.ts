@@ -117,10 +117,23 @@ test('same-target pins stay off the control and open every note when clustered',
 
   const cluster = page.getByRole('button', { name: '4 notes' });
   await expect(cluster).toBeVisible({ timeout: 2000 });
+  let loadThumbnails!: () => void;
+  const thumbnails = new Promise<void>(resolve => { loadThumbnails = resolve; });
+  await page.route('**/__redline/assets/**', async route => {
+    await thumbnails;
+    await route.continue();
+  });
   for (const [index, note] of notes.entries()) {
     await cluster.click();
     await page.getByRole('button', { name: `${index + 1} ${note.body}` }).click();
-    await expect(ui(page, '.card.focus')).toHaveAttribute('data-id', note.id);
+    const selected = ui(page, '.card.focus');
+    await expect(selected).toHaveAttribute('data-id', note.id);
+    if (index === notes.length - 1) {
+      loadThumbnails();
+      await expect.poll(() => ui(page, '.card img').evaluateAll(images =>
+        images.filter(img => (img as HTMLImageElement).naturalWidth > 0).length)).toBe(4);
+    }
+    await expect(selected).toBeInViewport({ ratio: 0.5 });
     await ui(page, '.panel > header button').click();
   }
   await target.click();

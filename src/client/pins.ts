@@ -80,7 +80,21 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
     onPinHover(id, false);
     ctx.focusId = id; state.open = true; state.panel = true;
     ctx.persist(); ctx.renderAll();
-    requestAnimationFrame(() => el.panel.querySelector('.card.focus')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+    const card = el.panel.querySelector('.card.focus');
+    const list = card?.parentElement;
+    if (!card || !list) return;
+    const reveal = () => card.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    reveal();
+    // Lazy thumbnails can push the card down after it was already in view.
+    let scrollTop = list.scrollTop;
+    list.addEventListener('load', function followThumbnails() {
+      if (list.scrollTop !== scrollTop) {
+        list.removeEventListener('load', followThumbnails, true);
+        return;
+      }
+      reveal();
+      scrollTop = list.scrollTop;
+    }, true);
   }
 
   function positionPicker(pin: HTMLButtonElement) {

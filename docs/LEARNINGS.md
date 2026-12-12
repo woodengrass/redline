@@ -37,3 +37,7 @@ Pin targets can disappear and reappear on HMR, so geometry refresh depends on no
 ## L56 — A toolbar can fit the viewport while its controls are clipped (2026-12-12)
 
 The old phone toolbar fit at 390 px, but Notes and Close fell outside its hidden horizontal scroll area. A Playwright tap can scroll a clipped button into view, so `mobile.spec.ts` also checks hit-testing before any tap. The SSR review test checks that long agent progress stays compact and can be opened in full.
+
+## L57 — Selecting a cluster note must reveal its card (2026-12-12)
+
+A selected card can start in view and move below the visible Notes list once thumbnails above it load. Re-reveal it as thumbnails load unless the list has scrolled. `overlay.spec.ts` delays the thumbnails and checks that each cluster choice brings its matching card into view.
