@@ -112,3 +112,7 @@ Two element-level text effects can both restore and rewrite the same child node.
 ## L76 — A single pin used to measure every control (2026-12-12)
 
 Hit-test the candidate positions around visible pins instead of reading every control’s client rectangles on every scroll frame. `accessibility.spec.ts` keeps the entire adjacent Delete hit area clear at 320 px and counts zero button `getClientRects` calls across 24 frames with 1,200 offscreen buttons (previously 28,944).
+
+## L77 — A native picker closing does not confirm its value (2026-12-12)
+
+Chromium can consume Escape keydown and close before Redline sees keyup. When the native picker resets first, it reports the initial swatch; for a transparent selection this is grey. Commit only once a click, Enter or explicit work transition accepts the choice (D84). `review.spec.ts` lets rendering observe the close before releasing Escape and also exercises the trusted native reset on a transparent target.

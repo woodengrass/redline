@@ -86,14 +86,15 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
   const panel = el.panel;
   const { reply, setReply, saveReplies } = ctx.draftStore;
   const sending = new Set<string>();
-  let revision: { note: StoredNote; form: HTMLFormElement; focus(): void; saving: boolean } | undefined;
+  let revision: { note: StoredNote; form: HTMLFormElement; focus(): void; close(): void; saving: boolean } | undefined;
   const revising = (n: Note) => revision?.note.id === n.id && (revision.note.app ?? '') === (n.app ?? '');
   let zoomDialog: HTMLDialogElement | undefined;
   let zoomTrigger: HTMLButtonElement | undefined;
   const cards = deferredView(() => !!zoomDialog);
+  const cardsKey = () => JSON.stringify([ctx.version, ctx.page, state.scope, state.showDone]);
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
-  ctx.work.track(() => revision ? [{ kind: 'pencil', note: revision.note,
+  ctx.work.track(() => revision ? [{ kind: 'pencil', note: revision.note, discard: revision.close,
     reveal() { if (!state.panel) togglePanel(true); revision?.focus(); } }] : []);
   ctx.work.track(() => ctx.savedNotes.filter(n => reply(n).trim()).map(note => ({
     kind: 'reply', note, stash: () => !sending.size && saveReplies(),
@@ -147,7 +148,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
     const trigger = zoomTrigger;
     zoomDialog.close(); zoomDialog.remove(); zoomDialog = undefined;
     zoomTrigger = undefined;
-    if (state.open && state.panel) cards.renderWhenReady(ctx.version, paintPanel);
+    if (state.open && state.panel) cards.renderWhenReady(cardsKey(), paintPanel);
     if (trigger?.isConnected) trigger.focus();
     else {
       const id = trigger?.closest<HTMLElement>('.card')?.dataset.id;
@@ -293,7 +294,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       discard);
     form.append(save, cancel, confirmation);
 
-    const editor = { note: n, form, saving: false, focus: () => ta.focus() };
+    const editor = { note: n, form, saving: false, focus: () => ta.focus(), close };
     function close() {
       if (editor.saving) return;
       revision = undefined;
@@ -429,7 +430,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
     panel.style.display = shown ? '' : 'none';
     if (!shown) { closeZoom(); return; }
     if (!zoomDialog) cards.invalidate();
-    cards.renderWhenReady(ctx.version, paintPanel);
+    cards.renderWhenReady(cardsKey(), paintPanel);
   }
   function paintPanel() {
     const active = ctx.shadow.activeElement;

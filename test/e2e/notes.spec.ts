@@ -27,6 +27,38 @@ async function startComment(page: Page, text: string) {
   await draft(page).fill(text);
 }
 
+for (const detached of [false, true]) {
+  test(`a comment keeps its original target when navigation ${detached ? 'removes' : 'reuses'} its element`, async ({ page }) => {
+    await review(page, async () => {
+      await target(page).evaluate(el => { el.textContent = 'First'; });
+      await startComment(page, 'Keep the original pick');
+      await target(page).evaluate((el, detached) => {
+        history.pushState({}, '', '#/away');
+        if (detached) el.remove();
+        else el.textContent = 'Other Page Entry';
+      }, detached);
+      await expect(page).toHaveURL(/#\/away$/);
+      const saved = await recorded(page, () => draft(page).press('Control+Enter'));
+      expect(saved).toMatchObject({ page: '/', target: { text: 'First', testid: 'agent-save' } });
+      expect(saved.target?.box?.[2]).toBeGreaterThan(0);
+      expect(saved.target?.box?.[3]).toBeGreaterThan(0);
+    });
+  });
+}
+
+test('a nudge after query-only navigation records the current URL', async ({ page }) => {
+  await review(page, async () => {
+    await page.evaluate(() => history.replaceState({}, '', '?view=a'));
+    await page.reload();
+    await page.keyboard.press('e');
+    await mouseAt(page, page.getByTestId('edit-heading'));
+    await page.evaluate(() => history.pushState({}, '', '?view=b'));
+    const saved = await recorded(page, () => page.keyboard.press('ArrowRight'));
+    expect(saved.page).toBe('/');
+    expect(new URL(saved.url).search).toBe('?view=b');
+  }, upstreamFixtures.react);
+});
+
 async function seed(page: Page, override: Partial<NewNoteRequest['note']>, screenshot?: string): Promise<StoredNote> {
   const r = await page.request.post(new URL('/__redline/notes', page.url()).href, {
     headers: { 'x-redline': '1' },
@@ -565,7 +597,7 @@ test('an open pencil keeps its draft while SPA navigation refreshes other cardsâ
 test('opening another page asks before discarding an open pencil revision', async ({ page }) => {
   await review(page, async () => {
     const here = await comment(page, target(page), 'One');
-    const other = await seed(page, { page: '/second', url: new URL('/second', page.url()).href });
+    const other = await seed(page, { page: '/#/away', url: new URL('#/away', page.url()).href });
     await openNotes(page);
     await notes(page).getByRole('button', { name: /^All/ }).click();
     const open = notes(page).locator(`[data-id="${other.id}"]`).getByTitle('Open page');
@@ -579,6 +611,12 @@ test('opening another page asks before discarding an open pencil revision', asyn
     await expect.poll(() => prompt, { timeout: 1500 }).toContain('Discard');
     await expect(field).toHaveValue('Keep my edit');
     await expect(field).toBeFocused();
+    page.once('dialog', dialog => dialog.accept());
+    await open.click();
+    await expect(page).toHaveURL(/#\/away$/);
+    await expect(field).toHaveCount(0);
+    await notes(page).getByRole('button', { name: /^Submit/ }).click();
+    await expect(ui(page, '[role=status]')).toHaveText('submitted');
   });
 });
 
@@ -1140,6 +1178,24 @@ test('closing screenshot zoom renders a note completed while zoom was open', asy
     await expect(ui(page, '.zoom')).toBeHidden();
     await expect(card).toHaveCount(0, { timeout: 2500 });
     await expect(panel).toBeVisible();
+  });
+});
+
+test('closing screenshot zoom updates card actions after SPA navigation', async ({ page }) => {
+  await review(page, async () => {
+    const saved = await seed(page, { target: editTarget, targets: [editTarget] }, png);
+    await openNotes(page);
+    await notes(page).getByRole('button', { name: /^All/ }).click();
+    const card = notes(page).locator(`[data-id="${saved.id}"]`);
+    await expect(card.getByTitle('Show on page')).toBeVisible();
+    await expect(card.getByTitle('Edit selection and drawings')).toBeVisible();
+    await card.getByRole('button', { name: /Enlarge screenshot/ }).click();
+    await expect(ui(page, '.zoom')).toBeVisible();
+    await page.evaluate(() => history.pushState({}, '', '#/away'));
+    await page.keyboard.press('Escape');
+    await expect(card.getByTitle('Open page')).toBeVisible();
+    await expect(card.getByTitle('Show on page')).toHaveCount(0);
+    await expect(card.getByTitle('Edit selection and drawings')).toHaveCount(0);
   });
 });
 

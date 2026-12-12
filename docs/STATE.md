@@ -21,11 +21,11 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Type-checked work policies and revision-bearing commands; ast-grep checks storage, HTTP, navigation and native Popover boundaries in CI | `npm run check`, `test/rules/` |
 | Browser text on repeated labels, colours, changed-target pins, movement summaries, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts`, `notes.spec.ts` |
 | Preview anchors survive source normalization and revisions; edits follow IDs through recycled React nodes, preserve replacement markup, and move by the requested distance from percentage and `calc()` offsets | `test/e2e/notes.spec.ts` |
-| Raw legacy markdown replays once and survives undo/rewrite. Pins, outlines and `note_dom` share preview identity through legacy compaction, replacement, React reuse and SvelteKit HMR. SVG targets can be pinned, outlined and inspected. | `test/e2e/preview.spec.ts` |
+| Raw legacy Markdown replays once and survives undo/rewrite. Pins, outlines and `note_dom` share preview identity through legacy compaction, replacement, React reuse and SvelteKit HMR. SVG targets can be pinned, outlined and inspected. | `test/e2e/preview.spec.ts` |
 | Nested text replacements give the inner target first claim on shared text nodes. Text replay preserves SVG and hidden descendants and uses pre-preview names to keep ARIA-labelled targets bound. Unchanged reconciliation leaves the app DOM alone. | `test/e2e/preview.spec.ts` |
 | Scaled and transitioning movement agrees with saved values, summary and PNG; undo restores inline priorities. Zoom, picker and inline editor catch up after a held poll and 304. | `test/e2e/preview.spec.ts`, `notes.spec.ts` |
 | Text previews preserve framework-owned nodes through Fast Refresh; drag, nudge and colour undo work with CSS transitions; transparent backgrounds can be replaced with the picker's initial grey | `test/e2e/preview.spec.ts` |
-| Native colour picker previews the whole selection; closing saves one edit and screenshot before Submit or leaving Edit, and Escape cancels | `test/e2e/review.spec.ts` |
+| Chromium's native colour picker previews the whole selection; accepting saves one edit and screenshot, including before Submit or leaving Edit. Escape restores the previous colours, including transparent backgrounds. | `test/e2e/review.spec.ts` |
 | Transparent, translucent and mixed colour swatches | `test/e2e/overlay.spec.ts` |
 | Keyboard repeats preview and save on release; queued gestures retain their own positions in screenshots | `test/e2e/overlay.spec.ts` |
 | Draggable contextual tool menu stays in view and leaves the larger resize hit target reachable | `test/e2e/overlay.spec.ts` |
@@ -35,7 +35,7 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 
 The dev server remains independent. OpenCode and Claude Code can wait for batches and answers in a single tool call. The proxy and batch/question state live only in memory; saved notes and assets survive process exit. Browser target resolution uses runtime metadata and DOM locators. Framework-generated file locations are optional.
 
-Saved Markdown notes retain unrecognized anchor fields when rewritten, including metadata from retired integrations.
+Saved Markdown notes retain unrecognized anchor fields when rewritten, including metadata from retired integrations and legacy `file` and `revision` fields. The API computes its own file path and revision token.
 
 Strict application CSP can prevent a same-origin overlay script from running. Absolute HMR URLs explicitly hard-coded in a dev server's config may connect directly to that server. Only local, trusted HTTPS upstream certificates are supported. DOM captures can miss video, cross-origin tiles and WebGL; use tab capture where available. Chromium is the tested browser.
 

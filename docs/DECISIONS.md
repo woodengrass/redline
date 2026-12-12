@@ -64,7 +64,7 @@ Observe app layout only while live edit mode has element targets. Keep the pendi
 
 ## D84 — Save one colour edit per native picker adjustment (2026-12-12)
 
-Keep the browser's native picker. Preview intermediate values without saving. Use the picker closing as the save boundary where the browser exposes its open state, and a final `change` or blur otherwise. Submit and mode switches wait for that save. The saved edit retains the values from before the adjustment.
+Keep the browser's native picker. Preview intermediate values without saving. Where the browser exposes the open state, save after an outside press, Enter or an explicit work transition accepts the change; a bare close cannot distinguish Escape. Fall back to a final `change` or blur otherwise. Submit and mode switches wait for the save. The saved edit retains the values from before the adjustment.
 
 ## D85 — Retargeting suspends the unfinished selection (2026-12-12)
 

@@ -43,6 +43,25 @@ test('saved notes keep legacy target metadata and their heading', () => {
   assert.deepEqual(parsePage(rewritten), [note]);
 });
 
+test('a store rewrite preserves legacy file and revision anchor fields', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'redline-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const pages = path.join(root, '.redline/pages');
+  await fs.mkdir(pages, { recursive: true });
+  const file = path.join(pages, 'agents.md');
+  const legacy = { file: 'src/Agents.svelte', revision: { source: 7 } };
+  const md = `### [ ] Comment · whole page\n<!-- redline ${JSON.stringify({ id: 'abc123', type: 'comment', page: '/agents', ...legacy })} -->\n\nOriginal\n`;
+  await fs.writeFile(file, md);
+  const store = createStore({ root });
+  const [note] = await store.list();
+  assert.equal(note.file, '.redline/pages/agents.md');
+  assert.equal(typeof note.revision, 'string');
+  await store.execute({ kind: 'revise', opened: note, changes: { body: 'Rewritten' } });
+  const [rewritten] = parsePage(await fs.readFile(file, 'utf8'));
+  assert.equal(rewritten.body, 'Rewritten');
+  assert.deepEqual(rewritten, { ...parsePage(md)[0], body: 'Rewritten' });
+});
+
 test('a retained screenshot is identified as the original in markdown and round-trips', () => {
   const note = base({ body: 'Revised colour', screenshot: '../assets/abc123.png', screenshotOriginal: true });
   const md = serializePage(note.page, note.url, [note]);

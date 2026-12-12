@@ -8,7 +8,7 @@ type Work = { reveal(): void } & (
   | { kind: 'text' | 'sketch' | 'inline' | 'drag' }
   | { kind: 'selection'; page: string; stash(): boolean }
   | { kind: 'retarget'; page: string; note: Editor; stash(): boolean }
-  | { kind: 'pencil'; note: Editor }
+  | { kind: 'pencil'; note: Editor; discard(): void }
   | { kind: 'reply'; note: Editor; stash(): boolean }
   | { kind: 'colour' | 'nudge'; flush(): Promise<boolean> | undefined }
 );
@@ -64,11 +64,15 @@ export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], 
       if (transition === 'submit') toast('Saving the current edit. Submit when it finishes.');
       return false;
     }
+    let discard: (() => void) | undefined;
     for (const item of work) {
       if (policy(item) !== 'block') continue;
       if (transition === 'reload') return false;
       if (transition === 'openPage' && item.kind === 'pencil' &&
-        window.confirm('Discard your unsaved note revision and open another page?')) continue;
+        window.confirm('Discard your unsaved note revision and open another page?')) {
+        discard = item.discard;
+        continue;
+      }
       const action = transition === 'submit' ? 'submitting' : transition === 'close' ? 'closing Redline'
         : transition === 'switchMode' ? 'switching modes' : 'opening another page';
       toast(`Save or cancel your draft before ${action}.`, true);
@@ -81,6 +85,7 @@ export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], 
       if (transition !== 'reload') item.reveal();
       return false;
     }
+    discard?.();
     return true;
   }
 
