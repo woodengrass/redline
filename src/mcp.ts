@@ -49,7 +49,7 @@ const TOOLS = [
   },
   {
     name: 'update_note',
-    description: 'Close or answer a note. For done=true pass the revision from wait_for_batch (or get_note outside a batch) and a one-line reply saying what changed and where. If it is ambiguous or conflicts, leave done unset and put your question in reply.',
+    description: 'Update a note. For done=true pass the revision from wait_for_batch (or get_note outside a batch) and a one-line reply saying what changed and where. If intent is ambiguous in a live review, use ask_user and leave unresolved notes open.',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'string' }, reply: { type: 'string' }, done: { type: 'boolean' },

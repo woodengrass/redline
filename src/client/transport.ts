@@ -26,8 +26,10 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
   return r.json();
 }
 
-function send(command: NoteCommand) {
-  if (command.kind === 'message' || command.kind === 'reply') {
+type BrowserNoteCommand = Exclude<NoteCommand, { kind: 'reply' }>;
+
+function send(command: BrowserNoteCommand) {
+  if (command.kind === 'message') {
     const { id, kind, ...body } = command;
     return api('PATCH', `/notes/${id}`, body);
   }
@@ -37,14 +39,13 @@ function send(command: NoteCommand) {
   return api('PATCH', `/notes/${id}`, { ...changes, revision });
 }
 
-export function noteCommands(run: (command: NoteCommand, request: () => Promise<unknown>) => Promise<boolean>) {
-  const execute = (command: NoteCommand) => run(command, () => send(command));
+export function noteCommands(run: (command: BrowserNoteCommand, request: () => Promise<unknown>) => Promise<boolean>) {
+  const execute = (command: BrowserNoteCommand) => run(command, () => send(command));
   return {
     setDone: (opened: Opened, done: boolean) => execute({ kind: 'setDone', opened, done }),
     revise: (opened: Opened, changes: RevisionChanges) => execute({ kind: 'revise', opened, changes }),
     remove: (opened: Opened) => execute({ kind: 'remove', opened }),
     message: (id: string, body: string) => execute({ kind: 'message', id, message: { body } }),
-    reply: (id: string, reply: string) => execute({ kind: 'reply', id, reply }),
   };
 }
 

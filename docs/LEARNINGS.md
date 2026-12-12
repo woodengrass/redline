@@ -104,3 +104,7 @@ Closing with an arrow held started a save, then the busy flag stopped Close itse
 ## L74 — Replaying old notes and deferred controls needs a second observation (2026-12-12)
 
 Posting through today’s create endpoint normalizes targets before the browser sees them. Seed the old page file directly, then check the rewrite after undo. `preview.spec.ts` also triggers two reconciliations outside the observed app subtree so the trigger cannot count as a preview write. A native picker can close without input or blur: `notes.spec.ts` holds the changed poll and observes a 304 before dismissal, so another download cannot mask a skipped render.
+
+## L77 — A native picker closing does not confirm its value (2026-12-12)
+
+Chromium can consume Escape keydown and close before Redline sees keyup. When the native picker resets first, it reports the initial swatch; for a transparent selection this is grey. Commit only once a click, Enter or explicit work transition accepts the choice (D84). `review.spec.ts` lets rendering observe the close before releasing Escape and also exercises the trusted native reset on a transparent target.
