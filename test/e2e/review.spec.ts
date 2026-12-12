@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { Locator, Page } from '@playwright/test';
 import { upstreamFixtures } from './fixtures.ts';
-import { comment, gesture, recorded, ui, withClient } from './helpers.ts';
+import { comment, gesture, mouseAt, recorded, ui, withClient } from './helpers.ts';
 
 test('SvelteKit SSR review submits from Notes, delivers the answer and refreshes on completion', async ({ page }) => {
   await withClient(async (client, dir) => {
@@ -270,5 +271,92 @@ test('React live edits survive refresh and reload, reach one batch and give way 
       await expect(page.locator('.edit-zone > :first-child')).toHaveText('Source heading');
       await expect(page.getByTestId('edit-rich')).toHaveCSS('color', 'rgb(32, 64, 128)');
     } finally { await writeFile(source, original); }
+  });
+});
+
+async function selectColourTargets(page: Page, url: string, multiple = false) {
+  await page.goto(url);
+  await ui(page, '.launcher').click();
+  await page.keyboard.press('e');
+  const heading = page.locator('#title');
+  await mouseAt(page, heading);
+  const subtitle = page.locator('header');
+  if (multiple) {
+    await page.keyboard.down('Shift');
+    await mouseAt(page, subtitle);
+    await page.keyboard.up('Shift');
+  }
+  return { heading, subtitle, picker: page.getByLabel('Text colour') };
+}
+
+async function chooseColour(picker: Locator, value: string, ...events: string[]) {
+  await picker.evaluate((node: HTMLInputElement, { value, events }) => {
+    node.value = value;
+    for (const type of events) node.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
+  }, { value, events });
+}
+
+test('an open colour picker previews both targets and saves one undoable edit and screenshot on close', async ({ page }) => {
+  await withClient(async (client, dir) => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    const { heading, subtitle, picker } = await selectColourTargets(page, (opened.structuredContent as { url: string }).url, true);
+    const posts: string[] = [];
+    page.on('request', r => { if (r.url().endsWith('/__redline/notes') && r.method() === 'POST') posts.push(r.url()); });
+    await picker.click();
+    await expect(picker.locator('xpath=self::*').and(ui(page, 'input:open'))).toBeFocused();
+    const original = (await picker.elementHandle())!;
+    for (const [value, rgb] of [['#114477', 'rgb(17, 68, 119)'], ['#226688', 'rgb(34, 102, 136)']]) {
+      await chooseColour(picker, value, 'input', 'change');
+      await expect.soft(heading).toHaveCSS('color', rgb, { timeout: 1_500 });
+      await expect.soft(subtitle).toHaveCSS('color', rgb, { timeout: 1_500 });
+      expect(await original.evaluate(input => ({
+        connected: input.isConnected, open: input.matches(':open'), focused: input.getRootNode() instanceof ShadowRoot &&
+          (input.getRootNode() as ShadowRoot).activeElement === input,
+      }))).toEqual({ connected: true, open: true, focused: true });
+      await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+      expect(posts).toEqual([]);
+    }
+
+    const saved = await recorded(page, () => page.mouse.click(1100, 100));
+    expect(saved.changes).toEqual([0, 1].map(target => ({
+      target, property: 'color', before: 'rgb(34, 34, 34)', after: '#226688',
+    })));
+    expect(posts).toHaveLength(1);
+    const pages = path.join(dir, '.redline/pages');
+    expect((await stat(path.join(pages, saved.screenshot!))).size).toBeGreaterThan(0);
+    expect((await readdir(pages, { recursive: true })).filter(file => file.endsWith('.png'))).toHaveLength(1);
+    await page.keyboard.press('Control+z');
+    await expect(heading).toHaveCSS('color', 'rgb(34, 34, 34)');
+    await expect(subtitle).toHaveCSS('color', 'rgb(34, 34, 34)');
+    await expect(ui(page, '.pin')).toHaveCount(0);
+  });
+});
+
+test('returning to the original colour or pressing Escape leaves Edit mode open without saving', async ({ page }) => {
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    const { heading, picker } = await selectColourTargets(page, (opened.structuredContent as { url: string }).url);
+    const posts: string[] = [];
+    page.on('request', r => { if (r.url().endsWith('/__redline/notes') && r.method() === 'POST') posts.push(r.url()); });
+    await picker.click();
+    await expect(ui(page, 'input:open')).toBeFocused();
+    // The swatch's hex value and the target's computed RGB represent the same colour.
+    await chooseColour(picker, '#222222', 'input', 'change');
+    await page.mouse.click(1100, 100);
+    await expect(ui(page, 'input:open')).toHaveCount(0);
+    await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+    await expect.soft(heading).toHaveCSS('color', 'rgb(34, 34, 34)');
+    expect.soft(posts).toEqual([]);
+
+    await picker.click();
+    await expect(ui(page, 'input:open')).toBeFocused();
+    await chooseColour(picker, '#884422', 'input');
+    await expect.soft(heading).toHaveCSS('color', 'rgb(136, 68, 34)', { timeout: 1_500 });
+    await page.keyboard.press('Escape');
+    await expect(ui(page, 'input:open')).toHaveCount(0);
+    await expect(ui(page, '.edit-workspace')).toBeVisible();
+    await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(heading).toHaveCSS('color', 'rgb(34, 34, 34)');
+    expect(posts).toEqual([]);
   });
 });
