@@ -382,11 +382,34 @@ test('returning to the original colour or pressing Escape leaves Edit mode open 
     await expect(ui(page, 'input:open')).toBeFocused();
     await chooseColour(picker, '#884422', 'input');
     await expect.soft(heading).toHaveCSS('color', 'rgb(136, 68, 34)', { timeout: 1_500 });
-    await page.keyboard.press('Escape');
+    // Chromium consumes keydown in the native picker; leave time for the
+    // closed picker to be observed before the page sees the released key.
+    await page.keyboard.down('Escape');
     await expect(ui(page, 'input:open')).toHaveCount(0);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.keyboard.up('Escape');
     await expect(ui(page, '.edit-menu')).toBeVisible();
     await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
-    await expect(heading).toHaveCSS('color', 'rgb(34, 34, 34)');
+    await expect.soft(heading).toHaveCSS('color', 'rgb(34, 34, 34)', { timeout: 1500 });
+    expect.soft(posts).toEqual([]);
+
+    const background = page.getByLabel('Background', { exact: true });
+    await expect(background).toHaveValue('#808080');
+    await background.click();
+    await expect(ui(page, 'input:open')).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(heading).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    // The native picker first restores its starting colour; a second Escape
+    // closes it. The starting value here represents a transparent background.
+    await page.keyboard.press('Escape');
+    await expect(background).toHaveValue('#808080');
+    await expect(ui(page, 'input:open')).toBeFocused();
+    await page.keyboard.down('Escape');
+    await expect(ui(page, 'input:open')).toHaveCount(0);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.keyboard.up('Escape');
+    await expect(heading).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(ui(page, '.edit-menu')).toBeVisible();
     expect(posts).toEqual([]);
   });
 });
