@@ -10,6 +10,9 @@ type Point = [number, number];
 interface Selection {
   targets: Target[]; regions: Rect[]; drawings: Drawing[]; body: string; anchor: Point; id?: string;
 }
+interface ColourAdjustment {
+  input: HTMLInputElement; initial: string; note: Note; before: Change[]; cancelled: boolean;
+}
 const empty = (): Selection => ({ targets: [], regions: [], drawings: [], body: '', anchor: [10, 10] });
 const point = (e: MouseEvent): Point => [e.clientX + scrollX, e.clientY + scrollY];
 function rectangle(a: Point, b: Point): Rect {
@@ -40,6 +43,9 @@ export function visualEditor(ctx: Ctx) {
   let baseline: Change[] = [];
   let sizes: (DOMRect | undefined)[] = [];
   let textInput: HTMLInputElement | undefined;
+  const supportsOpen = CSS.supports('selector(input:open)');
+  let colour: ColourAdjustment | undefined;
+  let colourFrame = 0;
   let redo: Note[] = [];
   const key = () => `redline:selection:${ctx.app}:${ctx.page}`;
   const persist = () => sessionStorage.setItem(key(), JSON.stringify(selection));
@@ -89,7 +95,7 @@ export function visualEditor(ctx: Ctx) {
     menu.style.top = `${Math.max(6, top + 16 + height < innerHeight ? top + 16 : top - height - 16)}px`;
   }
   function render() {
-    if (!active) return;
+    if (!active || colour) return;
     watchLayout(selection.targets.length > 0);
     const selected = nodes().find(el => el !== null);
     if (selected && !picker.querySelector('[value=Reorder]')) picker.append(option('Reorder'));
@@ -105,9 +111,15 @@ export function visualEditor(ctx: Ctx) {
     if (selected && !selection.id) {
       for (const [name, property] of [['Text colour', 'color'], ['Background', 'background-color']] as const) {
         const input = h('input', { type: 'color', 'aria-label': name });
+        input.disabled = saving;
         const rgb = currentValue(selected, property).match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-        if (rgb) input.value = '#' + rgb.slice(1).map(v => Number(v).toString(16).padStart(2, '0')).join('');
-        input.onchange = () => void edit(name, changes(property, () => input.value));
+        if (rgb) input.defaultValue = '#' + rgb.slice(1).map(v => Number(v).toString(16).padStart(2, '0')).join('');
+        input.oninput = () => updateColour(input, name, property, false);
+        input.onchange = () => updateColour(input, name, property, true);
+        input.onblur = () => {
+          // Browsers without a detectable open state may blur without a final change.
+          if (colour?.input === input && !colourFrame) clearColour();
+        };
         controls.append(h('label', {}, input, name));
       }
     }
@@ -136,9 +148,13 @@ export function visualEditor(ctx: Ctx) {
       viewport: [innerWidth, innerHeight, devicePixelRatio], scroll: [scrollX, scrollY], errors: ctx.errors().slice(-5),
       target: selection.targets[0], targets: [...selection.targets] };
   }
+  function disableColours(disabled: boolean) {
+    for (const input of controls.querySelectorAll('input')) input.disabled = disabled;
+  }
   async function save(n: Note) {
     if (saving) return false;
     saving = true; ctx.busy = true; layer.setAttribute('aria-busy', 'true');
+    disableColours(true);
     try {
       if (n.changes) preview.pending(n);
       await ctx.transport.create({ note: n, screenshot: await ctx.shoot({ crop: false,
@@ -149,7 +165,7 @@ export function visualEditor(ctx: Ctx) {
     finally { preview.pending(); saving = false; ctx.busy = false; layer.removeAttribute('aria-busy'); if (active) render(); }
   }
   async function saveAnnotation() {
-    if (!count() || !instruction.value.trim() || saving) return;
+    if (colour || !count() || !instruction.value.trim() || saving) return;
     const n = { ...note('comment', instruction.value.trim()), regions: selection.regions, drawings: selection.drawings };
     const { body, targets, regions, drawings, viewport, scroll } = n;
     let ok = false;
@@ -170,9 +186,65 @@ export function visualEditor(ctx: Ctx) {
       return before === after ? [] : [{ target, property, before, after }];
     });
   }
-  async function edit(body: string, differences: Change[]) {
-    if (!differences.length || saving) return;
-    if (await save({ ...note('edit', body), changes: differences })) redo = [];
+  const pickerOpen = (input: HTMLInputElement) => supportsOpen && input.matches(':open');
+  function colourChanges(adjustment: ColourAdjustment) {
+    const after = adjustment.input.value;
+    if (adjustment.cancelled || after === adjustment.initial) return [];
+    const style = document.createElement('span').style;
+    style.color = after;
+    return adjustment.before.filter(c => c.before !== style.color).map(c => ({ ...c, after }));
+  }
+  function clearColour() {
+    if (!colour) return;
+    colour = undefined;
+    cancelAnimationFrame(colourFrame); colourFrame = 0;
+    preview.pending();
+  }
+  function watchColour() {
+    if (colourFrame) return;
+    // The browser may dispatch its final change as part of closing the picker.
+    colourFrame = requestAnimationFrame(() => {
+      colourFrame = 0;
+      if (!colour) return;
+      if (pickerOpen(colour.input)) { watchColour(); return; }
+      const { note: n, input } = colour;
+      const differences = colourChanges(colour);
+      colour = undefined;
+      if (input.isConnected && active && !saving && differences.length) {
+        void commitEdit({ ...n, changes: differences });
+      } else {
+        preview.pending();
+        render();
+      }
+    });
+  }
+  function updateColour(input: HTMLInputElement, name: string, property: 'color' | 'background-color', changed: boolean) {
+    if (!active || saving || !input.isConnected || colour && colour.input !== input) return;
+    colour ??= {
+      input, initial: input.defaultValue || '#000000', note: note('edit', name),
+      before: changes(property, () => ''), cancelled: false,
+    };
+    preview.pending({ ...colour.note, changes: colourChanges(colour) });
+    if (changed || pickerOpen(input)) watchColour();
+  }
+  function cancelColourOnEscape(event: Event) {
+    const e = event as KeyboardEvent;
+    if (e.key !== 'Escape' || !colour) return;
+    // Chromium can consume Escape on keydown and return only the keyup to the page.
+    // If Escape restored the native value and left the picker open, it can still be adjusted.
+    if (e.type === 'keydown' || !pickerOpen(colour.input)) colour.cancelled = true;
+    watchColour();
+    e.stopImmediatePropagation();
+  }
+  ctx.life.on(window, 'keydown', cancelColourOnEscape, true);
+  ctx.life.on(window, 'keyup', cancelColourOnEscape, true);
+  ctx.life.add(clearColour);
+  function edit(body: string, differences: Change[]) {
+    if (!differences.length || colour || saving) return;
+    return commitEdit({ ...note('edit', body), changes: differences });
+  }
+  async function commitEdit(n: Note) {
+    if (await save(n)) redo = [];
     surface.focus();
   }
   function movement(dx: number, dy: number) {
@@ -182,16 +254,21 @@ export function visualEditor(ctx: Ctx) {
     });
   }
   async function history(forward: boolean) {
-    if (saving) return;
+    if (colour || saving) return;
     if (forward) {
       const n = redo.at(-1);
       if (n && await save(n)) redo.pop();
     } else {
       const n = ctx.pageNotes().reverse().find(n => n.type === 'edit' && !n.done && !n.previewFinished);
       if (n) {
-        saving = true;
-        try { if (await ctx.removeNote(n.id)) redo.push(n); }
-        finally { saving = false; }
+        saving = true; disableColours(true);
+        try {
+          if (await ctx.removeNote(n.id)) {
+            redo.push(n);
+            render();
+          }
+        }
+        finally { saving = false; disableColours(false); }
       }
     }
   }
@@ -221,7 +298,7 @@ export function visualEditor(ctx: Ctx) {
     layer.append(field); field.focus(); field.select();
   }
   function begin(e: PointerEvent, tool: Tool | 'Resize') {
-    if (saving || e.button !== 0) return;
+    if (colour || saving || e.button !== 0) return;
     e.preventDefault(); surface.focus();
     const hit = hitAt(e.clientX, e.clientY), additive = e.shiftKey || e.ctrlKey || e.metaKey;
     drag = { start: point(e), end: point(e), hit, additive, points: [point(e)],
@@ -324,8 +401,9 @@ export function visualEditor(ctx: Ctx) {
     e.preventDefault();
   };
   function syncEditor() {
-    preview.reconcile();
     const open = ctx.state.open && ctx.state.mode === 'edit';
+    if (open !== active || page !== ctx.page) clearColour();
+    preview.reconcile();
     if (open === active && page === ctx.page) return;
     active = open; layer.hidden = !active;
     if (page !== ctx.page) { redo = []; page = ctx.page; }

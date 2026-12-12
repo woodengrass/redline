@@ -1,6 +1,6 @@
 # Review the running app
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 1. Ask the connected agent to open a local app URL. Use the browser tab opened on the proxy address.
 2. Open the toolbar with the launcher or **Alt+Shift+R**. Press **C**, hover, then click to comment. Alt+click picks a parent; Shift+click picks the whole page. Type the instruction and Ctrl/Cmd+Enter to save.
@@ -20,7 +20,8 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 | Double-click a selected element, type, Enter | Replace its text. Escape cancels the replacement. |
 | Drag a selected element; arrow keys; Shift+arrow | Move the selection; nudge 1 px or 10 px. |
 | Drag the corner square | Resize the selection. |
-| **Text colour**, **Background**, Delete | Recolour or remove selected elements. |
+| **Text colour**, **Background** | Preview the colour on all selected elements as you adjust it. Close the picker to save one edit. Escape cancels without leaving Edit mode; returning to the starting colour also saves nothing. |
+| Delete | Remove selected elements. |
 | **Reorder**, drag to a sibling | Move selected siblings together before/after the drop target. |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y on the canvas | Undo or redo a live edit; ordinary typing keeps the field's native undo. |
 

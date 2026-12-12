@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -33,3 +33,6 @@ Next.js 16.4.5 trusts `localhost` by default. When it was started without trusti
 
 ## L55 — Closing the toolbar leaves pins and pending previews live (2026-12-11)
 Pin targets can disappear and reappear on HMR, so geometry refresh depends on notes that could have pins, even when none currently resolve. Edit outlines have a separate observer from pending edits: stop the outline observer when the selection closes, but keep replay running for app DOM replacements and delayed hydration. `review.spec.ts` checks both the idle observers and the previews and pins across a route change and HMR with the toolbar closed.
+
+## L56 — Saving a colour change could dismiss the native picker and save again (2026-12-12)
+An intermediate `change` saved and rebuilt the input while Chrome still showed `:open`; removing it emitted another `change`. Chrome can also consume Escape on keydown and return only keyup to the page. Keep the input mounted while previewing and settle once after close, discarding a cancelled or unchanged choice. **Guard:** `review.spec.ts` sends intermediate `input` and `change` events through an open native picker, checks focus and both targets, then verifies one save, screenshot and undo; a second case checks the original colour and Escape.

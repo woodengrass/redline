@@ -1,6 +1,6 @@
 # State
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 The coding agent starts Redline's local reverse proxy with `open_review` over stdio MCP. Historical framework integrations describe a different launch model.
 
@@ -15,6 +15,7 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Markdown round-trip, replies, note tools and attached screenshots | `test/unit/format.test.ts`, `mcp.test.ts` |
 | Compound selection, marquee, regions, label/pen/arrow/line, retargeting, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
 | Browser text, colours, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts` |
+| Native colour picker previews the whole selection; closing saves one edit and one screenshot, and cancelling saves nothing | `test/e2e/review.spec.ts` |
 | Pending Next.js edits replay after React hydration | Delayed React hydration in `test/e2e/review.spec.ts`; Chrome 158 on a Next.js 16 dev site |
 | Closed overlays skip outline observation and fast refresh on pages without pins; SPA navigation and HMR still update pins and pending previews | `test/e2e/review.spec.ts` |
 | DOM screenshots load the renderer on demand and preserve inline SVG backgrounds without requesting their internal fragments; tab capture skips that renderer | `test/e2e/capture.spec.ts` |

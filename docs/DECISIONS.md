@@ -1,6 +1,6 @@
 # Decisions
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 Active decisions retained below. Earlier framework, hosting, source-writer, package and agent-management decisions are superseded by D73–D75; their original text is in Git history.
 
@@ -61,3 +61,7 @@ Serve the esbuild-split DOM renderer from the same loopback origin as the overla
 ## D83 — Run overlay refresh work only where it is needed (2026-12-11)
 
 Observe app layout only while live edit mode has element targets. Keep the pending-edit observer running when the toolbar is closed. Use same-document navigation events where supported and keep route polling on older browsers. Refresh pin geometry when there are pins to resolve, including when the launcher displays them with the toolbar closed. Closed toolbars still leave the page available to MCP queries and saved-note polling.
+
+## D84 — Save one colour edit per native picker adjustment (2026-12-12)
+
+Keep the browser's native picker. Preview intermediate values without saving. Use the picker closing as the save boundary where the browser exposes its open state, and a final `change` otherwise. The saved edit retains the values from before the adjustment.
