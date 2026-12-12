@@ -44,7 +44,7 @@ test('one instruction combines distinct picks, a marquee, a region and directed 
   expect(item.regions).toEqual([[820, 110, 80, 65]]);
   expect(item.drawings).toEqual([{ t: 'arrow', x1: 850, y1: 310, x2: 800, y2: 270 },
     { t: 'line', x1: 780, y1: 445, x2: 920, y2: 455 }, { t: 'pen', pts: expect.any(Array) }, { t: 'text', x: 750, y: 300, s: 'Here' }]);
-  await ui(page, '.bar button').filter({ hasText: 'Notes' }).click();
+  await ui(page, '.bar').getByRole('button', { name: /^Notes/ }).click();
   await page.getByTitle('Edit selection and drawings').click();
   await page.getByLabel('Remove target or drawing').selectOption({ index: 2 });
   await field.fill('Align title and save'); await field.press('Enter');
@@ -73,7 +73,7 @@ test('reorder a selection together, revise its colour, then remove only the colo
   expect(order.changes?.map(c => [c.target, c.before, c.after])).toEqual([[0, '3', '4'], [1, '4', '5']]);
   const buttons = page.locator('.card').first().locator('button');
   await expect(buttons).toHaveText(['Delete', 'Save draft', 'Publish']);
-  await ui(page, '.bar button').filter({ hasText: 'Notes' }).click();
+  await ui(page, '.bar').getByRole('button', { name: /^Notes/ }).click();
   const card = ui(page, `[data-id="${bg.id}"]`);
   await card.getByTitle('Edit', { exact: true }).click();
   await card.locator('.revise-edit input[type=color]').first().fill('#ffffff');

@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -33,3 +33,9 @@ Next.js 16.4.5 trusts `localhost` by default. When it was started without trusti
 
 ## L55 — Closing the toolbar leaves pins and pending previews live (2026-12-11)
 Pin targets can disappear and reappear on HMR, so geometry refresh depends on notes that could have pins, even when none currently resolve. Edit outlines have a separate observer from pending edits: stop the outline observer when the selection closes, but keep replay running for app DOM replacements and delayed hydration. `review.spec.ts` checks both the idle observers and the previews and pins across a route change and HMR with the toolbar closed.
+
+## L60 — Rebuilding the overlay can erase a draft or accidentally save it (2026-12-12)
+Retarget only the comment header and highlight so the browser keeps its textarea, selection and checkbox. Reply text belongs to the note ID rather than the current card. The revision form saves explicitly: removing its focused editor no longer triggers a blur-driven PATCH. `notes.spec.ts` exercises those transitions plus the completion reload and both Submit buttons through the proxy.
+
+## L61 — Revised edit assets must show which state they depict (2026-12-12)
+Capture with the revised changes in the same live preview stack, then restore that stack until the patch succeeds. A capture outside the current viewport or page may be unavailable; label the retained image instead. `notes.spec.ts` checks that the PNG changes following a colour revision; `format.test.ts` checks the original-capture label round-trips without going into the note body.

@@ -18,7 +18,7 @@ import { clip } from '../shared/text.ts';
 const MARKDOWN_OWNED = new Set(['body', 'reply', 'done']);
 const ANCHOR_RE = /^<!--\s*redline\s+(\{.*\})\s*-->\s*$/;
 const HEAD_RE = /^###\s+\[([ xX])\]/;
-const ASSET_RE = /^!\[(screenshot|sketch)\]\(.*\)\s*$/;
+const ASSET_RE = /^!\[(screenshot|original capture|sketch)\]\(.*\)\s*$/;
 
 export const PAGE_PREAMBLE = `<!--
   Local UI feedback. Each unchecked note contains the instruction, DOM locators,
@@ -83,7 +83,7 @@ export function serializeNote(n: Note): string {
   if (n.type === 'text') md += diffBlock(n) + '\n';
   if (n.body) md += n.body.split('\n').map((line, i, all) =>
     reserved(line) && (line || i === 0 || i === all.length - 1) ? '\\' + line : line).join('\n') + '\n\n';
-  if (n.screenshot) md += `![screenshot](${n.screenshot})\n\n`;
+  if (n.screenshot) md += `![${n.screenshotOriginal ? 'original capture' : 'screenshot'}](${n.screenshot})\n\n`;
   if (n.sketch) md += `![sketch](${n.sketch})\n\n`;
   if (n.reply) md += n.reply.split('\n').map(l => '> ' + l).join('\n') + '\n\n';
   return md;

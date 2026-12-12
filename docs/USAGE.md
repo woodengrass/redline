@@ -1,11 +1,11 @@
 # Review the running app
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 1. Ask the connected agent to open a local app URL. Use the browser tab opened on the proxy address.
-2. Open the toolbar with the launcher or **Alt+Shift+R**. Press **C**, hover, then click to comment. Alt+click picks a parent; Shift+click picks the whole page. Type the instruction and Ctrl/Cmd+Enter to save.
+2. Open the toolbar with the launcher or **Alt+Shift+R**. Press **C**, hover, then click to comment. Alt+click picks a parent; Shift+click picks the whole page. **Parent** and **Page** in the draft change its target without clearing your writing. Type the instruction and press Ctrl/Cmd+Enter to save. Save or cancel a nonempty draft before switching modes.
 3. **T** suggests replacement text. Enter confirms the edit for a note. **S** draws a sketch: box, arrow, pen or text, with colour and undo. Attach a screenshot if helpful. **N** lists notes; edit, reply, reopen or remove them there.
-4. **Submit batch** in the toolbar or Notes panel sends the open notes across this app's pages, as they were at submission. The status changes from listening to working and both buttons are disabled while the agent works. Answer agent questions in the form on the page. Completion reloads the page and re-resolves pins against the actual app.
+4. **Submit** in the toolbar or Notes panel lists how many open notes and pages it will send. It sends the entire app's open notes, regardless of the Notes filter, and focuses an unsaved draft if one needs your attention. Both buttons are disabled while the agent works. Answer agent questions in the form on the page. Completion reloads the page and restores a comment you started in the meantime; it waits for an in-progress text edit, sketch or revision that cannot be restored.
 
 ## Edit the page directly
 
@@ -24,7 +24,9 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 | **Reorder**, drag to a sibling | Move selected siblings together before/after the drop target. |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y on the canvas | Undo or redo a live edit; ordinary typing keeps the field's native undo. |
 
-Changes appear on the real page immediately but do not write source. Each gesture creates a separate item. **Notes** shows before/after values; use the pencil to revise an item, the target button to extend or retarget a comment, or the delete button twice to discard one item and its preview. Pending items reload from markdown; an unfinished selection and its instruction stay in this tab. Closing the toolbar leaves pins and pending previews on the page. If a component disappears, its preview waits until the locator can be resolved again.
+Changes appear on the real page immediately but do not write source. Each gesture creates a separate item. **Notes** describes movement, position and colour in everyday terms. Use the pencil to revise an item, the target button to extend or retarget a comment, or the delete button twice to discard one item and its preview. In a revision, **Escape** cancels and **Ctrl/Cmd+Enter** saves. If you return an edit to its original values, **Discard edit** restores the preview and keeps any discussion under **Show done**. Its screenshot is refreshed when the revised preview can be captured; an older screenshot is labelled **Original capture**.
+
+**Show on page** scrolls to an element or marked region. Use the screenshot thumbnail to enlarge it; **Escape** returns to the thumbnail. Unsent replies stay with their notes across filters, panel close, refresh and failed sends. Pending items reload from markdown; an unfinished selection and its instruction stay in this tab. Closing the toolbar leaves pins and pending previews on the page. If a component disappears, its preview waits until the locator can be resolved again.
 
 ## MCP tools
 

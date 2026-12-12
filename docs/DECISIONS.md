@@ -1,6 +1,6 @@
 # Decisions
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 Active decisions retained below. Earlier framework, hosting, source-writer, package and agent-management decisions are superseded by D73–D75; their original text is in Git history.
 
@@ -61,3 +61,7 @@ Serve the esbuild-split DOM renderer from the same loopback origin as the overla
 ## D83 — Run overlay refresh work only where it is needed (2026-12-11)
 
 Observe app layout only while live edit mode has element targets. Keep the pending-edit observer running when the toolbar is closed. Use same-document navigation events where supported and keep route polling on older browsers. Refresh pin geometry when there are pins to resolve, including when the launcher displays them with the toolbar closed. Closed toolbars still leave the page available to MCP queries and saved-note polling.
+
+## D85 — Keep draft work in the tab and show the actual batch scope (2026-12-12)
+
+Both Submit buttons count and send the current app's open notes across all its pages. The filter only changes the list. Preserve comments for the completion reload, keep unsent replies per note, and wait to reload when a draft still needs its live controls. Revisions need explicit save or cancel; discarding an entirely reverted edit retains its discussion as a closed comment. Human summaries belong to the browser; the batch keeps exact change values.

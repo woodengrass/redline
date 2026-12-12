@@ -7,6 +7,7 @@ import { liveHub } from './live.ts';
 import { reviewSession } from './review.ts';
 import { openBrowser, openProxy } from './proxy.ts';
 import type { NewNoteRequest, Target } from '../shared/types.ts';
+import { openNotesForApp } from '../shared/batch.ts';
 
 export async function openReview(address: string, root: string, cwd: string) {
   const store = createStore({ root });
@@ -64,7 +65,7 @@ export async function openReview(address: string, root: string, cwd: string) {
             return json(res, 201, await store.create(data));
           }
           case '/submit':
-            review.submit((await store.list()).filter(n => !n.done && (n.app || '') === app));
+            review.submit(openNotesForApp(await store.list(), app));
             break;
           case '/answer': review.answer(body.answer); break;
           case '/live/reply': live.reply(body.req, body.data); break;

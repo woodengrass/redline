@@ -2,7 +2,7 @@
 // keys). Each part is a function `(ctx) => { its actions }`; mount() assigns them all onto ctx,
 // so a part calls another through ctx and never imports it.
 
-import type { Note, NoteType, NoteUpdateRequest } from '../shared/types.ts';
+import type { Note, NoteType, NoteUpdateRequest, Target } from '../shared/types.ts';
 import type { Life, Store } from './dom.ts';
 import type { Shield } from './shield.ts';
 import type { Mark } from './capture.ts';
@@ -16,6 +16,7 @@ export type Mode = 'idle' | 'text' | 'comment' | 'sketch' | 'edit';
 
 export interface Draft {
   type: Exclude<NoteType, 'edit'>; el?: Element | null; whole?: boolean; x: number; y: number;
+  target?: Target;     // retained when a restored comment's element no longer resolves
   from?: string; to?: string; sketch?: SketchLayer; editor?: HTMLElement;
   pos?: { x: number; y: number };     // where the popover was dragged to (D69): kept until the draft closes
 }
@@ -64,10 +65,11 @@ export interface Ctx {
   persist(): void;
   poll(force?: boolean): Promise<void>;
   setOpen(v: boolean): void;
-  setMode(m: Mode): void;
+  setMode(m: Mode): boolean;
   renderAll(): void;
   syncLoop(hasPins: boolean): void;
   syncEditor(): void;
+  captureRevision(note: Note): Promise<string | undefined>;
   editSelection(note: Note): void;
   releaseTextFocus(): void;
   checkPage(): boolean;
@@ -91,7 +93,7 @@ export interface Ctx {
   showHl(el: Element, label: string | null, cls?: string): void;
   hideHl(): void;
   /* review.ts */
-  review: { toolbar: HTMLSpanElement; panelSubmit: HTMLButtonElement };
+  review: { toolbar: HTMLSpanElement; panelSubmit: HTMLButtonElement; renderScope(): void };
   /* drag.ts */
   placeLauncher(): void;
   placeBar(): void;
@@ -104,11 +106,17 @@ export interface Ctx {
   /* panel.ts */
   renderPanel(force?: boolean): void;
   togglePanel(v?: boolean): void;
+  closeZoom(): boolean;
+  panelDraft(): (() => void) | undefined;
+  canReloadPanel(): boolean;
   /* draft.ts */
   openDraft(d: Draft): void;
   cancelDraft(): void;
   renderPop(): void;
   placePop(): void;
+  draftFocus(): (() => void) | undefined;
+  stashDraft(): boolean;
+  restoreDraft(): boolean;
   /* text.ts */
   startTextEdit(block: Element): Promise<void>;
   /* sketch-tools.ts */

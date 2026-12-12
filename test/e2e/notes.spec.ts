@@ -40,14 +40,16 @@ const editTarget = { testid: 'agent-save', selector: '[data-testid="agent-save"]
 test('Parent and Page keep the same comment field, selection, screenshot choice and position', async ({ page }) => {
   await review(page, async () => {
     await startComment(page, 'Keep my exact text');
-    const pop = ui(page, '.pop'), field = draft(page), bounds = await pop.boundingBox();
+    const pop = ui(page, '.pop'), field = draft(page);
+    const position = () => pop.evaluate(el => [(el as HTMLElement).style.left, (el as HTMLElement).style.top]);
+    const before = await position();
     await pop.getByRole('checkbox').uncheck();
     await field.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(3, 7));
     for (const label of ['Parent', 'Page']) {
       await pop.getByRole('button', { name: new RegExp(`${label}$`) }).click();
       await expect(field).toHaveValue('Keep my exact text', { timeout: 800 });
       expect(await field.evaluate(el => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd])).toEqual([3, 7]);
-      expect(await pop.boundingBox()).toEqual(bounds);
+      expect(await position()).toEqual(before);
       await expect(pop.getByRole('checkbox')).not.toBeChecked();
     }
     await expect(ui(page, '.hl')).toBeHidden();
@@ -213,7 +215,9 @@ test('keyboard focus reveals named note actions with a visible ring and a comfor
     await openNotes(page);
     const panel = notes(page), action = panel.getByTitle('Edit', { exact: true });
     await page.mouse.move(20, 400);
-    await action.focus();
+    await action.locator('xpath=preceding-sibling::button[1]').focus();
+    await page.keyboard.press('Tab');
+    await expect(action).toBeFocused();
     await expect(panel.locator('.acts')).toHaveCSS('opacity', '1', { timeout: 800 });
     await expect(action).toHaveAccessibleName('Edit');
     expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(28);

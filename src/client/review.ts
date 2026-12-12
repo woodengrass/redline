@@ -1,5 +1,6 @@
 import { h } from './dom.ts';
 import type { Part } from './context.ts';
+import { openNotesForApp } from '../shared/batch.ts';
 
 export const reviewPart: Part<'review'> = ctx => {
   const connectedTitle = 'Send all open notes from this app';
@@ -9,6 +10,14 @@ export const reviewPart: Part<'review'> = ctx => {
     class: className, title: disconnectedTitle, disabled: true, onclick: () => post('submit', {}),
   }, 'Submit batch');
   const toolbarSubmit = submitButton(), panelSubmit = submitButton('btn primary');
+  function renderScope() {
+    const notes = openNotesForApp(ctx.notes, ctx.app);
+    const pages = new Set(notes.map(n => n.page)).size;
+    const label = notes.length
+      ? `Submit ${notes.length} ${notes.length === 1 ? 'note' : 'notes'} · ${pages} ${pages === 1 ? 'page' : 'pages'}`
+      : 'Submit batch';
+    toolbarSubmit.textContent = panelSubmit.textContent = label;
+  }
   function setSubmitState(connected: boolean, blocked = false) {
     for (const button of [toolbarSubmit, panelSubmit]) {
       button.disabled = !connected || blocked;
@@ -21,8 +30,18 @@ export const reviewPart: Part<'review'> = ctx => {
     event.preventDefault(); void post('answer', { answer: input.value });
   } }, question, input, h('button', { type: 'submit' }, 'Send answer'));
   ctx.ui.append(form);
+  const visualDraft = () => {
+    const workspace = ctx.ui.querySelector('.edit-workspace:not([hidden])');
+    const instruction = workspace?.querySelector<HTMLInputElement>('[aria-label="Instruction"]');
+    return workspace?.querySelector<HTMLInputElement>('.edit-text') ?? (instruction?.value.trim() ? instruction : null);
+  };
   async function post(route: string, body: object) {
-    if (route === 'submit' && ctx.busy) { ctx.toast('Saving the current edit. Submit when it finishes.'); return; }
+    if (route === 'submit') {
+      if (ctx.busy) { ctx.toast('Saving the current edit. Submit when it finishes.'); return; }
+      const visual = visualDraft();
+      const focus = ctx.draftFocus() ?? ctx.panelDraft() ?? (visual && (() => visual.focus()));
+      if (focus) { focus(); ctx.toast('Save or cancel your draft before submitting.', true); return; }
+    }
     try {
       const r = await fetch(`/__redline/${route}`, { method: 'POST', headers: { 'x-redline': '1', 'content-type': 'application/json' }, body: JSON.stringify(body) });
       if (!r.ok) throw new Error(await r.text());
@@ -38,7 +57,8 @@ export const reviewPart: Part<'review'> = ctx => {
       setSubmitState(true, data.queued || ['asking', 'answered', 'working'].includes(data.state));
       form.style.display = data.question ? '' : 'none';
       if (question.textContent !== data.question) { question.textContent = data.question; input.value = ''; }
-      if (!ctx.busy && data.revision > Number(sessionStorage.getItem('redline:revision'))) {
+      if (!ctx.busy && ctx.canReloadPanel() && !visualDraft() &&
+        data.revision > Number(sessionStorage.getItem('redline:revision')) && ctx.stashDraft()) {
         sessionStorage.setItem('redline:revision', String(data.revision)); location.reload();
       }
     } catch {
@@ -48,5 +68,5 @@ export const reviewPart: Part<'review'> = ctx => {
   }
   const poll = async () => { await refresh(); if (!ctx.life.ended) setTimeout(poll, 800); };
   void poll();
-  return { review: { toolbar: h('span', { class: 'review' }, toolbarSubmit, status), panelSubmit } };
+  return { review: { toolbar: h('span', { class: 'review' }, toolbarSubmit, status), panelSubmit, renderScope } };
 };

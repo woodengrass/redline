@@ -348,12 +348,12 @@ export function visualEditor(ctx: Ctx) {
   }
   ctx.life.add(() => watchLayout(false));
   function editSelection(n: Note) {
+    if (!active && !ctx.setMode('edit')) return;
     ctx.togglePanel(false);
-    if (!active) ctx.setMode('edit');
     selection = { ...empty(), id: n.id, body: n.body, targets: [...n.targets ?? (n.target ? [n.target] : [])], regions: [...n.regions ?? []], drawings: [...n.drawings ?? []] };
     const r = nodes()[0]?.getBoundingClientRect();
     selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : selection.regions[0]?.slice(0, 2) as Point ?? [10, 10];
     render();
   }
-  return { syncEditor, editSelection };
+  return { syncEditor, editSelection, captureRevision: preview.captureRevision };
 }

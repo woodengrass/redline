@@ -61,6 +61,7 @@ export interface Note {
   from?: string;            // text notes: current text
   to?: string;              // text notes: wanted text
   screenshot?: string;      // path relative to the page file, e.g. ../assets/<id>.png
+  screenshotOriginal?: boolean; // recapturing a revised edit was unavailable
   sketch?: string;          // ../assets/<id>.svg
   errors?: string[];        // recent console errors at capture time
   /** A conversation on the note, oldest first, separate from the Markdown `reply` line. */
@@ -84,7 +85,7 @@ export interface NewNoteRequest {
   sketch?: string;          // raw SVG
 }
 
-export type NoteUpdateRequest = Partial<Note> & { afterValues?: string[]; screenshotData?: string };
+export type NoteUpdateRequest = Partial<Note> & { afterValues?: string[]; screenshotData?: string; discardEdit?: boolean };
 
 export interface NotesResponse {
   version: string;
