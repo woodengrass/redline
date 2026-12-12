@@ -2,7 +2,7 @@
 
 import type { Note } from '../shared/types.ts';
 import { clip } from './anchor.ts';
-import { closeDisclosure, initDisclosure, isDisclosureOpen, setDisclosureTarget, toggleFallbackDisclosure } from './disclosure.ts';
+import { disclosure } from './disclosure.ts';
 import { esc, h } from './dom.ts';
 import type { Part } from './context.ts';
 
@@ -74,7 +74,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
   const pinEls = new Map<string, HTMLButtonElement>();
   let marked = new Map<string, Note[]>();
   const picker = h('div', { id: 'redline-pin-picker', class: 'pin-picker', role: 'group', 'aria-label': 'Notes in this cluster' });
-  initDisclosure(picker, ctx.life);
+  const menu = disclosure(picker, ctx.life);
   el.pins.append(picker);
   let pickerId: string | undefined;
   let pickerContent = '';
@@ -83,7 +83,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
   }
 
   function openNote(id: string) {
-    closeDisclosure(picker, true);
+    menu.close(true);
     onPinHover(id, false);
     ctx.focusId = id; state.open = true; state.panel = true;
     ctx.persist(); ctx.renderAll();
@@ -144,7 +144,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
       pickerId = id;
       updatePicker(notes);
       positionPicker(button);
-      toggleFallbackDisclosure(picker, button);
+      menu.toggle(button);
     });
     el.pins.append(button);
     pinEls.set(id, button);
@@ -173,14 +173,14 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
       pin.className = `pin ${cluster ? 'cluster' : n.type}${notes.every(item => item.done) ? ' done' : ''}`;
       pin.setAttribute('aria-label', cluster ? `${number} notes` : `Note ${number}`);
       if (pin.textContent !== String(number)) pin.textContent = String(number);
-      setDisclosureTarget(pin, cluster ? picker : null);
+      menu.target(pin, cluster);
       pin.style.left = `${point.x}px`;
       pin.style.top = `${point.y}px`;
     }
     for (const [id, pin] of pinEls) if (!marked.has(id)) { pin.remove(); pinEls.delete(id); }
-    if (pickerId && isDisclosureOpen(picker)) {
+    if (pickerId && menu.isOpen()) {
       const notes = marked.get(pickerId);
-      if (!notes || notes.length < 2) closeDisclosure(picker);
+      if (!notes || notes.length < 2) menu.close();
       else {
         updatePicker(notes);
         positionPicker(pinEls.get(pickerId)!);

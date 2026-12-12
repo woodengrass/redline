@@ -1,5 +1,5 @@
 import { h } from './dom.ts';
-import { initDisclosure, setDisclosureTarget, toggleFallbackDisclosure } from './disclosure.ts';
+import { disclosure } from './disclosure.ts';
 import type { Part } from './context.ts';
 import { openNotesForApp } from '../shared/batch.ts';
 import { NoteRequestError } from './transport.ts';
@@ -9,12 +9,12 @@ export const reviewPart: Part<'review'> = ctx => {
   const disconnectedTitle = 'Ask the agent to open a review to submit a batch.';
   const status = h('span', { role: 'status' }, 'not connected');
   const progress = h('div', { id: 'redline-progress', class: 'progress-detail', role: 'region', 'aria-label': 'Agent progress' }, status.textContent);
-  initDisclosure(progress, ctx.life);
+  const detail = disclosure(progress, ctx.life);
   const showProgress = h('button', {
     type: 'button', class: 'progress-toggle', 'aria-label': 'Show full progress', title: 'Show full progress',
   }, status, h('span', { 'aria-hidden': 'true' }, '▴'));
-  setDisclosureTarget(showProgress, progress);
-  showProgress.addEventListener('click', () => toggleFallbackDisclosure(progress, showProgress));
+  detail.target(showProgress);
+  showProgress.addEventListener('click', () => detail.toggle(showProgress));
   function setStatus(message: string) {
     if (status.textContent === message) return;
     status.textContent = progress.textContent = message;

@@ -6,7 +6,17 @@ const native = typeof HTMLElement.prototype.showPopover === 'function' &&
   CSS.supports('selector(:popover-open)');
 const triggers = new WeakMap<HTMLElement, HTMLButtonElement>();
 
-export function initDisclosure(panel: HTMLElement, life: Life) {
+export function disclosure(panel: HTMLElement, life: Life) {
+  initDisclosure(panel, life);
+  return {
+    target(button: HTMLButtonElement, enabled = true) { setDisclosureTarget(button, enabled ? panel : null); },
+    toggle(button: HTMLButtonElement) { toggleFallbackDisclosure(panel, button); },
+    isOpen: () => isDisclosureOpen(panel),
+    close: (focus = false) => closeDisclosure(panel, focus),
+  };
+}
+
+function initDisclosure(panel: HTMLElement, life: Life) {
   if (native) {
     panel.setAttribute('popover', 'auto');
     return;
@@ -21,7 +31,7 @@ export function initDisclosure(panel: HTMLElement, life: Life) {
   }, true);
 }
 
-export function setDisclosureTarget(button: HTMLButtonElement, panel: HTMLElement | null) {
+function setDisclosureTarget(button: HTMLButtonElement, panel: HTMLElement | null) {
   if (native) button.popoverTargetElement = panel;
   else if (panel) {
     button.setAttribute('aria-controls', panel.id);
@@ -33,7 +43,7 @@ export function setDisclosureTarget(button: HTMLButtonElement, panel: HTMLElemen
 }
 
 // With native popovers the invoker's default click action handles the toggle.
-export function toggleFallbackDisclosure(panel: HTMLElement, trigger: HTMLButtonElement) {
+function toggleFallbackDisclosure(panel: HTMLElement, trigger: HTMLButtonElement) {
   if (native) return;
   const wasOpen = !panel.hidden && triggers.get(panel) === trigger;
   closeOpenDisclosure(trigger.getRootNode() as ShadowRoot);
@@ -44,11 +54,11 @@ export function toggleFallbackDisclosure(panel: HTMLElement, trigger: HTMLButton
   panel.querySelector('button')?.focus({ preventScroll: true });
 }
 
-export function isDisclosureOpen(panel: HTMLElement) {
+function isDisclosureOpen(panel: HTMLElement) {
   return native ? panel.matches(':popover-open') : !panel.hidden;
 }
 
-export function closeDisclosure(panel: HTMLElement, focus = false) {
+function closeDisclosure(panel: HTMLElement, focus = false) {
   if (native) panel.hidePopover();
   else {
     panel.hidden = true;

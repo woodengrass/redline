@@ -4,7 +4,7 @@
 import { describe, labelFor } from './anchor.ts';
 import { startTabCapture, tabCaptureActive } from './capture.ts';
 import { bboxOf, sketchFile } from './sketch.ts';
-import { esc, h, inFrame } from './dom.ts';
+import { esc, h, inFrame, instructionField } from './dom.ts';
 import { themeOf } from './page-dom.ts';
 import type { Ctx, Draft, Part } from './context.ts';
 import type { CommentSnapshot } from './draft-store.ts';
@@ -129,7 +129,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
   function renderPop() {
     const d = ctx.draft!;
     highlight(d);
-    const ta = h('textarea', { placeholder: t(PLACEHOLDER[d.type]) });
+    const ta = instructionField({ placeholder: t(PLACEHOLDER[d.type]) });
     const shot = h('input', { type: 'checkbox', ...(ctx.store.get('shot', '1') === '1' ? { checked: true } : {}) }) as HTMLInputElement;
     shot.addEventListener('change', () => ctx.store.set('shot', shot.checked ? '1' : '0'));
     const save = h('button', { class: 'btn primary', onclick: () => saveDraft(ta.value) }, t('save'));

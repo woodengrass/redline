@@ -23,6 +23,12 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<s
   return el;
 }
 
+export function instructionField(props: Record<string, unknown>, text = '') {
+  const field = h('textarea', props);
+  field.value = text;
+  return field;
+}
+
 function setProp(el: HTMLElement, k: string, v: unknown) {
   if (v === undefined || v === null || v === false) return;
   if (k === 'html') el.innerHTML = v as string;

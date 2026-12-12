@@ -6,7 +6,7 @@ import { isStale, relativeAge, STALE_DAYS } from '../shared/age.ts';
 import { pickerColour, reviseValues } from '../shared/changes.ts';
 import { clip } from './anchor.ts';
 import { startTabCapture, stopTabCapture } from './capture.ts';
-import { deferredView, esc, h, inFrame } from './dom.ts';
+import { deferredView, esc, h, inFrame, instructionField } from './dom.ts';
 import { movementDistance, movementPixels, translateTo } from './geometry.ts';
 import type { Ctx, Part } from './context.ts';
 import type { StoredNote } from '../shared/types.ts';
@@ -215,7 +215,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
   }
 
   function replyBox(n: StoredNote) {
-    const ta = h('textarea', { class: 'reply-box', rows: '1', placeholder: t('replyPlaceholder'), disabled: sending.has(n.id) });
+    const ta = instructionField({ class: 'reply-box', rows: '1', placeholder: t('replyPlaceholder'), disabled: sending.has(n.id) });
     ta.value = reply(n);
     ta.addEventListener('input', () => setReply(n, ta.value));
     const go = async () => {
@@ -276,8 +276,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
 
   function editCard(c: HTMLElement, n: StoredNote) {
     if (!ctx.work.openRevision(n, 'pencil')) return;
-    const ta = h('textarea', { 'aria-label': 'Note text' });
-    ta.value = n.body;
+    const ta = instructionField({ 'aria-label': 'Note text' }, n.body);
     const form = h('form', { class: 'revise-edit' }, ta);
     const changes = n.previewFinished ? undefined : n.changes;
     const fields = changes?.map(change => {

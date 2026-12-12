@@ -1,0 +1,16 @@
+id: native-popover
+invalid:
+  - panel.showPopover()
+  - panel.hidePopover()
+  - panel.togglePopover(true)
+  - panel.setAttribute('popover', 'auto')
+  - panel.popover = 'auto'
+  - button.popoverTargetElement = panel
+  - panel.matches(':popover-open')
+  - root.querySelector('[popover]:popover-open')
+  - "h('div', { popover: 'auto' })"
+valid:
+  - const menu = disclosure(panel, life)
+  - menu.toggle(button)
+  - panel.setAttribute('aria-expanded', 'true')
+  - input.matches(':open')

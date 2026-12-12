@@ -2,7 +2,7 @@ import type { Change, Drawing, EditProperty, Note, Rect, StoredNote } from '../s
 import { equivalent } from '../shared/changes.ts';
 import { labelFor } from './anchor.ts';
 import type { Ctx } from './context.ts';
-import { deferredView, h } from './dom.ts';
+import { deferredView, h, instructionField } from './dom.ts';
 import { movementFrom } from './geometry.ts';
 import { currentValue, livePreview } from './preview.ts';
 import { bboxOf, shapeSvg } from './sketch.ts';
@@ -12,8 +12,14 @@ type Tool = 'Select' | 'Marquee' | 'Point' | 'Region' | 'Arrow' | 'Line' | 'Pen'
 type Point = [number, number];
 type Movement = { change: Change; after(dx: number, dy: number): string };
 const arrows: Partial<Record<string, Point>> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+type PickerState = { kind: 'actual'; hex?: string; status?: string; value?: string } |
+  { kind: 'mixed'; status: 'Mixed' } | { kind: 'transparent'; status: 'Transparent' };
+
+function colourAdjustment(originalValues: Change[]) {
+  return (after: string) => originalValues.filter(c => !equivalent(c.property, c.before, after)).map(c => ({ ...c, after }));
+}
 interface ColourAdjustment {
-  input: HTMLInputElement; note: Note; before: Change[]; cancelled: boolean;
+  input: HTMLInputElement; note: Note; changes: ReturnType<typeof colourAdjustment>; cancelled: boolean;
 }
 const empty = (): Selection => ({ targets: [], regions: [], drawings: [], body: '', anchor: [10, 10] });
 const point = (e: MouseEvent): Point => [e.clientX + scrollX, e.clientY + scrollY];
@@ -37,7 +43,7 @@ export function visualEditor(ctx: Ctx) {
   const menu = h('div', { class: 'edit-menu' });
   const grip = ctx.config.draggable ? h('span', { class: 'edit-grip', title: 'Drag editing menu', 'aria-hidden': 'true' }, '⋮⋮') : null;
   const picker = h('select', { 'aria-label': 'Selection tool' });
-  const instruction = h('textarea', { 'aria-label': 'Instruction', placeholder: 'Instruction…', rows: 1 });
+  const instruction = instructionField({ 'aria-label': 'Instruction', placeholder: 'Instruction…', rows: 1 });
   const controls = h('div', { class: 'edit-row' });
   const tools: Tool[] = ['Select', 'Marquee', 'Point', 'Region', 'Arrow', 'Line', 'Pen', 'Label'];
   const option = (tool: Tool) => h('option', { value: tool }, tool);
@@ -94,9 +100,9 @@ export function visualEditor(ctx: Ctx) {
     });
   }
 
-  function swatch(values: string[]) {
+  function swatch(values: string[]): PickerState {
     const value = values[0];
-    if (values.some(other => other !== value)) return { status: 'Mixed' };
+    if (values.some(other => other !== value)) return { kind: 'mixed', status: 'Mixed' };
     const rgb = value.match(/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/);
     let rgba = rgb ? [...rgb.slice(1, 4).map(Number), Number(rgb[4] ?? 1)] : undefined;
     if (!rgba) {
@@ -104,7 +110,7 @@ export function visualEditor(ctx: Ctx) {
         const canvas = h('canvas', { width: 1, height: 1 });
         colourSample = canvas.getContext('2d', { willReadFrequently: true });
       }
-      if (!colourSample) return { status: 'Current colour', value };
+      if (!colourSample) return { kind: 'actual', status: 'Current colour', value };
       colourSample.clearRect(0, 0, 1, 1);
       colourSample.fillStyle = value;
       colourSample.fillRect(0, 0, 1, 1);
@@ -112,9 +118,9 @@ export function visualEditor(ctx: Ctx) {
       rgba = [r, g, b, a / 255];
     }
     const alpha = rgba[3];
-    if (alpha === 0) return { status: 'Transparent' };
+    if (alpha === 0) return { kind: 'transparent', status: 'Transparent' };
     const hex = '#' + rgba.slice(0, 3).map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('');
-    return alpha < 1 ? { hex, status: `${Math.round(alpha * 100)}% opacity`, value } : { hex };
+    return alpha < 1 ? { kind: 'actual', hex, status: `${Math.round(alpha * 100)}% opacity`, value } : { kind: 'actual', hex };
   }
 
   function draw(temporary?: Rect | Drawing) {
@@ -231,7 +237,9 @@ export function visualEditor(ctx: Ctx) {
     controls.replaceChildren();
     if (selected.length && !selection.id) {
       for (const [name, property] of [['Text colour', 'color'], ['Background', 'background-color']] as const) {
-        const { hex, status, value } = swatch(selected.map(el => currentValue(el, property)));
+        const state = swatch(selected.map(el => currentValue(el, property)));
+        const { status } = state;
+        const { hex, value } = state.kind === 'actual' ? state : {};
         const input = h('input', { type: 'color', 'aria-label': name, 'aria-description': status });
         input.disabled = saving;
         input.defaultValue = hex ?? '#808080';
@@ -368,9 +376,7 @@ export function visualEditor(ctx: Ctx) {
   }
   const pickerOpen = (input: HTMLInputElement) => supportsOpen && input.matches(':open');
   function colourChanges(adjustment: ColourAdjustment) {
-    const after = adjustment.input.value;
-    if (adjustment.cancelled) return [];
-    return adjustment.before.filter(c => !equivalent(c.property, c.before, after)).map(c => ({ ...c, after }));
+    return adjustment.cancelled ? [] : adjustment.changes(adjustment.input.value);
   }
   function clearColour() {
     if (!colour) return;
@@ -408,7 +414,7 @@ export function visualEditor(ctx: Ctx) {
     if (!active || saving || !input.isConnected || colour && colour.input !== input) return;
     colour ??= {
       input, note: note('edit', name),
-      before: changes(property, () => ''), cancelled: false,
+      changes: colourAdjustment(changes(property, () => '')), cancelled: false,
     };
     preview.pending({ ...colour.note, changes: colourChanges(colour) });
     if (changed || pickerOpen(input)) watchColour();
