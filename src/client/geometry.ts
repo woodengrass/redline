@@ -1,11 +1,44 @@
 import { translation } from '../shared/changes.ts';
-import { withoutTransitions } from './transition.ts';
+
+export function withoutTransitions<T>(el: HTMLElement, run: () => T): T {
+  const computed = getComputedStyle(el);
+  if (computed.transitionProperty === 'none' ||
+    !`${computed.transitionDuration},${computed.transitionDelay}`.split(',').some(time => parseFloat(time))) return run();
+
+  const { style } = el;
+  const property = 'transition-property';
+  const previous = style.getPropertyValue(property), priority = style.getPropertyPriority(property);
+  const hadStyle = el.hasAttribute('style');
+  style.setProperty(property, 'none', 'important');
+  try {
+    return run();
+  } finally {
+    // Commit the edited (or restored) declarations while transitions are still disabled.
+    void computed.transitionProperty;
+    style.setProperty(property, previous, priority);
+    if (!hadStyle && !style.length) el.removeAttribute('style');
+  }
+}
+
+export function settledStyle(el: HTMLElement, property: string): string {
+  const value = getComputedStyle(el).getPropertyValue(property);
+  if (typeof CSSTransition !== 'undefined') {
+    const transition = el.getAnimations().find(animation =>
+      animation instanceof CSSTransition && animation.transitionProperty === property);
+    if (transition?.effect instanceof KeyframeEffect) {
+      const key = property.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+      const end = transition.effect.getKeyframes().at(-1)?.[key];
+      if (typeof end === 'string') return end;
+    }
+  }
+  return value;
+}
 
 type Offset = [number, number];
 const difference = ([x, y]: Offset, [left, top]: Offset): Offset => [x - left, y - top];
 const rounded = (value: number) => +value.toFixed(4);
 
-function measure<T>(el: HTMLElement, read: (position: (value: string) => Offset) => T): T | undefined {
+function measureStable<T>(el: HTMLElement, read: (position: (value: string) => Offset) => T): T | undefined {
   if (!el.getClientRects().length || !CSS.supports('translate', '1px')) return;
   const { style } = el;
   const properties = getComputedStyle(el).display === 'inline' ? ['display', 'translate'] : ['translate'];
@@ -42,7 +75,7 @@ export function translateTo(x: number, y: number, value: string) {
 
 function projection(el: HTMLElement, value: string) {
   const at = (x: number, y: number) => translateTo(x, y, value);
-  return measure(el, position => {
+  return measureStable(el, position => {
     const origin = position(at(0, 0));
     // The two basis vectors also account for a scaled or rotated ancestor.
     const [ax, ay] = difference(position(at(100, 0)), origin);
@@ -74,7 +107,7 @@ export function movementPixels(value: string, el?: HTMLElement) {
 
 export function movementDistance(before: string, after: string, el?: HTMLElement): Offset | undefined {
   const onScreen = el && CSS.supports('translate', before) && CSS.supports('translate', after) &&
-    measure(el, position => difference(position(after), position(before)));
+    measureStable(el, position => difference(position(after), position(before)));
   if (onScreen) return onScreen;
   const from = pixels(before), to = pixels(after);
   if (from && to) return difference(to, from);

@@ -3,7 +3,7 @@ import { equivalent } from '../shared/changes.ts';
 import { labelFor } from './anchor.ts';
 import type { Ctx } from './context.ts';
 import { h } from './dom.ts';
-import { movementFrom } from './movement.ts';
+import { movementFrom } from './geometry.ts';
 import { currentValue, livePreview } from './preview.ts';
 import { bboxOf, shapeSvg } from './sketch.ts';
 import type { Selection } from './draft-store.ts';

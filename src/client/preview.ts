@@ -2,7 +2,7 @@ import type { EditProperty, Note } from '../shared/types.ts';
 import { equivalent } from '../shared/changes.ts';
 import { canEditReactDom, createBindings } from './anchor.ts';
 import type { Ctx } from './context.ts';
-import { settledStyle, withoutTransitions } from './transition.ts';
+import { settledStyle, withoutTransitions } from './geometry.ts';
 
 export function currentValue(el: HTMLElement, property: EditProperty): string {
   if (property === 'text') return el.textContent ?? '';
@@ -23,36 +23,37 @@ function textNodes(el: HTMLElement): Text[] {
   return nodes;
 }
 
-function apply(el: HTMLElement, property: EditProperty, value: string): Effect {
-  if (property === 'text') {
-    // A framework may still hold references to every child, including individual text nodes.
-    const nodes = textNodes(el);
-    const inserted = nodes.length ? undefined : document.createTextNode('');
-    if (inserted) { el.append(inserted); nodes.push(inserted); }
-    const edits = new Map(nodes.map((node, i) => [node, { before: node.data, after: i === 0 ? value : '' }]));
-    const ownsText = (node: Text, after: string) => el.contains(node) && node.data === after;
-    for (const [node, { after }] of edits) if (node.data !== after) node.data = after;
-    return {
-      owns() {
-        const live = textNodes(el);
-        return live.length === nodes.length && live.every((node, i) =>
-          node === nodes[i] && node.data === edits.get(node)?.after);
-      },
-      originalText() {
-        return textNodes(el).map(node => {
-          const edit = edits.get(node);
-          return edit && node.data === edit.after ? edit.before : node.data;
-        }).join('');
-      },
-      restore() {
-        for (const [node, { before, after }] of edits) {
-          if (!ownsText(node, after)) continue;
-          if (node === inserted) node.remove();
-          else if (before !== after) node.data = before;
-        }
-      },
-    };
-  }
+function applyText(el: HTMLElement, value: string): Effect {
+  // A framework may still hold references to every child, including individual text nodes.
+  const nodes = textNodes(el);
+  const inserted = nodes.length ? undefined : document.createTextNode('');
+  if (inserted) { el.append(inserted); nodes.push(inserted); }
+  const edits = new Map(nodes.map((node, i) => [node, { before: node.data, after: i === 0 ? value : '' }]));
+  const ownsText = (node: Text, after: string) => el.contains(node) && node.data === after;
+  for (const [node, { after }] of edits) if (node.data !== after) node.data = after;
+  return {
+    owns() {
+      const live = textNodes(el);
+      return live.length === nodes.length && live.every((node, i) =>
+        node === nodes[i] && node.data === edits.get(node)?.after);
+    },
+    originalText() {
+      return textNodes(el).map(node => {
+        const edit = edits.get(node);
+        return edit && node.data === edit.after ? edit.before : node.data;
+      }).join('');
+    },
+    restore() {
+      for (const [node, { before, after }] of edits) {
+        if (!ownsText(node, after)) continue;
+        if (node === inserted) node.remove();
+        else if (before !== after) node.data = before;
+      }
+    },
+  };
+}
+
+function applyStyle(el: HTMLElement, property: string, value: string): Effect {
   const previous = el.style.getPropertyValue(property), priority = el.style.getPropertyPriority(property);
   withoutTransitions(el, () => el.style.setProperty(property, value, 'important'));
   const declaration = el.style.getPropertyValue(property);
@@ -65,10 +66,27 @@ function apply(el: HTMLElement, property: EditProperty, value: string): Effect {
   };
 }
 
+function applyOrder(parent: Element, groups: Map<Element, number>[], original: Element[]) {
+  let preview = original;
+  for (const edits of groups) {
+    preview = preview.filter(el => !edits.has(el));
+    for (const [el, index] of [...edits].sort((a, b) => a[1] - b[1])) preview.splice(index, 0, el);
+  }
+  function place(order: Element[]) {
+    if (!parent.isConnected) return;
+    order.forEach((el, i) => {
+      if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] ?? null);
+    });
+  }
+  const owns = () => parent.children.length === preview.length && preview.every((el, i) => parent.children[i] === el);
+  place(preview);
+  return { original, owns, restore() { if (owns()) place(original); } };
+}
+
 export function livePreview(ctx: Ctx) {
   type Layer = Effect & { wanted: string };
   const applied = new Map<HTMLElement, Map<EditProperty, Layer>>();
-  const orders = new Map<Element, { original: Element[]; preview: Element[] }>();
+  const orders = new Map<Element, ReturnType<typeof applyOrder>>();
   let pending: Note | undefined;
   let queued: Note[] = [];
   let capturingQueue: Note[] | undefined;
@@ -101,8 +119,9 @@ export function livePreview(ctx: Ctx) {
           awaitingHydration = true;
           continue;
         }
-        if (change.property === 'siblingIndex' && el.parentElement) {
+        if (change.property === 'siblingIndex') {
           const parent = el.parentElement;
+          if (!parent) continue;
           if (!group.has(parent)) group.set(parent, new Map());
           group.get(parent)!.set(el, Number(change.after));
           continue;
@@ -116,18 +135,9 @@ export function livePreview(ctx: Ctx) {
       }
     }
     for (const parent of new Set([...orders.keys(), ...orderEdits.keys()])) {
-      const actual = [...parent.children], last = orders.get(parent);
-      const original = last && actual.length === last.preview.length && actual.every((el, i) => el === last.preview[i])
-        ? last.original : actual;
-      let result = original;
-      for (const edits of orderEdits.get(parent) ?? []) {
-        result = result.filter(el => !edits.has(el));
-        for (const [el, index] of [...edits].sort((a, b) => a[1] - b[1])) result.splice(index, 0, el);
-      }
-      if (parent.isConnected) result.forEach((el, i) => {
-        if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] ?? null);
-      });
-      if (orderEdits.has(parent)) orders.set(parent, { original, preview: result }); else orders.delete(parent);
+      const last = orders.get(parent), edits = orderEdits.get(parent);
+      if (edits) orders.set(parent, applyOrder(parent, edits, last?.owns() ? last.original : [...parent.children]));
+      else { last?.restore(); orders.delete(parent); }
     }
     for (const [el, props] of wanted) {
       const geometry = props.has('translate') || props.has('width') || props.has('height');
@@ -148,7 +158,8 @@ export function livePreview(ctx: Ctx) {
         if (layers.has(property)) continue;
         const original = currentValue(el, property);
         if (equivalent(property, original, value)) continue;
-        layers.set(property, { ...apply(el, property, value), wanted: value });
+        const effect = property === 'text' ? applyText(el, value) : applyStyle(el, property, value);
+        layers.set(property, { ...effect, wanted: value });
       }
       if (layers.size) applied.set(el, layers);
     }

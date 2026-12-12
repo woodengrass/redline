@@ -7,7 +7,7 @@ import { equivalent, pickerColour, revisedChanges } from '../shared/changes.ts';
 import { clip } from './anchor.ts';
 import { startTabCapture, stopTabCapture } from './capture.ts';
 import { esc, h, inFrame } from './dom.ts';
-import { movementDistance, movementPixels, translateTo } from './movement.ts';
+import { movementDistance, movementPixels, translateTo } from './geometry.ts';
 import type { Ctx, Part } from './context.ts';
 import type { StoredNote } from '../shared/types.ts';
 
