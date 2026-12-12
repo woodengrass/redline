@@ -151,7 +151,7 @@ for (const structured of [false, true]) {
 test('revision drops normalized no-ops and offers to discard a fully reverted edit with its discussion intact', async ({ page }) => {
   await review(page, async () => {
     const n = await seed(page, { type: 'edit', target: editTarget, targets: [editTarget], changes: [
-      { target: 0, property: 'siblingIndex', before: '3', after: '4' },
+      { target: 0, property: 'siblingIndex', before: '03', after: '4' },
       { target: 0, property: 'display', before: 'inline-block', after: 'none' },
     ], messages: [{ body: 'Keep this reply' }] });
     await openNotes(page);
@@ -184,9 +184,29 @@ test('revising an edit replaces its screenshot or labels the unavailable recaptu
     await card.getByTitle('Edit', { exact: true }).click();
     await card.locator('.revise-edit input[type=color]').fill('#adeacf');
     await card.getByRole('button', { name: 'Save changes' }).click();
+    await expect(card.locator('.revise-edit')).toHaveCount(0);
     await expect(target(page)).toHaveCSS('background-color', 'rgb(173, 234, 207)');
     const after = await (await page.request.get(asset)).body();
     expect(after.equals(before)).toBe(false);
+    const bounds = (await target(page).boundingBox())!;
+    const pixel = await card.locator('img').evaluate(async (element, [x, y]) => {
+      const image = element as HTMLImageElement;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const scale = image.naturalWidth / innerWidth;
+      return [...context.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data];
+    }, [bounds.x + 8, bounds.y + 6]);
+    expect(pixel).toEqual([173, 234, 207, 255]);
+
+    await target(page).evaluate(el => el.remove());
+    await card.getByTitle('Edit', { exact: true }).click();
+    await card.locator('.revise-edit input[type=color]').fill('#115533');
+    await card.getByRole('button', { name: 'Save changes' }).click();
+    await expect(card.getByText('Original capture', { exact: true })).toBeVisible();
+    expect((await (await page.request.get(asset)).body()).equals(after)).toBe(true);
   });
 });
 

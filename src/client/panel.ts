@@ -305,7 +305,8 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
         revised.some((change, i) => !equivalent(change.property, change.after, changes![i].after)));
       saving = true;
       ctx.busy = true;
-      const controls = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>('input, textarea, button')];
+      const controls = [...c.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>(
+        'input:not(:disabled), textarea:not(:disabled), button:not(:disabled)')];
       controls.forEach(control => { control.disabled = true; });
       let saved = false;
       try {

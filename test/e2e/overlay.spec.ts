@@ -78,6 +78,7 @@ test('reorder a selection together, revise its colour, then remove only the colo
   await card.getByTitle('Edit', { exact: true }).click();
   await card.locator('.revise-edit input[type=color]').first().fill('#ffffff');
   await card.getByRole('button', { name: 'Save changes' }).click();
+  await expect(card.locator('.revise-edit')).toHaveCount(0);
   await expect(save).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(publish).toHaveCSS('background-color', 'rgb(18, 52, 86)');
   await card.getByTitle('Delete', { exact: true }).click(); await card.getByTitle('Delete', { exact: true }).click();
