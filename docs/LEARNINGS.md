@@ -62,3 +62,7 @@ The poll updates its version while screenshot zoom is open, so the next request 
 ## L65 — Completion can arrive on either side of Save (2026-12-12)
 
 Checking only an ID can close an unseen revision; checking only `previewFinished` can reject a valid new edit. Compare the delivered instruction inside the store queue for both completion writes. `notes.spec.ts` submits both orderings through MCP, checks editor ownership and deletion, holds a key across completion, and hit-tests a draft under a phone-sized panel. `format.test.ts` checks old and replacement captures after retargeting.
+
+## L66 — A preview can invalidate its own text locator (2026-12-12)
+
+Treat a deserialized but identical anchor as the same target while its element is connected. Otherwise a sibling with the original text can steal the preview. `notes.spec.ts` edits the first of two Publish buttons and checks pin placement and batch indices when a mixed selection changes only its second target.

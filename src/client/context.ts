@@ -72,6 +72,7 @@ export interface Ctx {
   finishColour(): Promise<boolean> | undefined;
   visualDraftFocus(noteId?: string): (() => void) | undefined;
   captureRevision(note: Note): Promise<string | undefined>;
+  previewTarget(note: Note, index: number): HTMLElement | undefined;
   editSelection(note: Note): void;
   releaseTextFocus(): void;
   checkPage(): boolean;

@@ -61,6 +61,15 @@ function instruction(n: Note) {
   return JSON.stringify([n.type, n.body, n.from, n.to, selection(n), n.changes, n.sketch]);
 }
 
+function keepChangedTargets(n: Note) {
+  const { targets, changes } = n;
+  if (!targets || !changes?.length) return;
+  const used = [...new Set(changes.map(c => c.target))].sort((a, b) => a - b);
+  n.targets = used.map(index => targets[index]);
+  n.target = n.targets[0];
+  n.changes = changes.map(c => ({ ...c, target: used.indexOf(c.target) }));
+}
+
 /** The default store: markdown under <root>/.redline/ (D2). */
 export function createStore(opts: StoreOptions) {
   const dirRel = opts.dir ?? '.redline';
@@ -176,6 +185,7 @@ export function createStore(opts: StoreOptions) {
       return serial(async () => {
         const id = validId(req.note.id) ? req.note.id : newId();
         const note: Note = { ...req.note, id, at: stamp(), body: req.note.body ?? '', reply: '', done: false };
+        if (note.type === 'edit') keepChangedTargets(note);
         await saveScreenshot(note, req.screenshot);
         if (req.sketch?.trimStart().startsWith('<svg')) {
           await fs.mkdir(assetsDir, { recursive: true });
@@ -214,14 +224,8 @@ export function createStore(opts: StoreOptions) {
             if (patch.discardEdit) throw new Error('This edit has changes to keep.');
             const revised = changes.length !== n.changes.length ||
               changes.some((c, i) => !equivalent(c.property, c.after, n.changes![i].after));
-             n.changes = changes;
-            if (n.targets && changes.length < patch.afterValues.length) {
-              const targets = n.targets;
-              const used = [...new Set(changes.map(c => c.target))].sort((a, b) => a - b);
-              n.targets = used.map(index => targets[index]);
-              n.target = n.targets[0];
-              n.changes = changes.map(c => ({ ...c, target: used.indexOf(c.target) }));
-            }
+            n.changes = changes;
+            keepChangedTargets(n);
             if (revised && !await saveScreenshot(n, patch.screenshotData) && n.screenshot) n.screenshotOriginal = true;
           }
         }

@@ -28,7 +28,9 @@ function summary(c: Change) {
   switch (c.property) {
     case 'siblingIndex': return [`Move from ${ordinal(c.before)} to ${ordinal(c.after)}`];
     case 'translate': {
-      const [x, y] = translation(c.after).map(parseFloat), [left, top] = translation(c.before).map(parseFloat);
+      const before = translation(c.before), after = translation(c.after);
+      if (![...before, ...after].every(v => /^-?(?:\d+\.?\d*|\.\d+)px$/.test(v) || v === '0')) return ['Move'];
+      const [x, y] = after.map(parseFloat), [left, top] = before.map(parseFloat);
       const dx = +(x - left).toFixed(3), dy = +(y - top).toFixed(3);
       const distance = [dx && `${dx < 0 ? 'left' : 'right'} ${Math.abs(dx)}px`, dy && `${dy < 0 ? 'up' : 'down'} ${Math.abs(dy)}px`]
         .filter(Boolean).join(', ');

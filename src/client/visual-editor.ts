@@ -1,4 +1,5 @@
 import type { Change, Drawing, EditProperty, Note, Rect, Target } from '../shared/types.ts';
+import { equivalent } from '../shared/changes.ts';
 import { describe, labelFor, resolve } from './anchor.ts';
 import type { Ctx } from './context.ts';
 import { h } from './dom.ts';
@@ -388,6 +389,7 @@ export function visualEditor(ctx: Ctx) {
   ctx.life.on(window, 'keyup', cancelColourOnEscape, true);
   ctx.life.add(clearColour);
   function edit(body: string, differences: Change[]) {
+    differences = differences.filter(c => !equivalent(c.property, c.before, c.after));
     if (!differences.length || colour || saving) return;
     return commitEdit({ ...note('edit', body), changes: differences });
   }
@@ -672,5 +674,5 @@ export function visualEditor(ctx: Ctx) {
     selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : selection.regions[0]?.slice(0, 2) as Point ?? [10, 10];
     picker.value = 'Select'; surface.focus(); render();
   }
-  return { syncEditor, editSelection, finishColour, visualDraftFocus, captureRevision: preview.captureRevision };
+  return { syncEditor, editSelection, finishColour, visualDraftFocus, captureRevision: preview.captureRevision, previewTarget: preview.locate };
 }

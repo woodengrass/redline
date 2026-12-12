@@ -42,7 +42,11 @@ export function livePreview(ctx: Ctx) {
     if (!target) return;
     const key = `${n.id}:${index}`;
     const cached = located.get(key);
-    if (cached?.target === target && cached.el.isConnected) return cached.el;
+    // Polling deserializes the same anchor. Its old text may now match only a sibling.
+    if (cached?.el.isConnected && (cached.target === target || JSON.stringify(cached.target) === JSON.stringify(target))) {
+      cached.target = target;
+      return cached.el;
+    }
     const el = resolve(target);
     if (!(el instanceof HTMLElement)) return;
     located.set(key, { target, el });
@@ -157,5 +161,5 @@ export function livePreview(ctx: Ctx) {
       reconcile();
     }
   }
-  return { reconcile, captureRevision, captureNudge, pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
+  return { reconcile, captureRevision, captureNudge, locate, pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
 }

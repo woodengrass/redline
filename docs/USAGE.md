@@ -31,7 +31,7 @@ Changes appear on the real page immediately but do not write source. Each gestur
 
 Retargeting shows **Update note** and **Cancel**. Either brings back your previous unfinished selection and instruction. The pencil and selection controls return to the active editor for that note. Submit reveals a hidden draft, closing Notes when needed. Completion waits for held arrow keys to be released and saved.
 
-Revisions saved while the agent works stay open for the next batch, even if the agent finishes first. Its reply stays on the note. Discarding a reverted edit without a saved discussion removes the note and its unsent reply. Reverting just part of a live edit moves its pin to the first remaining changed element.
+Revisions saved while the agent works stay open for the next batch, even if the agent finishes first. Its reply stays on the note. Discarding a reverted edit without a saved discussion removes the note and its unsent reply. Live edits include only changed elements and pin the first one, including after revisions. Notes says **Move** without a pixel distance for relative units.
 
 **Show on page** scrolls to an element or marked region. Use the screenshot thumbnail to enlarge it; **Escape** returns to the thumbnail. Unsent replies stay with their notes across filters, panel close, refresh and failed sends. Pending items reload from markdown; an unfinished selection and its instruction stay in this tab. Closing the toolbar leaves pins and pending previews on the page. If a component disappears, its preview waits until the locator can be resolved again.
 
