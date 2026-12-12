@@ -398,7 +398,7 @@ function previewLabel(el: Element, originalText: OriginalText) {
 }
 
 /** Mutation placement requires identity or structural evidence; matching text alone is unsafe. */
-function resolvePreview(target: Target, knownText: ReadonlySet<string> | undefined,
+function resolveLocator(target: Target, positional: boolean, knownText: ReadonlySet<string> | undefined,
   excluded: (el: Element) => boolean, originalText: OriginalText, originalName: (el: Element) => string | undefined): Element | undefined {
   const { selector, xpath, tag, text, name } = target;
   const css = selector ? matching(query(selector), target) : [];
@@ -411,9 +411,15 @@ function resolvePreview(target: Target, knownText: ReadonlySet<string> | undefin
   }
   if (css.length > 1 || path && css[0] && path !== css[0]) return;
   const el = css[0] ?? path;
-  if (!el || excluded(el) || name && originalName(el) !== name) return;
+  if (!el || excluded(el)) return;
   const current = previewLabel(el, originalText);
-  if (current !== (text ?? '') && !knownText?.has(current)) return;
+  const originalMatches = (!name || originalName(el) === name) &&
+    (current === (text ?? '') || knownText?.has(current));
+  // For a read-only comment, agreement between the saved paths can identify
+  // an unchanged twin. Older comments may have recorded the previewed label.
+  if (positional && css[0] === path && path && (originalMatches ||
+    (!name || nameOf(el) === name) && clip((el as HTMLElement).innerText ?? el.textContent, 80) === (text ?? ''))) return el;
+  if (!originalMatches) return;
   // A replacement that already shows the new text can distinguish itself from an old-text twin.
   // Two matching siblings with no unique ID cannot establish which item survived a replacement.
   if (el.parentElement && matching(el.parentElement.children, target).some(other =>
@@ -436,24 +442,25 @@ export function textBlockFor(el: Element): Element | null {
   return cur;
 }
 
-type TargetRef = { target: Target; key: string };
+type TargetRef = { target: Target; key: string; positional: boolean };
 
 export function createBindings(pageNow: () => string, originalText: OriginalText) {
   let page = pageNow();
+  let revision = 0;
   const references = new WeakMap<Note, TargetRef[]>();
-  function reference(target: Target, noteId: string, index: number): TargetRef {
+  function reference(target: Target, noteId: string, index: number, positional = false): TargetRef {
     const { anchorId, selector, xpath, tag, testid, id, text, name } = target;
     // A surviving legacy target can move to a different index during compaction.
     const legacyKey = selector || xpath || testid || id
       ? JSON.stringify([noteId, selector, xpath, tag, testid, id, text, name])
       : `${noteId}:${index}`;
-    return { target, key: anchorId ?? legacyKey };
+    return { target, key: anchorId ?? legacyKey, positional };
   }
   function ref(note: Note, index = 0) {
     let refs = references.get(note);
     if (!refs) {
       const targets = note.targets ?? (note.target ? [note.target] : []);
-      refs = targets.map((target, i) => reference(target, note.id, i));
+      refs = targets.map((target, i) => reference(target, note.id, i, note.type === 'comment' && !note.changes?.length));
       references.set(note, refs);
     }
     return refs[index];
@@ -486,7 +493,7 @@ export function createBindings(pageNow: () => string, originalText: OriginalText
     bindings.set(key, binding);
     rememberSiblings(binding, el, target);
   }
-  function pick(el: HTMLElement, x?: number, y?: number) {
+  function pick(el: Element, x?: number, y?: number) {
     syncPage();
     const target = describe(el, x, y);
     const original = originalText(el, true);
@@ -514,7 +521,7 @@ export function createBindings(pageNow: () => string, originalText: OriginalText
       }
     }
     if (unique && !identified) return;
-    const found = identified ?? resolvePreview(target, knownText.get(key),
+    const found = identified ?? resolveLocator(target, !bound && ref.positional, knownText.get(key),
       el => el === cached || !!bound && (bound.siblings.has(el) || bound.siblingLabels.has(label(el))), originalText, originalName);
     if (found) bind(key, found, target, found === identified);
     return found;
@@ -532,11 +539,12 @@ export function createBindings(pageNow: () => string, originalText: OriginalText
   }
   function ingest(notes: Note[]) {
     syncPage();
+    revision++;
     knownText.clear();
     for (const note of notes) {
       ref(note);
       rememberText(note);
     }
   }
-  return { ingest, ref, reference, resolve, pick };
+  return { ingest, ref, reference, resolve, pick, get revision() { return revision; } };
 }
