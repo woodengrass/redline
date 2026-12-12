@@ -1,10 +1,10 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { NewNoteRequest, Note } from '../../src/shared/types.ts';
 import { upstreamFixtures } from './fixtures.ts';
 import { comment, mouseAt, ui, withClient } from './helpers.ts';
-import { test } from '@playwright/test';
 
-async function review(page: Page, run: (call: (name: string, args?: object) => ReturnType<Parameters<Parameters<typeof withClient>[0]>[0]['callTool']>) => Promise<void>) {
+async function review(page: Page, run: (call: (name: string, args?: object) => ReturnType<Client['callTool']>) => Promise<void>) {
   await withClient(async client => {
     const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
     const opened = await call('open_review', { url: upstreamFixtures.vanilla.url });
@@ -26,7 +26,7 @@ async function startComment(page: Page, text: string) {
 }
 
 async function seed(page: Page, override: Partial<NewNoteRequest['note']>, screenshot?: string): Promise<Note> {
-  const r = await page.request.post('/__redline/notes'.replace(/^/, new URL(page.url()).origin), {
+  const r = await page.request.post(new URL('/__redline/notes', page.url()).href, {
     headers: { 'x-redline': '1' },
     data: { note: { type: 'comment', body: 'Keep this', page: '/', url: page.url(), ...override }, screenshot },
   });
@@ -44,7 +44,7 @@ test('Parent and Page keep the same comment field, selection, screenshot choice 
     await pop.getByRole('checkbox').uncheck();
     await field.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(3, 7));
     for (const label of ['Parent', 'Page']) {
-      await pop.getByRole('button', { name: label, exact: true }).click();
+      await pop.getByRole('button', { name: new RegExp(`${label}$`) }).click();
       await expect(field).toHaveValue('Keep my exact text', { timeout: 800 });
       expect(await field.evaluate(el => [(el as HTMLTextAreaElement).selectionStart, (el as HTMLTextAreaElement).selectionEnd])).toEqual([3, 7]);
       expect(await pop.boundingBox()).toEqual(bounds);
@@ -108,7 +108,7 @@ test('reply drafts survive the filter, refresh, panel close, and a failed send',
     await reply.fill('Later reply');
     await panel.getByRole('button', { name: /^All/ }).click();
     await expect(reply).toHaveValue('Later reply', { timeout: 800 });
-    await panel.getByTitle('Close notes').click();
+    await panel.getByTitle(/^Close panel/).click();
     await openNotes(page);
     await page.reload();
     await expect(reply).toHaveValue('Later reply');
@@ -197,6 +197,7 @@ test('edit summaries use ordinals, movement directions and colour swatches witho
     ] as const;
     await seed(page, { type: 'edit', target: editTarget, targets: [editTarget], changes: [...changes] });
     await openNotes(page);
+    await expect(notes(page).locator('.card')).toHaveCount(1);
     await expect(notes(page)).toContainText('Move from 4th to 5th', { timeout: 800 });
     await expect(notes(page)).toContainText('Right 13px, down 25px');
     await expect(notes(page).locator('.colour-swatch')).toHaveCount(2);
@@ -226,9 +227,10 @@ test('whole-page notes have no jump here; a region note scrolls and highlights',
     await page.locator('body').evaluate(el => el.style.minHeight = '1500px');
     await openNotes(page);
     const here = notes(page).locator(`[data-id="${whole.id}"]`), there = notes(page).locator(`[data-id="${region.id}"]`);
-    await expect(here.getByTitle('Show on page')).toHaveCount(0, { timeout: 800 });
+    await expect(here).toBeVisible();
+    await expect.soft(here.getByTitle('Show on page')).toHaveCount(0, { timeout: 800 });
     await there.getByTitle('Show on page').click();
-    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(400);
+    await expect.poll(() => page.evaluate(() => scrollY), { timeout: 1200 }).toBeGreaterThan(400);
     await expect(ui(page, '.hl')).toBeVisible();
     await expect(ui(page, '.hl')).toHaveCSS('width', '50px');
   });
