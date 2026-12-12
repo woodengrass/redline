@@ -72,8 +72,13 @@ export function createStoreLock(base: string) {
     // Only called inside run(), with one write at a time.
     async write(file: string, data: string | Buffer) {
       const temp = path.join(staging, 'pending');
+      let mode: number | undefined;
+      try { mode = (await fs.stat(file)).mode & 0o7777; }
+      catch (error) { if (errorCode(error) !== 'ENOENT') throw error; }
       try {
-        await fs.writeFile(temp, data);
+        await fs.writeFile(temp, data, { mode });
+        // Restore bits masked at creation or cleared by writing before publishing the file.
+        if (mode !== undefined) await fs.chmod(temp, mode);
         await fs.rename(temp, file);
       } catch (error) {
         await fs.rm(temp, { force: true });
