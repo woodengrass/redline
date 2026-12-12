@@ -120,3 +120,12 @@ One tab-local `work` owner decides each draft kind’s policy for both Submit bu
 Use typed commands with the observed note and revision. Parse browser requests into the same union and check inside the store queue. Keep discussion separate and retain D92 for MCP completion. Answers carry the question ID, including across retries.
 
 TypeScript checks the policy matrix and command identities. Browser globals can bypass those types, so `npm run check` runs local ast-grep rules and their examples for tab storage, Redline HTTP and overlay navigation. Unrelated requests remain available.
+
+## D94 — Resolve and render the same preview snapshot (2026-12-12)
+Source: user
+
+Only page bindings resolve locator evidence. Carry the note ID and target index even for live queries; use D91’s pick identity when present. Text, inline declarations and sibling order each restore only what they still own. Movement, revision fields and summaries share transition-free layout probes.
+
+Normalize changed targets at both store entry points. Capture a requested preview stack, distinguishing a fresh image from a retained or unavailable one. A downloaded version is not an applied view version. Keep completion visible independently of the next waiter.
+
+Use multiline instruction fields and compare picker choices against each target’s original colour, never a mixed or transparent stand-in. Native Popover access belongs to `disclosure()`; ast-grep enforces that boundary.

@@ -100,3 +100,7 @@ The reviewer may poll only after the agent calls `wait_for_batch` again. Keep th
 ## L73 — Starting a flush is not the same as finishing it (2026-12-12)
 
 Closing with an arrow held started a save, then the busy flag stopped Close itself. Return the queue’s promise to `work.before` so it resumes the transition only after success. The `notes.spec.ts` matrix activates the controls without an incidental blur settling the gesture first. Its two-tab cases hold the original request until another tab has saved, so a missing revision check cannot hide behind a timely poll. The same barrier checks answers against both repeated and different prompts.
+
+## L74 — Replaying old notes and deferred controls needs a second observation (2026-12-12)
+
+Posting through today’s create endpoint normalizes targets before the browser sees them. Seed the old page file directly, then check the rewrite after undo. `preview.spec.ts` also triggers two reconciliations outside the observed app subtree so the trigger cannot count as a preview write. A native picker can close without input or blur: `notes.spec.ts` holds the changed poll and observes a 304 before dismissal, so another download cannot mask a skipped render.

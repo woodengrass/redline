@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { upstreamFixtures } from './fixtures.ts';
 import { gesture, mouseAt, recorded, ui, withClient } from './helpers.ts';
@@ -18,22 +18,58 @@ async function replaceText(page: Page, target: Locator, value: string) {
   return recorded(page, () => page.keyboard.press('Enter'));
 }
 
+async function expectStableReplay(page: Page) {
+  expect(await page.evaluate(async () => {
+    const writes: string[] = [];
+    const observer = new MutationObserver(records => writes.push(...records.map(r => r.type)));
+    observer.observe(document.body, { subtree: true, attributes: true, characterData: true, childList: true });
+    for (const value of ['first', 'second']) {
+      document.documentElement.dataset.reconcile = value;
+      await new Promise(requestAnimationFrame);
+    }
+    observer.disconnect();
+    return writes;
+  })).toEqual([]);
+}
+
 test('a legacy positional reorder replays once on reload and leaves the page usable', async ({ page }) => {
-  await withClient(async client => {
+  await withClient(async (client, dir) => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
     const { url } = opened.structuredContent as { url: string };
     const target = {
       selector: 'main > section:nth-of-type(1) > button:nth-of-type(2)',
       xpath: '/html/body/main/section[1]/button[2]', tag: 'button', text: 'Publish',
     };
-    const response = await page.request.post(new URL('/__redline/notes', url).href, {
-      headers: { 'x-redline': '1' },
-      data: { note: { type: 'edit', body: 'Reorder', page: '/', url, target, targets: [target],
-        changes: [{ target: 0, property: 'siblingIndex', before: '4', after: '3' }] } },
-    });
-    expect(response.status()).toBe(201);
+    const pages = path.join(dir, '.redline/pages');
+    await mkdir(pages, { recursive: true });
+    const file = path.join(pages, 'index.md');
+    const twin = { selector: '.scroller > p:first-child', tag: 'p', text: 'Line 1' };
+    const legacy = { type: 'edit', page: '/', url, at: '2026-12-10 12:00' };
+    const order = { ...legacy, id: 'legacy1', target, targets: [target],
+      changes: [{ target: 0, property: 'siblingIndex', before: '4', after: '3' }] };
+    const ambiguous = { ...legacy, id: 'legacy2', target: twin, targets: [twin],
+      changes: [{ target: 0, property: 'text', before: 'Line 1', after: 'Wrong twin' }] };
+    // b7c6270 escaped screenshot lines but had no special meaning for original capture.
+    await writeFile(file, `# Redline — /
+
+### [ ] Live edit · 1 element, 0 regions, 0 drawings
+<!-- redline ${JSON.stringify(ambiguous)} -->
+
+Keep both
+lines
+\\![screenshot](literal.png)
+![original capture](literal.png)
+
+### [ ] Live edit · 1 element, 0 regions, 0 drawings
+<!-- redline ${JSON.stringify(order)} -->
+
+Reorder
+`);
     // Bound the baseline's synchronous mutation loop without changing any successful replay.
     await page.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        document.querySelector('.scroller > p:nth-child(2)')!.textContent = 'Line 1';
+      });
       const insertBefore = Node.prototype.insertBefore;
       let count = 0;
       Node.prototype.insertBefore = function (this: Node, node, child) {
@@ -55,6 +91,56 @@ test('a legacy positional reorder replays once on reload and leaves the page usa
     expect(await page.evaluate(() => (window as Window & { clicked?: number }).clicked)).toBe(1);
     expect(errors).toEqual([]);
     expect(await page.locator('html').getAttribute('data-reorder-writes')).toBe('1');
+    await expect(page.locator('.scroller > p:nth-child(-n+2)')).toHaveText(['Line 1', 'Line 1']);
+    const dom = await client.callTool({ name: 'note_dom', arguments: { id: order.id } });
+    expect(dom.content).toMatchObject([{ text: expect.stringMatching(/"index": 3[\s\S]*"text": "Publish"/) }]);
+    await expectStableReplay(page);
+    await ui(page, '.launcher').click();
+    await page.keyboard.press('e');
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('main > .card:first-child > button')).toHaveText(['Save draft', 'Publish', 'Delete']);
+    const rewritten = await readFile(file, 'utf8');
+    expect(rewritten).not.toContain('legacy1');
+    expect(rewritten).toContain('Keep both\nlines\n\\![screenshot](literal.png)\n\\![original capture](literal.png)');
+    await page.reload();
+    await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 1' })).toBeVisible();
+    await expect(page.locator('.scroller > p:nth-child(-n+2)')).toHaveText(['Line 1', 'Line 1']);
+  });
+});
+
+test('replacement keeps pin, outline and note_dom together until the picked ID disappears', async ({ page }) => {
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await openEdit(page, (opened.structuredContent as { url: string }).url);
+    const button = page.getByTestId('agent-save');
+    await button.evaluate(el => { el.nextElementSibling!.textContent = el.textContent; });
+    await mouseAt(page, button);
+    const saved = await recorded(page, () => page.keyboard.press('ArrowRight'));
+    const dom = async () => (await client.callTool({ name: 'note_dom', arguments: { id: saved.id } })).content;
+    await button.evaluate(el => {
+      const next = el.cloneNode(true) as HTMLElement;
+      next.style.cssText = 'margin-left:80px';
+      el.replaceWith(next);
+    });
+    await expect(button).toHaveCSS('translate', '1px');
+    const { x, width } = (await button.boundingBox())!;
+    const pin = ui(page, '.pin');
+    await expect.poll(async () => {
+      const box = await pin.boundingBox();
+      return box && Math.round(box.x + box.width / 2);
+    }).toBe(Math.round(x + width / 2));
+    await expect.poll(() => ui(page, '.edit-outlines path').first().evaluate((path: SVGPathElement) =>
+      path.getBBox().x - scrollX)).toBeCloseTo(x, 0);
+    expect(await dom()).toMatchObject([{ text: expect.stringMatching(/"index": 3[\s\S]*"text": "Save draft"/) }]);
+    await expectStableReplay(page);
+    await button.evaluate(el => el.removeAttribute('data-testid'));
+    await expect(pin).toHaveCount(0);
+    await expect(ui(page, '.edit-outlines path')).toHaveCount(0);
+    const twins = page.getByRole('button', { name: 'Save draft', exact: true });
+    await expect(twins).toHaveCount(2);
+    for (const twin of await twins.all()) await expect(twin).toHaveCSS('translate', 'none');
+    expect(await dom()).toMatchObject([{ text: expect.stringContaining("isn't on") }]);
+    await expectStableReplay(page);
   });
 });
 
@@ -76,6 +162,46 @@ test('nudge and drag each record one edit on a transitioning button', async ({ p
   });
 });
 
+for (const scale of [1, 2]) for (const transition of ['none', 'all 2s']) {
+  test(`stable movement at scale ${scale} with transition ${transition}`, async ({ page }) => {
+    await withClient(async client => {
+      const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+      await openEdit(page, (opened.structuredContent as { url: string }).url);
+      const button = page.getByTestId('agent-save');
+      await button.evaluate((el, { scale, transition }) => {
+        el.parentElement!.style.cssText = `transform:scale(${scale});transform-origin:top left`;
+        el.style.cssText = `width:100px;translate:10% !important;transition:${transition} !important;background:#204060`;
+      }, { scale, transition });
+      const inline = () => button.evaluate(el => ['translate', 'transition-property', 'transition-duration'].map(p =>
+        [el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]));
+      const original = await inline();
+      await mouseAt(page, button);
+      const before = (await button.boundingBox())!;
+      const saved = await recorded(page, () => page.keyboard.press('Shift+ArrowRight'));
+      expect(saved.changes).toEqual([{ target: 0, property: 'translate', before: '10%', after: scale === 1 ? '20px 0px' : '15px 0px' }]);
+      const after = (await button.boundingBox())!;
+      expect(after.x - before.x).toBeCloseTo(10);
+      await ui(page, '.bar').getByRole('button', { name: 'Notes 1' }).click();
+      await expect(ui(page, '.change-summary')).toHaveText(/Right 10px$/);
+      const pixels = await ui(page, '.card img').evaluate(async (img: HTMLImageElement, [x, y]) => {
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        return [x - 5, x + 5].map(left => [...ctx.getImageData(left, y, 1, 1).data]);
+      }, [after.x, after.y + after.height / 2].map(Math.round));
+      expect(pixels).toEqual([[255, 255, 255, 255], [32, 64, 96, 255]]);
+      await ui(page, '.bar').getByRole('button', { name: 'Notes 1' }).click();
+      await ui(page, '.edit-surface').focus();
+      await page.keyboard.press('Control+z');
+      await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 0' })).toBeVisible();
+      expect(await inline()).toEqual(original);
+      expect((await button.boundingBox())!.x).toBeCloseTo(before.x);
+    });
+  });
+}
+
 test('a React index-key sort without IDs suspends an ambiguous movement', async ({ page }) => {
   await withClient(async client => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.react.url } });
@@ -85,13 +211,17 @@ test('a React index-key sort without IDs suspends an ambiguous movement', async 
     const b = choices.getByRole('button', { name: 'Choose B', exact: true });
     const first = (await a.elementHandle())!;
     await mouseAt(page, a);
-    await recorded(page, () => page.keyboard.press('ArrowRight'));
+    const saved = await recorded(page, () => page.keyboard.press('ArrowRight'));
     await expect(a).toHaveCSS('translate', '1px');
     await page.keyboard.press('Alt+Shift+KeyR');
     await page.getByRole('button', { name: 'Reverse choices' }).click();
     expect(await first.textContent()).toBe('Choose B');
     await expect(b).toHaveCSS('translate', 'none', { timeout: 1500 });
     await expect(a).toHaveCSS('translate', 'none');
+    await expect(ui(page, '.pin')).toHaveCount(0);
+    const dom = await client.callTool({ name: 'note_dom', arguments: { id: saved.id } });
+    expect(dom.content).toMatchObject([{ text: expect.stringContaining("isn't on") }]);
+    await expectStableReplay(page);
   });
 });
 
@@ -106,11 +236,16 @@ test('a duplicate SvelteKit test ID does not gain identity when HMR removes the 
       const b = page.getByRole('button', { name: 'Publish B' });
       await expect.poll(() => a.evaluate(el => '__svelte_meta' in el)).toBe(true);
       await mouseAt(page, a);
-      await recorded(page, () => page.keyboard.press('ArrowRight'));
+      const saved = await recorded(page, () => page.keyboard.press('ArrowRight'));
       await expect(a).toHaveCSS('translate', '1px');
       await writeFile(source, original.replace('<button data-testid="publish">Publish A</button>', ''));
       await expect(a).toHaveCount(0);
       await expect(b).toHaveCSS('translate', 'none', { timeout: 1500 });
+      await expect(ui(page, '.pin')).toHaveCount(0);
+      await expect(ui(page, '.edit-outlines path')).toHaveCount(0);
+      const dom = await client.callTool({ name: 'note_dom', arguments: { id: saved.id } });
+      expect(dom.content).toMatchObject([{ text: expect.stringContaining("isn't on") }]);
+      await expectStableReplay(page);
       await page.reload();
       await expect(ui(page, '.bar').getByRole('button', { name: 'Submit 1 note · 1 page' })).toBeVisible();
       await expect(b).toHaveCSS('translate', 'none', { timeout: 1500 });

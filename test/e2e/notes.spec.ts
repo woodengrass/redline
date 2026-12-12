@@ -1075,6 +1075,55 @@ test('Escape dismisses screenshot zoom before Notes and restores keyboard focus'
   });
 });
 
+async function holdPoll(page: Page) {
+  let release!: () => void, arrive!: () => void;
+  const held = new Promise<void>(resolve => { arrive = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let delivered = false;
+  await page.route('**/__redline/notes', async route => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    if (response.status() === 200) {
+      arrive();
+      await gate;
+      delivered = true;
+    }
+    await route.fulfill({ response });
+  });
+  return async () => {
+    await held;
+    release();
+    await page.waitForResponse(r => delivered && r.url().endsWith('/__redline/notes') && r.status() === 304);
+  };
+}
+
+for (const blocker of ['picker', 'editor']) {
+  test(`a held poll followed by 304 refreshes controls after closing the ${blocker}`, async ({ page }) => {
+    await review(page, async () => {
+      await page.keyboard.press('e');
+      await mouseAt(page, target(page));
+      const picker = page.getByLabel('Background', { exact: true });
+      await expect(picker).toHaveValue('#ffffff');
+      if (blocker === 'picker') {
+        await picker.click();
+        await expect(ui(page, 'input:open')).toBeFocused();
+      } else {
+        const box = (await target(page).boundingBox())!;
+        await page.mouse.dblclick(box.x + 10, box.y + 10);
+        await expect(ui(page, '.edit-text')).toBeFocused();
+      }
+      const deliver = await holdPoll(page);
+      await seed(page, { type: 'edit', target: editTarget, targets: [editTarget],
+        changes: [{ target: 0, property: 'background-color', before: '#ffffff', after: '#123456' }] });
+      await deliver();
+      await expect(target(page)).toHaveCSS('background-color', 'rgb(18, 52, 86)');
+      await expect(picker).toHaveValue('#ffffff');
+      await page.keyboard.press('Escape');
+      await expect(picker).toHaveValue('#123456', { timeout: 1500 });
+    });
+  });
+}
+
 test('closing screenshot zoom renders a note completed while zoom was open', async ({ page }) => {
   await review(page, async call => {
     const saved = await seed(page, { whole: true }, png);
@@ -1082,7 +1131,9 @@ test('closing screenshot zoom renders a note completed while zoom was open', asy
     const panel = notes(page), card = panel.locator('.card');
     await card.locator('img').click();
     await expect(ui(page, '.zoom')).toBeVisible();
+    const deliver = await holdPoll(page);
     await call('update_note', { id: saved.id, revision: saved.revision, done: true });
+    await deliver();
     await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 0' })).toBeVisible();
     await expect(card).toBeVisible();
     await page.keyboard.press('Escape');
