@@ -1,4 +1,4 @@
-import type { Change, Drawing, EditProperty, Note, Rect, StoredNote } from '../shared/types.ts';
+import type { Change, Drawing, EditProperty, NewNoteRequest, Note, Rect, StoredNote } from '../shared/types.ts';
 import { equivalent } from '../shared/changes.ts';
 import { pageKey } from '../shared/page.ts';
 import { labelFor } from './anchor.ts';
@@ -28,6 +28,10 @@ interface ColourAdjustment {
   pointerAccepted: boolean;
   closed: boolean;
   cancelled: boolean;
+}
+interface RedoEntry {
+  note: Note;
+  request?: NewNoteRequest;
 }
 const empty = (): Selection => ({ targets: [], regions: [], drawings: [], body: '', anchor: [10, 10] });
 const point = (e: MouseEvent): Point => [e.clientX + scrollX, e.clientY + scrollY];
@@ -79,7 +83,7 @@ export function visualEditor(ctx: Ctx) {
   let colourSave: Promise<boolean> | undefined;
   let colourFrame = 0;
   let colourSample: CanvasRenderingContext2D | null | undefined;
-  let redo: Note[] = [];
+  let redo: RedoEntry[] = [];
   let nudge: { note: Note; movement: Movement[]; dx: number; dy: number; held: Set<string> } | undefined;
   const nudgeQueue: { note: Note; screenshot: Promise<string | undefined> }[] = [];
   let flushing: Promise<boolean> | undefined;
@@ -337,14 +341,20 @@ export function visualEditor(ctx: Ctx) {
     if (active) render();
     void flushNudges();
   }
-  async function save(n: Note, queuedScreenshot?: Promise<string | undefined>) {
+  async function save(n: Note, queuedScreenshot?: Promise<string | undefined>, redoEntry?: RedoEntry) {
     if (saving) return false;
     startSave();
     try {
-      if (n.changes && !queuedScreenshot) preview.pending(n);
-      const screenshot = queuedScreenshot ? await queuedScreenshot : (await preview.captureAt({ kind: 'current',
-        sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined })).data;
-      await ctx.transport.create({ note: n, screenshot });
+      let request = redoEntry?.request;
+      if (!request) {
+        if (n.changes && !queuedScreenshot) preview.pending(n);
+        const screenshot = queuedScreenshot ? await queuedScreenshot : (await preview.captureAt({ kind: 'current',
+          sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined })).data;
+        request = { note: redoEntry?.note ?? n, screenshot };
+        // The POST may have committed even if its response (or the following poll) fails.
+        if (redoEntry) redoEntry.request = request;
+      }
+      await ctx.transport.create(request);
       await ctx.poll(true);
       return true;
     } catch (e) { ctx.toast((e as Error).message, true); return false; }
@@ -565,15 +575,16 @@ export function visualEditor(ctx: Ctx) {
   async function history(forward: boolean) {
     if (colour || saving) return;
     if (forward) {
-      const n = redo.at(-1);
-      if (n && await save(n)) redo.pop();
+      const entry = redo.at(-1);
+      if (entry && await save(entry.note, undefined, entry)) redo.pop();
     } else {
       const n = ctx.pageNotes().reverse().find(n => n.type === 'edit' && !n.done && !n.previewFinished);
       if (n) {
         startSave();
         try {
           if (await ctx.notes.remove(n)) {
-            redo.push(n);
+            const { file, revision, screenshot, screenshotOriginal, sketch, ...note } = n;
+            redo.push({ note });
             render();
           }
         }

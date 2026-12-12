@@ -130,3 +130,7 @@ Three additions to main’s (`b7c6270`) comment resolution failed:
 ## L79 — A scroll frame need not rebind targets or hit-test their neighbors (2026-12-12)
 
 On scroll, unambiguous pin positions can translate with their anchors. Run preview reconciliation before building the edit-pin snapshot so the first scroll frame can reuse it too; comment pins use main’s short locator cache. `pins.spec.ts` counts hit tests and locator queries during real scrolling over dense sibling and offscreen controls; `accessibility.spec.ts` still checks that sampled placement keeps Delete clear at 320px.
+
+## L80 — A failed redo response can hide a committed note (2026-12-12)
+
+Retry with the same prepared request, including its capture. Check the ID across pages before writing assets. The saved creation fingerprint stays stable across discussion and instruction edits, independent of the revision token. `mcp.test.ts` covers identical replay and conflicts in content, page or capture.
