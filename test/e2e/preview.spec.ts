@@ -61,7 +61,7 @@ async function expectBoundedTextWrites(page: Page) {
 }
 
 test('nested text replacements compose and undo without fighting over a text node', async ({ page }) => {
-  await textFixture(page, '<button class="outer" style="width:240px;text-align:left">Before <span id="inner-label" style="display:inline-block;width:80px">Inner</span></button>');
+  await textFixture(page, '<button id="outer-label" class="outer" style="width:240px;text-align:left">Before <span id="inner-label" style="display:inline-block;width:80px;height:18px">Inner</span></button>');
   await withClient(async client => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
     await openEdit(page, (opened.structuredContent as { url: string }).url);
@@ -163,7 +163,8 @@ Move both
     const dom = await client.callTool({ name: 'note_dom', arguments: { id: legacy.id } });
     expect.soft(dom.content).toMatchObject([{ text: expect.stringContaining('"text": "Second"') }]);
     await ui(page, '.panel > header button').click();
-    await ui(page, '.pin').hover();
+    await page.keyboard.press('Escape');
+    await ui(page, '.pin').hover({ timeout: 1500 });
     expect((await ui(page, '.hl').boundingBox())!.x).toBeCloseTo((await second.boundingBox())!.x, 0);
   });
 });
