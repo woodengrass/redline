@@ -128,7 +128,7 @@ Only page bindings resolve locator evidence for previews, pins, outlines and liv
 
 Text, inline declarations and sibling order each restore only what they still own. Plan visible text replacements per text node, with descendants claiming shared nodes first. Leave SVG and hidden descendants alone; use pre-preview text for binding labels, including referenced names, while a preview still owns those writes. An unchanged stack makes no further app DOM writes. Movement, revision fields and summaries share transition-free layout probes.
 
-Comments use the same pick identity and original labels. Read-only comments can also use agreeing CSS and XPath positions for a matching original or displayed label, or for the only compatible element among its siblings after the app adopts new text. This still respects known sibling evidence. If both saved positions are gone, a comment can follow the sole compatible, label-matching element along the saved CSS path with its final sibling index removed. These fallbacks never authorize a DOM edit.
+Read-only comments use the locator order and displayed-text evidence from `b7c6270` inside page bindings. A still-connected original pick takes precedence only while it passes the same validation as a bound edit. Locator results do not become comment bindings. This supersedes the positional and sole-peer comment fallbacks; strict edit resolution still governs DOM mutations.
 
 Normalize changed targets at both store entry points. Capture a requested preview stack, distinguishing a fresh image from a retained or unavailable one. A downloaded version is not an applied view version. Keep completion visible independently of the next waiter.
 

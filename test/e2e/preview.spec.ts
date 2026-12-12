@@ -226,13 +226,19 @@ test('a comment on the second identical Publish button keeps its position across
     await ui(page, '.launcher').click();
     const buttons = page.locator('.publish-actions button');
     await expect(buttons).toHaveText(['Publish', 'Publish']);
+    await expect.poll(() => buttons.nth(1).evaluate(el => '__svelte_meta' in el)).toBe(true);
+    const picked = (await buttons.nth(1).elementHandle())!;
     const note = await comment(page, buttons.nth(1), 'Explain the second Publish action');
-    for (const phase of ['after save', 'after reload']) {
+    async function expectIndex(phase: string, index: number) {
       await expect.soft(ui(page, '.pin'), phase).toHaveCount(1, { timeout: 1500 });
       const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
-      expect.soft(dom.content, phase).toMatchObject([{ text: expect.stringContaining('"index": 1') }]);
-      if (phase === 'after save') await page.reload();
+      expect.soft(dom.content, phase).toMatchObject([{ text: expect.stringContaining(`"index": ${index}`) }]);
     }
+    await expectIndex('after save', 1);
+    await picked.evaluate(el => { el.parentElement!.prepend(el); });
+    await expectIndex('the connected pick moved ahead of its twin', 0);
+    await page.reload();
+    await expectIndex('after reload with the original order', 1);
   });
 });
 

@@ -397,7 +397,7 @@ function previewLabel(el: Element, originalText: OriginalText) {
   return clip(originalText(el, true) ?? (el instanceof HTMLElement ? el.innerText : el.textContent), 80);
 }
 
-function resolveLocator(target: Target, readOnlyComment: boolean, knownText: ReadonlySet<string> | undefined,
+function resolveLocator(target: Target, knownText: ReadonlySet<string> | undefined,
   excluded: (el: Element) => boolean, originalText: OriginalText, originalName: (el: Element) => string | undefined): Element | undefined {
   const { selector, xpath, tag, text, name } = target;
   const css = selector ? matching(query(selector), target) : [];
@@ -410,22 +410,9 @@ function resolveLocator(target: Target, readOnlyComment: boolean, knownText: Rea
   }
   if (css.length > 1 || path && css[0] && path !== css[0]) return;
   const el = css[0] ?? path;
-  const matchesCommentLabel = (candidate: Element) =>
-    ((!name || originalName(candidate) === name) && previewLabel(candidate, originalText) === (text ?? '')) ||
-    ((!name || nameOf(candidate) === name) && clip((candidate as HTMLElement).innerText ?? candidate.textContent, 80) === (text ?? ''));
-  if (!el && readOnlyComment) {
-    const siblingSelector = selector?.replace(/:nth-of-type\(\d+\)$/, '');
-    // A twin can move out of its saved slot on HMR. Look within the saved CSS path.
-    if (siblingSelector && siblingSelector !== selector) {
-      const [peer, other] = matching(query(siblingSelector), target);
-      if (peer && !other && matchesCommentLabel(peer)) return peer;
-    }
-  }
   if (!el || excluded(el)) return;
   const siblings = matching(el.parentElement?.children ?? [], target).filter(other =>
     other !== el && other.localName === (tag ?? el.localName));
-  // Agreeing paths can identify a twin by label or a lone element whose source label changed.
-  if (readOnlyComment && css[0] === path && (matchesCommentLabel(el) || !siblings.length)) return el;
   const current = previewLabel(el, originalText);
   if ((name && originalName(el) !== name) || (current !== (text ?? '') && !knownText?.has(current))) return;
   // A replacement that already shows the new text can distinguish itself from an old-text twin.
@@ -500,15 +487,38 @@ export function createBindings(pageNow: () => string, originalText: OriginalText
     bindings.set(key, binding);
     rememberSiblings(binding, el, target);
   }
-  function pick(el: Element, x?: number, y?: number) {
+  function pick(el: Element, x?: number, y?: number, kind: 'edit' | 'comment' = 'edit') {
     syncPage();
     const target = describe(el, x, y);
-    const original = originalText(el, true);
-    if (original !== undefined) target.text = clip(original, 80) || undefined;
-    target.name = originalName(el);
+    if (kind === 'edit') {
+      const original = originalText(el, true);
+      if (original !== undefined) target.text = clip(original, 80) || undefined;
+      target.name = originalName(el);
+    }
     target.anchorId = crypto.randomUUID();
     bind(target.anchorId, el, target, uniqueAnchor(target) === el);
     return target;
+  }
+  // Preserve main's lookup order and displayed-text evidence for comments (docs/DECISIONS.md, D94).
+  function resolveComment(t: Target): Element | undefined {
+    const textOk = (el: Element) => !t.text || clip((el as HTMLElement).innerText ?? el.textContent, 80).startsWith(t.text.slice(0, 20).replace(/…$/, ''));
+    const tagOk = (el: Element | null): el is Element => !!el && (!t.tag || el.localName === t.tag);
+    const q = (sel: string) => { try { return document.querySelector(sel); } catch { return null; } };
+
+    if (t.selector) { const el = q(t.selector); if (tagOk(el) && textOk(el)) return el; }
+    if (t.testid) { const el = q(identifierSelectors(t).join(',')); if (tagOk(el)) return el; }
+    if (t.id) { const el = document.getElementById(t.id); if (tagOk(el)) return el; }
+    if (t.xpath) {
+      try {
+        const el = document.evaluate(t.xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue as Element | null;
+        if (tagOk(el) && textOk(el)) return el;
+      } catch { /* bad xpath */ }
+    }
+    if (t.tag && t.text) {
+      const list = document.getElementsByTagName(t.tag);
+      for (let i = 0; i < list.length && i < 3000; i++) if (textOk(list[i])) return list[i];
+    }
+    if (t.selector) { const el = q(t.selector); if (tagOk(el)) return el; }
   }
   function resolve(ref: TargetRef | undefined) {
     if (!ref) return;
@@ -527,9 +537,11 @@ export function createBindings(pageNow: () => string, originalText: OriginalText
         return cached;
       }
     }
+    // Only the original pick can bypass comment lookup; never bind its fallback result.
+    if (readOnlyComment) return resolveComment(target);
     if (unique && !identified) return;
-    const found = identified ?? resolveLocator(target, readOnlyComment, knownText.get(key),
-      el => el === cached ? !readOnlyComment : !!bound && (bound.siblings.has(el) || bound.siblingLabels.has(label(el))),
+    const found = identified ?? resolveLocator(target, knownText.get(key),
+      el => el === cached || !!bound && (bound.siblings.has(el) || bound.siblingLabels.has(label(el))),
       originalText, originalName);
     if (found) bind(key, found, target, found === identified);
     return found;

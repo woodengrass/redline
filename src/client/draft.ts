@@ -57,7 +57,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
   }
 
   function openDraft(d: Draft) {
-    if (d.type === 'comment' && d.el && !d.target) d.target = ctx.bindings.pick(d.el, d.x, d.y);
+    if (d.type === 'comment' && d.el && !d.target) d.target = ctx.bindings.pick(d.el, d.x, d.y, 'comment');
     ctx.draft = d;
     renderPop();
     ctx.renderBar();
@@ -87,7 +87,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
   }
 
   function retarget(d: Draft, target: Element | null) {
-    d.el = target; d.target = target ? ctx.bindings.pick(target, d.x, d.y) : undefined; d.whole = !target;
+    d.el = target; d.target = target ? ctx.bindings.pick(target, d.x, d.y, 'comment') : undefined; d.whole = !target;
     const pop = popLayer.querySelector('.pop')!;
     pop.querySelector('header')!.replaceWith(popHeader(d, targetLabel(d)));
     highlight(d);

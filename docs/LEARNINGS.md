@@ -119,9 +119,9 @@ Chromium can consume Escape keydown and close before Redline sees keyup. When th
 
 ## L78 — A fresh comment is a pick, even when the page is previewing an edit (2026-12-12)
 
-Using `describe()` alone for a comment recorded preview-owned text as locator evidence and lost the clicked node. Use page bindings to pick and retain the original label; resolve read-only duplicate comments with the D94 positional fallback on reload. `preview.spec.ts` checks the pins and stdio `note_dom` before and after reload, alongside the nested and ARIA-label ownership checks.
+Keep the original connected pick while its D94 binding still validates. Save the displayed text as comment locator evidence so a reload can find the text a reviewer saw even when it came from a preview.
 
-An original label can go away when the app adopts a preview, and both saved positions can go away when HMR removes the first of two identical buttons. Keep recovery scoped to the saved structure and to read-only comments. `preview.spec.ts` exercises both source changes through the browser and checks the resulting pins and `note_dom` after reload.
+Relaxing edit resolution for comments failed twice: agreeing positions for duplicates still lost the comment after source adoption or HMR removed a twin; accepting agreeing positions with no compatible siblings or a sole peer at a vanished index instead targeted Clara after an Alice list reversal, the wrong heading after section reorder, and Publish A after Publish B moved containers. Use main’s (`b7c6270`) comment lookup inside page bindings: CSS and XPath positions often agree on the same stale slot, and the remaining peer need not be the intended element. `preview.spec.ts` checks pins and stdio `note_dom` through these changes.
 
 ## L79 — A scroll frame need not rebind targets or hit-test their neighbors (2026-12-12)
 
