@@ -29,9 +29,9 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 
 Changes appear on the real page immediately but do not write source. Each gesture creates a separate item. **Notes** describes movement, position and colour in everyday terms. Use the pencil to revise an item, the target button to extend or retarget a comment, or the delete button twice to discard one item and its preview. In a revision, **Escape** cancels and **Ctrl/Cmd+Enter** saves. If you return an edit to its original values, **Discard edit** restores the preview and keeps any discussion under **Show done**. Its screenshot is refreshed when the revised preview can be captured; an older screenshot is labelled **Original capture**.
 
-Retargeting shows **Update note** and **Cancel**. Either brings back your previous unfinished selection and instruction. The pencil and selection controls return to the active editor for that note. Submit reveals a hidden draft, closing Notes when needed. Completion waits for held arrow keys to be released and saved.
+Retargeting shows **Update note** and **Cancel**. Either brings back your previous unfinished selection and instruction. The pencil and selection controls return to the active editor for that note. If you navigate to another page in the same tab, the pencil tells you where to return to the selection draft. Submit reveals a hidden draft, closing Notes when needed. Completion waits for held arrow keys to be released and saved.
 
-Revisions saved while the agent works stay open for the next batch, even if the agent finishes first. Its reply stays on the note. Discarding a reverted edit without a saved discussion removes the note and its unsent reply. Live edits include only changed elements and pin the first one, including after revisions. Notes says **Move** without a pixel distance for relative units.
+Revisions saved while the agent works stay open for the next batch, even if the agent finishes first. Its reply stays on the note. If the instruction changes in another tab while you're editing, Redline refreshes the preview and keeps your draft open. Copy any draft text you want to reuse before closing and reopening the editor. Discarding a reverted edit without a saved discussion removes the note and its unsent reply. Live edits include only changed elements and pin the first one, including after revisions. Notes says **Move** without a pixel distance for relative units.
 
 **Show on page** scrolls to an element or marked region. Use the screenshot thumbnail to enlarge it; **Escape** returns to the thumbnail. Unsent replies stay with their notes across filters, panel close, refresh and failed sends. Pending items reload from markdown; an unfinished selection and its instruction stay in this tab. Closing the toolbar leaves pins and pending previews on the page. If a component disappears, its preview waits until the locator can be resolved again.
 
@@ -43,15 +43,17 @@ Revisions saved while the agent works stay open for the next batch, even if the 
 | `wait_for_batch({})` | Waits for the reviewer to submit a batch. One outstanding wait per review; other tools can still be called. |
 | `report_progress({message})` | Shows progress on the page. |
 | `ask_user({question})` | Displays a question and waits for `{answer}`. |
-| `finish_batch({message})` | Shows the result, reloads the page once. |
+| `finish_batch({batchId, message})` | Shows the result for the batch UUID from `wait_for_batch`, retires matching previews and reloads the page once. |
 | `close_review({})` | Stop the review proxy. Saved notes remain. Disconnecting stdio also closes the proxy. |
-| `list_notes`, `get_note`, `update_note` | List markdown notes, read a note with its screenshot, or set its reply and done flag. Work without an open proxy too. |
+| `list_notes`, `get_note`, `update_note` | List markdown notes, read a note with its screenshot and revision, or set its reply and done flag. Work without an open proxy too. |
 | `note_dom`, `page_console`, `check_page` | Inspect the target or console in an open tab, or request a page and report its status and tab errors. |
 
 Leave the wait open while reviewing. If it ends without a result, call `wait_for_batch` again or repeat the same `ask_user` question. Cancelling frees the wait immediately. A batch or answer received between calls stays queued as long as the review proxy is open.
 
-`wait_for_batch` returns MCP `structuredContent` and the same JSON in a text content block. Shape: `{ "version": 1, "id": "<batch UUID>", "notes": [...] }`. Each item has its own `id`, `type`, `page`, `url`, `body`, optional `target`, `from`/`to`, screenshot/sketch paths and markdown file. Missing runtime info means unavailable. Clients should ignore unknown fields and support future note types.
+`wait_for_batch` returns MCP `structuredContent` and the same JSON in a text content block. Shape: `{ "version": 1, "id": "<batch UUID>", "notes": [...] }`. Each item has its own `id`, `revision`, `type`, `page`, `url`, `body`, optional `target`, `from`/`to`, screenshot/sketch paths and markdown file. Missing runtime info means unavailable. Clients should ignore unknown fields and support future note types.
 
 Compound items add `targets`, document-space `regions` (`[x,y,width,height]`, zero-size for a point) and `drawings` (arrow/line endpoints, pen points, or positioned label text). `target` remains the first element for older readers. An `edit` has ordered `changes`: `{target: 0, property: "text", before: "Send", after: "Publish"}` addresses `targets[0]`. Movement is `translate`, size is `width`/`height`, colours are `color`/`background-color`, deletion is `display: none`, and `siblingIndex` is the zero-based element index under the same parent. Preserve the intent, using the app's components and styles.
 
-Markdown under `.redline/pages/` stays authoritative. Asset paths are relative to the page file. Ticking `### [x]` and writing a `> ` reply by hand also updates the overlay. `finish_batch` reports the batch result; close individual notes with `update_note`.
+Close individual notes with `update_note({id, revision, done: true, reply})`. Echo the revision of the instruction you applied from `wait_for_batch`, or from `get_note` outside an active batch. A stale completion records the reply but leaves the current instruction as it was and tells the agent that completion was skipped. Reply-only calls do not require a revision.
+
+Markdown under `.redline/pages/` stays authoritative. Asset paths are relative to the page file. Revision tokens are computed from the saved instruction. Ticking `### [x]` and writing a `> ` reply by hand also updates the overlay.

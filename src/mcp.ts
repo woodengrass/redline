@@ -1,30 +1,29 @@
 import type { Readable, Writable } from 'node:stream';
 import { createInterface } from 'node:readline';
-import type { Note } from './shared/types.ts';
+import type { StoredNote } from './shared/types.ts';
 import { relativeAge } from './shared/age.ts';
 import { headingFor, serializeNote } from './server/format.ts';
-import { createStore, type NotePatch } from './server/store.ts';
+import { createStore, type NotePatch, type Store } from './server/store.ts';
 import { openReview } from './server/handler.ts';
 import { LIVE_TOOLS, liveTools } from './server/mcp-tools.ts';
 import type { ReviewWait } from './server/review.ts';
-
-type StoredNote = Note & { file?: string };
 
 export interface Backend {
   /** Where the notes come from, for the agent ("dev server http://…", ".redline/ (markdown)"). */
   label: string;
   list(): Promise<StoredNote[]>;
-  update(id: string, patch: NotePatch): Promise<Note | null>;
+  update: Store['update'];
+  complete: Store['complete'];
   asset(name: string): Promise<{ type: string; data: Buffer } | null>;
 }
 
-export function fileBackend(root: string, dir = '.redline'): Backend {
-  const store = createStore({ root, dir });
+function fileBackend(store: Store): Backend {
   return {
-    label: `${dir}/ (markdown; no dev server running)`,
-    list: () => store.list(),
-    update: (id, patch) => store.update(id, patch),
-    async asset(name) { const a = await store.asset(name); return a ? { type: a.type, data: Buffer.from(a.data) } : null; },
+    label: `${store.dir}/ (markdown; no dev server running)`,
+    list: store.list,
+    update: store.update,
+    complete: store.complete,
+    asset: store.asset,
   };
 }
 
@@ -45,22 +44,25 @@ const TOOLS = [
   },
   {
     name: 'get_note',
-    description: 'Read a full note: source and DOM locators for its targets, instruction, ordered before/after changes, region coordinates, drawing geometry, reply and attached screenshot.',
+    description: 'Read a full note and its revision token: source and DOM locators, instruction, ordered before/after changes, region coordinates, drawing geometry, reply and screenshot.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
   },
   {
     name: 'update_note',
-    description: 'Close or answer a note. After applying it: done=true and a one-line reply saying what changed and where (end with the short commit hash if you committed). If it is ambiguous or conflicts: leave done unset and put your question in reply; the reviewer sees replies live.',
+    description: 'Close or answer a note. For done=true pass the revision from wait_for_batch (or get_note outside a batch) and a one-line reply saying what changed and where. If it is ambiguous or conflicts, leave done unset and put your question in reply.',
     inputSchema: {
       type: 'object',
-      properties: { id: { type: 'string' }, reply: { type: 'string' }, done: { type: 'boolean' } },
+      properties: { id: { type: 'string' }, reply: { type: 'string' }, done: { type: 'boolean' },
+        revision: { type: 'string', minLength: 1, description: 'Required with done=true. Echo the revision of the instruction you applied.' } },
       required: ['id'],
+      if: { properties: { done: { const: true } }, required: ['done'] },
+      then: { required: ['revision'] },
     },
   },
 ];
 
 const INSTRUCTIONS = 'Redline holds UI feedback on the running app. In a live session wait for a submitted batch before applying changes. Use list_notes to browse saved items and get_note for details '
-  + '(look at the screenshot), make the change in the code following the repo\'s conventions, then update_note with done=true and a '
+  + '(look at the screenshot), make the change in the code following the repo\'s conventions, then update_note with done=true, the delivered revision, and a '
   + 'one-line reply. Keep to what the note asks; apply notes on the same element oldest first. Text notes show the current and wanted text.';
 
 export type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
@@ -90,8 +92,8 @@ async function callTool(backend: Backend, name: string, args: Record<string, unk
   if (name === 'get_note') {
     const n = (await backend.list()).find(x => x.id === id);
     if (!n) throw new ToolError(`no note with id ${id}`);
-    const { file, ...note } = n;
-    const out: Content[] = [{ type: 'text', text: `${file ? `In ${file}:\n\n` : ''}${serializeNote(note).trim()}` }];
+    const { file, revision, ...note } = n;
+    const out: Content[] = [{ type: 'text', text: `In ${file}:\n\n${serializeNote(note).trim()}\n\nRevision: ${revision}` }];
     for (const rel of [n.screenshot]) {
       const a = rel ? await backend.asset(rel.split('/').pop()!) : null;
       if (a) out.push({ type: 'image', data: a.data.toString('base64'), mimeType: a.type });
@@ -103,6 +105,14 @@ async function callTool(backend: Backend, name: string, args: Record<string, unk
     if (typeof args.reply === 'string') patch.reply = args.reply.replace(/\s*\n\s*/g, ' ').trim();
     if (typeof args.done === 'boolean') patch.done = args.done;
     if (!Object.keys(patch).length) throw new ToolError('give reply and/or done');
+    if (patch.done) {
+      if (typeof args.revision !== 'string' || !args.revision.trim())
+        throw new ToolError('Pass revision from wait_for_batch or get_note when done is true.');
+      const result = await backend.complete(id, args.revision, patch.reply);
+      if (!result) throw new ToolError(`no note with id ${id}`);
+      const detail = result.matched ? '' : 'Completion skipped: that revision is no longer current or was not in the active batch.\n\n';
+      return [{ type: 'text', text: detail + summary(result.note) }];
+    }
     const n = await backend.update(id, patch);
     if (!n) throw new ToolError(`no note with id ${id}`);
     return [{ type: 'text', text: summary(n) }];
@@ -158,8 +168,8 @@ export async function handleMcpMessage(msg: JsonRpcMessage, opts: { backend: () 
 
 /* ---------- stdio ---------- */
 
-function tool(name: string, description: string, field?: string) {
-  return { name, description, inputSchema: { type: 'object', properties: field ? { [field]: { type: 'string' } } : {}, required: field ? [field] : [] } };
+function tool(name: string, description: string, ...fields: string[]) {
+  return { name, description, inputSchema: { type: 'object', properties: Object.fromEntries(fields.map(field => [field, { type: 'string' }])), required: fields } };
 }
 
 function field(args: Record<string, unknown>, key: string) {
@@ -171,34 +181,34 @@ function field(args: Record<string, unknown>, key: string) {
 export async function runMcp(opts: { root: string; cwd: string; version?: string; input?: Readable; output?: Writable }) {
   let session: Awaited<ReturnType<typeof openReview>> | undefined;
   let opening = false;
-  let submitted: Note[] = [];
+  const store = createStore({ root: opts.root });
+  const files = fileBackend(store);
   const extra: ExtraTools = {
     tools: [tool('open_review', 'Open the local dev server with Redline in the browser.', 'url'),
-      tool('wait_for_batch', 'Wait for the reviewer to submit notes. Apply each instruction across its targets, regions and drawings. For changes, use targets[change.target] and implement before → after in source: text, deletion, movement, size, colour or sibling order. Retry only if this call ends without a batch.'),
+      tool('wait_for_batch', 'Wait for a submitted batch. Keep its id for finish_batch and each note revision for update_note. Apply each instruction across its targets, regions and drawings. For changes, use targets[change.target] and implement before → after in source. Retry only if this call ends without a batch.'),
       tool('report_progress', 'Display a progress message on the page.', 'message'),
       tool('ask_user', 'Show a question and wait for the answer. If this call ends without an answer, retry with the same question.', 'question'),
-      tool('finish_batch', 'Show the final result and refresh the page.', 'message'),
+      tool('finish_batch', 'Show the final result for batchId (the id from wait_for_batch) and refresh the page.', 'batchId', 'message'),
       tool('close_review', 'Stop the proxy and keep the saved notes.'), ...LIVE_TOOLS],
-    instructions: 'After open_review call wait_for_batch. Work on the submitted notes, ask_user for clarification, update_note for each completed note, then finish_batch.',
+    instructions: 'After open_review call wait_for_batch. Work on the submitted notes, ask_user for clarification, update_note with the delivered revision for each completed note, then finish_batch with the delivered batchId.',
     async call(name, args) {
       if (name === 'open_review') {
         if (opening) throw new Error('A review is opening.');
         opening = true;
         try {
-          const next = await openReview(field(args, 'url'), opts.root, opts.cwd);
-          session?.close(); session = next; submitted = []; return jsonContent({ url: next.url });
+          const next = await openReview(field(args, 'url'), opts.root, opts.cwd, store);
+          session?.close(); session = next; return jsonContent({ url: next.url });
         } finally { opening = false; }
       }
       if (!session) throw new Error('Call open_review first.');
       switch (name) {
         case 'close_review': session.close(); session = undefined; return jsonContent({ closed: true });
         case 'report_progress': case 'finish_batch': {
+          const { review } = session;
           const message = field(args, 'message');
-          if (name === 'finish_batch' && session.review.status().state === 'working') {
-            await session.store.finishPreviews(submitted);
-            submitted = [];
-          }
-          session.review.report(message, name === 'finish_batch'); return jsonContent(session.review.status());
+          if (name === 'finish_batch') await review.finish(field(args, 'batchId'), message);
+          else review.report(message);
+          return jsonContent(review.status());
         }
         default: return liveTools({ ...session, notes: session.store.list }).call(name, args);
       }
@@ -211,7 +221,6 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
   const waits = new Map<number | string, AbortController>();
   const disconnect = () => rl.close();
   out.on('close', disconnect).on('error', disconnect);
-  const files = fileBackend(opts.root);
   async function serveWait(id: number | string, name: 'wait_for_batch' | 'ask_user', params: JsonRpcMessage['params']) {
     const controller = new AbortController();
     waits.set(id, controller);
@@ -229,10 +238,7 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
     try {
       if (!session) throw new Error('Call open_review first.');
       if (name === 'wait_for_batch') {
-        await session.review.listen(request, batch => {
-          if ('notes' in batch) submitted = batch.notes;
-          reply(batch);
-        });
+        await session.review.listen(request, reply);
       } else {
         const args = (params?.arguments as Record<string, unknown>) ?? {};
         await session.review.ask(field(args, 'question'), request, reply);
@@ -259,8 +265,8 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
         : handleMcpMessage(msg, {
           backend: async () => {
             if (!session) return files;
-            const { store } = session;
-            return { ...files, list: store.list, update: (id, patch) => store.update(id, patch, submitted) };
+            const { review } = session;
+            return { ...files, complete: (id, revision, reply) => store.complete(id, revision, reply, review.delivered) };
           },
           extra, version: opts.version,
         }).then(r => { if (r) send(r); });

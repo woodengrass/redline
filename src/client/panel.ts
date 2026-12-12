@@ -9,7 +9,7 @@ import { startTabCapture, stopTabCapture } from './capture.ts';
 import { esc, h, inFrame } from './dom.ts';
 import { movementDistance, movementPixels, translateTo } from './movement.ts';
 import type { Ctx, Part } from './context.ts';
-import type { StoredNote } from './transport.ts';
+import type { StoredNote } from '../shared/types.ts';
 
 const TYPE_ICON: Record<NoteType, string> = { comment: '💬', text: 'T', sketch: '✎', edit: '↔' };
 
@@ -123,7 +123,10 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
   const assetUrl = (rel?: string) => rel ? transport.assetUrl(rel) : '';
 
   const patch = (id: string, p: Partial<Note>) => ctx.updateNote(id, p);
-  const remove = (id: string) => ctx.removeNote(id);
+  function pencilFocus(n: StoredNote) {
+    if (revision?.id !== n.id) return;
+    return () => { if (!state.panel) togglePanel(true); revision?.focus(); };
+  }
 
   function goTo(n: StoredNote, here: boolean) {
     if (!here) {
@@ -187,11 +190,11 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
   }
 
   /** ✕ asks "Delete?" first; a second press within 2.5 s deletes. */
-  function deleteButton(id: string) {
+  function deleteButton(n: StoredNote) {
     let armed = false;
     return action(t('delete'), '✕', e => {
       const b = e.currentTarget as HTMLButtonElement;
-      if (armed) { remove(id); return; }
+      if (armed) { void ctx.removeNote(n.id, n.revision); return; }
       armed = true; b.textContent = t('deleteConfirm'); b.style.color = '#ff6b85';
       b.setAttribute('aria-label', t('deleteConfirm'));
       setTimeout(() => { armed = false; b.textContent = '✕'; b.style.color = ''; b.setAttribute('aria-label', t('delete')); }, 2500);
@@ -206,15 +209,12 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
       h('span', { class: 'num', title: n.type }, String(ctx.numberOf(n))),
       h('span', { class: 'loc', title: tg?.selector ?? '' }, `${TYPE_ICON[n.type]}  ${loc}`),
       h('span', { class: 'acts' },
-        here && n.type === 'comment' ? action('Edit selection and drawings', '⌖', () => {
-          if (revision?.id === n.id) revision.focus();
-          else ctx.editSelection(n);
-        }) : null,
+        here && n.type === 'comment' ? action('Edit selection and drawings', '⌖', () => ctx.editSelection(n)) : null,
         !here || (!n.whole && tg) || n.regions?.length
           ? action(here ? t('showOnPage') : t('openPage'), here ? '◎' : '↗', () => goTo(n, here)) : null,
         action(n.done ? t('reopen') : t('markDone'), n.done ? '↺' : '✓', () => patch(n.id, { done: !n.done })),
         action(t('edit'), '✎', () => editCard(c(), n)),
-        deleteButton(n.id),
+        deleteButton(n),
       ),
     );
   }
@@ -289,7 +289,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
   }
 
   function editCard(c: HTMLElement, n: StoredNote) {
-    const retarget = ctx.visualDraftFocus(n.id);
+    const retarget = ctx.visualDraftFocus(n);
     if (retarget) { retarget(); return; }
     if (revision) { revision.focus(); return; }
     const ta = h('textarea', { 'aria-label': 'Note text' });
@@ -341,7 +341,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
         if (n.screenshot && visualChange && revised?.length && !n.done && ctx.pageNotes().some(note => note.id === n.id)) {
           screenshotData = await ctx.captureRevision({ ...n, changes: revised }).catch(() => undefined);
         }
-        saved = await ctx.updateNote(n.id, { body, afterValues, screenshotData, discardEdit });
+        saved = await ctx.updateNote(n.id, { revision: n.revision, body, afterValues, screenshotData, discardEdit });
         if (saved && discardEdit && !ctx.notes.some(note => note.id === n.id) && replyDrafts.delete(n.id)) saveReplyDrafts();
       } finally {
         saving = false;
@@ -457,5 +457,5 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     if (ctx.focusId) scrollCardIntoView();
   }
 
-  return { renderPanel, togglePanel, closeZoom, panelDraft, canReloadPanel: () => !revision && !sending.size };
+  return { renderPanel, togglePanel, closeZoom, panelDraft, pencilFocus, canReloadPanel: () => !revision && !sending.size };
 };

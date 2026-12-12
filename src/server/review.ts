@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import type { Note } from '../shared/types.ts';
+import type { StoredNote } from '../shared/types.ts';
 
 export type ReviewWait = { signal?: AbortSignal; progress?: (count: number) => void };
-type Batch = { version: 1; id: string; notes: Note[] };
+type Batch = { version: 1; id: string; notes: StoredNote[] };
 type Retry = { retry: string };
 
 // Return a retry before OpenCode's default 12-hour execution cutoff.
 const WAIT_LIMIT_MS = 11 * 60 * 60 * 1000;
 const PROGRESS_INTERVAL_MS = 15_000;
 
-export function reviewSession() {
+export function reviewSession(finishPreviews: (notes: StoredNote[]) => Promise<void>) {
   let state = 'ready', message = '', revision = 0;
   let pending: Batch | undefined;
+  let active: Batch | undefined;
   let answer = '', question = '';
   let settle: (() => void) | undefined;
   let closed = false;
@@ -34,26 +35,30 @@ export function reviewSession() {
   function assertAvailable() {
     if (settle) throw new Error('Another tool call is already waiting.');
   }
+  function assertCanSubmit() {
+    if (pending || active) throw new Error('A batch is already in progress.');
+  }
   return {
     status() {
       const visibleState = pending ? 'submitted' : answer ? 'answered' :
         settle && state !== 'asking' ? 'listening' : state;
       return { state: visibleState, message, revision, question: answer ? '' : question, queued: !!pending };
     },
-    submit(notes: Note[]) {
-      if (pending || ['working', 'asking'].includes(state)) throw new Error('A batch is already in progress.');
+    assertCanSubmit,
+    submit(notes: StoredNote[]) {
+      assertCanSubmit();
       if (!notes.length) throw new Error('Save a note before submitting.');
       pending = { version: 1, id: randomUUID(), notes };
       settle?.();
     },
     async listen(request: ReviewWait, reply: (result: Batch | Retry) => void) {
-      if (state === 'asking' || state === 'working') throw new Error('Finish the current batch first.');
+      if (active) throw new Error('Finish the current batch first.');
       assertAvailable();
       message = '';
       if (!pending && !closed && !request.signal?.aborted) await wait(request);
       if (closed || request.signal?.aborted || !pending) return reply({ retry: 'Call wait_for_batch again.' });
-      const batch = pending; pending = undefined; state = 'working';
-      reply(batch);
+      active = pending; pending = undefined; state = 'working';
+      reply(active);
     },
     async ask(text: string, request: ReviewWait, reply: (result: { answer: string } | Retry) => void) {
       if (state !== 'working' && state !== 'asking') throw new Error('No active batch.');
@@ -69,10 +74,21 @@ export function reviewSession() {
       if (!question || answer || !text.trim()) throw new Error('No unanswered question or empty answer.');
       answer = text.trim(); settle?.();
     },
-    report(text: string, done: boolean) {
+    delivered: () => active?.notes,
+    report(text: string) {
       if (state !== 'working') throw new Error('No active batch or a question is still open.');
       message = text;
-      if (done) { state = 'done'; revision++; }
+    },
+    async finish(id: string, text: string) {
+      if (state !== 'working' || !active) throw new Error('No working batch. A question or finish may already be in progress.');
+      if (id !== active.id) throw new Error('This batch is no longer active. Pass the id from wait_for_batch as batchId.');
+      state = 'finishing';
+      try { await finishPreviews(active.notes); }
+      catch (error) { state = 'working'; throw error; }
+      active = undefined;
+      message = text;
+      state = 'done';
+      revision++;
     },
     close() { closed = true; settle?.(); },
   };

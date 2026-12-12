@@ -1,12 +1,12 @@
 // File store for notes: <root>/<dir>/pages/<slug>.md, <dir>/assets/<id>.{png,svg},
 // <dir>/INDEX.md. Every mutation re-reads the page file, applies the change and
 // writes it back, so edits an agent made in between are kept. Mutations are
-// queued so two quick saves from the overlay can't interleave.
+// queued with reads so a client can't see a partly rewritten page.
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { Note, NewNoteRequest, NoteMessage } from '../shared/types.ts';
+import type { Note, NewNoteRequest, NoteMessage, StoredNote } from '../shared/types.ts';
 import { pageFile, parsePage, serializeIndex, serializePage } from './format.ts';
 import { equivalent, revisedChanges } from '../shared/changes.ts';
 
@@ -15,13 +15,17 @@ export interface StoreOptions {
   dir?: string;     // folder for notes, relative to root (default .redline)
 }
 
-export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to' | 'targets' | 'regions' | 'drawings' | 'scroll' | 'viewport'>> & { message?: NoteMessage; afterValues?: string[]; screenshotData?: string; discardEdit?: boolean };
+export type NotePatch = Partial<Pick<Note, 'body' | 'reply' | 'done' | 'to' | 'targets' | 'regions' | 'drawings' | 'scroll' | 'viewport'>> & { revision?: string; message?: NoteMessage; afterValues?: string[]; screenshotData?: string; discardEdit?: boolean };
+
+export class RevisionConflict extends Error {
+  constructor() { super('This note changed while it was open. Close the editor and reopen it to work from the latest version.'); }
+}
 
 /** Keep only the fields a patch may carry, with the right types (the API takes them from the page). */
 export function cleanPatch(p: unknown): NotePatch {
   const src = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
   const out: NotePatch = {};
-  for (const k of ['body', 'reply', 'to'] as const) if (typeof src[k] === 'string') out[k] = src[k] as string;
+  for (const k of ['body', 'reply', 'to', 'revision'] as const) if (typeof src[k] === 'string') out[k] = src[k] as string;
   // A thread message: the body and a short kind word; the store sets the time.
   const msg = src.message as Record<string, unknown> | undefined;
   const body = typeof msg?.body === 'string' ? msg.body.trim().slice(0, 4000) : '';
@@ -58,8 +62,15 @@ function selection(n: Note) {
 
 // Compare reviewer intent, not the reply or completion metadata written by the agent.
 function instruction(n: Note) {
-  return JSON.stringify([n.type, n.body, n.from, n.to, selection(n), n.changes, n.sketch]);
+  return JSON.stringify([n.type, n.body.replace(/\r\n/g, '\n'), n.from, n.to, selection(n), n.changes, n.sketch], (key, value) => {
+    if (key === 'anchorId') return undefined;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]]));
+  });
 }
+
+const revisionOf = (n: Note) => crypto.createHash('sha256').update(instruction(n)).digest('hex');
+const notFound = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 
 function keepChangedTargets(n: Note) {
   const { targets, changes } = n;
@@ -87,12 +98,20 @@ export function createStore(opts: StoreOptions) {
   async function pageFiles(): Promise<string[]> {
     try {
       return (await fs.readdir(pagesDir)).filter(f => f.endsWith('.md')).sort();
-    } catch { return []; }
+    } catch (error) { if (!notFound(error)) throw error; return []; }
   }
 
-  async function readFile(file: string): Promise<Note[]> {
-    try { return parsePage(await fs.readFile(path.join(pagesDir, file), 'utf8')); }
-    catch { return []; }
+  async function readMarkdown(file: string): Promise<string | null> {
+    try { return await fs.readFile(path.join(pagesDir, file), 'utf8'); }
+    catch (error) { if (!notFound(error)) throw error; return null; }
+  }
+
+  const readFile = async (file: string) => parsePage(await readMarkdown(file) ?? '');
+  const stored = (n: Note, file: string): StoredNote => ({ ...n, revision: revisionOf(n), file: `${dirRel}/pages/${file}` });
+
+  async function lastModified(file: string) {
+    try { return (await fs.stat(path.join(pagesDir, file))).mtimeMs; }
+    catch (error) { if (!notFound(error)) throw error; return null; }
   }
 
   async function writeFile(file: string, notes: Note[]) {
@@ -150,22 +169,30 @@ export function createStore(opts: StoreOptions) {
     dir: dirRel,
     base,
 
-    async version(): Promise<string> {
-      const h = crypto.createHash('sha1');
-      for (const f of await pageFiles()) {
-        try { const s = await fs.stat(path.join(pagesDir, f)); h.update(`${f}:${s.mtimeMs}:${s.size};`); } catch { /* raced a delete */ }
-      }
-      return h.digest('hex').slice(0, 12);
+    snapshot(ifNoneMatch?: string) {
+      return serial(async () => {
+        const pages = [];
+        for (const file of await pageFiles()) {
+          // Asset URLs use this version too, even if a replacement capture leaves the markdown identical.
+          pages.push([file, await readMarkdown(file), await lastModified(file)] as const);
+        }
+        const version = crypto.createHash('sha256').update(JSON.stringify(pages)).digest('hex');
+        if (ifNoneMatch === `"${version}"`) return null;
+        const notes = pages.flatMap(([file, markdown]) => parsePage(markdown ?? '').map(n => stored(n, file)));
+        return { version, root: dirRel, notes };
+      });
     },
 
-    async list(): Promise<(Note & { file: string })[]> {
-      const out: (Note & { file: string })[] = [];
-      for (const file of await pageFiles())
-        for (const n of await readFile(file)) out.push({ ...n, file: `${dirRel}/pages/${file}` });
-      return out;
+    list(): Promise<StoredNote[]> {
+      return serial(async () => {
+        const out: StoredNote[] = [];
+        for (const file of await pageFiles())
+          for (const n of await readFile(file)) out.push(stored(n, file));
+        return out;
+      });
     },
 
-    finishPreviews(submitted: Note[]) {
+    finishPreviews(submitted: StoredNote[]) {
       const edits = new Map(submitted.filter(n => n.type === 'edit').map(n => [n.id, n]));
       return serial(async () => {
         for (const file of new Set([...edits.values()].map(n => pageFile(n.page, n.app)))) {
@@ -173,7 +200,7 @@ export function createStore(opts: StoreOptions) {
           let changed = false;
           for (const n of notes) {
             const snapshot = edits.get(n.id);
-            if (!snapshot || n.previewFinished || instruction(snapshot) !== instruction(n)) continue;
+            if (!snapshot || n.previewFinished || snapshot.revision !== revisionOf(n)) continue;
             n.previewFinished = true; changed = true;
           }
           if (changed) await writeFile(file, notes);
@@ -181,7 +208,7 @@ export function createStore(opts: StoreOptions) {
       });
     },
 
-    create(req: NewNoteRequest): Promise<Note & { file: string }> {
+    create(req: NewNoteRequest): Promise<StoredNote> {
       return serial(async () => {
         const id = validId(req.note.id) ? req.note.id : newId();
         const note: Note = { ...req.note, id, at: stamp(), body: req.note.body ?? '', reply: '', done: false };
@@ -197,15 +224,34 @@ export function createStore(opts: StoreOptions) {
         notes.push(note);
         await writeFile(file, notes);
         await writeIndex();
-        return { ...note, file: `${dirRel}/pages/${file}` };
+        return stored(note, file);
       });
     },
 
-    update(id: string, patch: NotePatch, delivered?: Note[]): Promise<Note | null> {
+    complete(id: string, revision: string, reply?: string, delivered?: () => StoredNote[] | undefined) {
+      return serial(async () => {
+        const hit = await findNote(id);
+        if (!hit) return null;
+        const n = hit.notes[hit.i], batch = delivered?.();
+        const matched = revisionOf(n) === revision && (!batch || batch.some(note => note.id === id && note.revision === revision));
+        if (reply !== undefined) n.reply = reply;
+        if (matched) n.done = true;
+        if (matched || reply !== undefined) {
+          await writeFile(hit.file, hit.notes);
+          await writeIndex();
+        }
+        return { note: stored(n, hit.file), matched };
+      });
+    },
+
+    update(id: string, patch: NotePatch): Promise<StoredNote | null> {
       return serial(async () => {
         const hit = await findNote(id);
         if (!hit) return null;
         const n = hit.notes[hit.i];
+        const updatesInstruction = patch.body !== undefined || patch.to !== undefined || patch.targets || patch.regions ||
+          patch.drawings || patch.afterValues || patch.discardEdit || patch.screenshotData !== undefined || patch.viewport || patch.scroll;
+        if ((updatesInstruction || patch.revision !== undefined) && patch.revision !== revisionOf(n)) throw new RevisionConflict();
         const before = instruction(n);
         if (patch.afterValues) {
           if (n.type !== 'edit' || n.changes?.length !== patch.afterValues.length)
@@ -246,20 +292,21 @@ export function createStore(opts: StoreOptions) {
           n.done = false;
           delete n.previewFinished;
         }
-        if (typeof patch.done === 'boolean' && (!patch.done || !delivered?.length ||
-          delivered.some(note => note.id === id && before === instruction(note)))) n.done = patch.done;
+        if (typeof patch.done === 'boolean') n.done = patch.done;
         if (patch.message) n.messages = [...(Array.isArray(n.messages) ? n.messages : []), withTime(patch.message)];
         await writeFile(hit.file, hit.notes);
         await writeIndex();
-        return n;
+        return stored(n, hit.file);
       });
     },
 
-    remove(id: string): Promise<boolean> {
+    remove(id: string, revision: string | undefined): Promise<boolean> {
       return serial(async () => {
         const hit = await findNote(id);
         if (!hit) return false;
-        const [n] = hit.notes.splice(hit.i, 1);
+        const n = hit.notes[hit.i];
+        if (revision !== revisionOf(n)) throw new RevisionConflict();
+        hit.notes.splice(hit.i, 1);
         await removeAssets(n);
         await writeFile(hit.file, hit.notes);
         await writeIndex();

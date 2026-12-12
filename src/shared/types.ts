@@ -80,18 +80,21 @@ export interface NoteMessage {
   at?: string;
 }
 
+/** Computed from the stored instruction and sent over HTTP and MCP. */
+export type StoredNote = Note & { revision: string; file: string };
+
 export interface NewNoteRequest {
   note: Omit<Note, 'reply' | 'done' | 'screenshot' | 'sketch' | 'at' | 'id'> & { id?: string };
   screenshot?: string;      // data:image/png;base64,...
   sketch?: string;          // raw SVG
 }
 
-export type NoteUpdateRequest = Partial<Note> & { afterValues?: string[]; screenshotData?: string; discardEdit?: boolean };
+export type NoteUpdateRequest = Partial<Note> & { revision?: string; afterValues?: string[]; screenshotData?: string; discardEdit?: boolean };
 
 export interface NotesResponse {
   version: string;
   root: string;             // folder (relative to project root) holding the notes
-  notes: Note[];
+  notes: StoredNote[];
 }
 
 export const API_BASE = '/__redline';

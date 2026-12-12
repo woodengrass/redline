@@ -12,10 +12,11 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | SSR SvelteKit review: stdio client opens proxy, receives a batch from the Notes panel, posts progress, asks a question and finishes | `test/e2e/review.spec.ts` |
 | Nearby pins separate or open a list of clustered notes; narrow toolbars keep Notes and Close reachable and long progress opens in a disclosure | `test/e2e/overlay.spec.ts`, `mobile.spec.ts`, `review.spec.ts` |
 | Long stdio waits keep other tools responsive, send tokened progress and release on cancellation; batches and answers can arrive between calls | `test/unit/mcp.test.ts` |
+| Revision tokens protect delayed completions across batches and MCP restarts; finishing and agent questions are exclusive | `test/unit/mcp.test.ts` |
 | Redirects, cookie headers, compressed pages and streaming SSE | `test/unit/proxy.test.ts` |
 | Markdown round-trip, replies, note tools and attached screenshots | `test/unit/format.test.ts`, `mcp.test.ts` |
 | Compound selection and individual part removal, marquee, points/regions, label/pen/arrow/line, draft-preserving retargeting, instruction validation/focus, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
-| Comment, sketch label, reply and held nudge protection; mobile draft focus, app-wide submission, revisions before and after completion, exclusive note editors, zoom refresh and revised captures | `test/e2e/notes.spec.ts`, `test/unit/format.test.ts` |
+| Comment, sketch label, reply and held nudge protection; mobile draft focus, app-wide submission, revisions before and after completion, tab conflicts, exclusive note editors across routes, zoom refresh and revised captures | `test/e2e/notes.spec.ts`, `test/unit/format.test.ts` |
 | Browser text on repeated labels, colours, changed-target pins, movement summaries, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts`, `notes.spec.ts` |
 | Preview anchors survive source normalization and revisions; edits follow IDs through recycled React nodes, preserve replacement markup, and move by the requested distance from percentage and `calc()` offsets | `test/e2e/notes.spec.ts` |
 | Native colour picker previews the whole selection; closing saves one edit and screenshot before Submit or leaving Edit, and Escape cancels | `test/e2e/review.spec.ts` |

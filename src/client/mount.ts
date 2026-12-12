@@ -1,4 +1,4 @@
-import type { Note } from '../shared/types.ts';
+import type { Note, NoteUpdateRequest, StoredNote } from '../shared/types.ts';
 
 import { pageKey } from '../shared/page.ts';
 import { launcherPlace, launcherVars } from '../shared/place.ts';
@@ -7,7 +7,7 @@ import { h, inFrame, Life, storage } from './dom.ts';
 import { captureErrors } from './errors.ts';
 import { shieldApp } from './shield.ts';
 import { CSS } from './styles.ts';
-import { transport, type LiveConnection, type LiveQuery, type StoredNote } from './transport.ts';
+import { transport, NoteRequestError, type LiveConnection, type LiveQuery } from './transport.ts';
 import { gatedFeed } from './feed.ts';
 import { answer } from './live.ts';
 import { ICON, type Ctx, type Layers, type Mode, type ViewState } from './context.ts';
@@ -114,29 +114,43 @@ function layers(config: OverlayConfig, t: Translate): Layers {
 /** Notes, open/close, modes and the page key. */
 function core(ctx: Ctx, keyNow: () => string) {
   const { state, config } = ctx;
+  let requested = 0, latestResponse = 0;
 
   async function poll(force = false) {
+    const request = ++requested;
+    const since = force ? undefined : ctx.version || undefined;
     try {
-      const data = await ctx.transport.load(force || !ctx.version ? undefined : ctx.version);
-      if (!data || ctx.life.ended) return;
+      const data = await ctx.transport.load(since);
+      if (request < latestResponse || ctx.life.ended) return;
+      latestResponse = request;
+      if (!data) {
+        if (since !== ctx.version) await poll(true);
+        return;
+      }
       ctx.version = data.version;
-      ctx.notes = data.notes as StoredNote[];
+      ctx.notes = data.notes;
       config.dir = data.root;
       ctx.renderAll();
-    } catch { /* Keep the last notes while the server is unreachable. */ }
+    } catch {
+      // A failed poll cannot replace the last complete snapshot.
+      latestResponse = Math.max(latestResponse, request);
+    }
   }
 
   const errorMessage = (e: unknown) => e instanceof Error ? e.message : String(e);
+  async function refreshOnConflict(error: unknown) {
+    if (error instanceof NoteRequestError && (error.status === 409 || error.status === 404)) await poll(true);
+  }
 
-  async function updateNote(id: string, patch: Partial<Note>) {
+  async function updateNote(id: string, patch: NoteUpdateRequest) {
     try { await ctx.transport.update(id, patch); }
-    catch (e) { ctx.toast(ctx.t('updateFailed', { error: errorMessage(e) }), true); return false; }
+    catch (e) { await refreshOnConflict(e); ctx.toast(ctx.t('updateFailed', { error: errorMessage(e) }), true); return false; }
     await poll(true);
     return true;
   }
-  async function removeNote(id: string) {
-    try { await ctx.transport.remove(id); }
-    catch (e) { ctx.toast(ctx.t('deleteFailed', { error: errorMessage(e) }), true); return false; }
+  async function removeNote(id: string, revision: string) {
+    try { await ctx.transport.remove(id, revision); }
+    catch (e) { await refreshOnConflict(e); ctx.toast(ctx.t('deleteFailed', { error: errorMessage(e) }), true); return false; }
     await poll(true);
     return true;
   }

@@ -1,8 +1,6 @@
-import type { Note, NewNoteRequest, NoteUpdateRequest, NotesResponse, Target } from '../shared/types.ts';
+import type { NewNoteRequest, NoteUpdateRequest, NotesResponse, StoredNote, Target } from '../shared/types.ts';
 import { API_BASE } from '../shared/types.ts';
 import type { OverlayConfig } from './options.ts';
-
-export type StoredNote = Note & { file?: string };
 
 /** Where a live page is: its page key, path and title. */
 export interface LiveQuery { page: string; path: string; title: string }
@@ -15,9 +13,13 @@ export interface LiveConnection {
   moved(q: LiveQuery): void;
 }
 
+export class NoteRequestError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const r = await fetch(API_BASE + path, { method, headers: { 'content-type': 'application/json', 'x-redline': '1' }, body: body ? JSON.stringify(body) : undefined });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
+  if (!r.ok) throw new NoteRequestError(r.status, (await r.json().catch(() => ({}))).error ?? r.statusText);
   return r.json();
 }
 
@@ -28,11 +30,14 @@ export const transport = {
     const r = await fetch(`${API_BASE}/notes`, { headers: version ? { 'if-none-match': `"${version}"` } : {}, cache: 'no-store' });
     if (r.status === 304) return null;
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
-    return r.json();
+    const data: NotesResponse = await r.json();
+    if (!Array.isArray(data?.notes) || typeof data.version !== 'string' || !data.version || typeof data.root !== 'string')
+      throw new Error('Incomplete notes response');
+    return data;
   },
   create: (req: NewNoteRequest) => api<StoredNote>('POST', '/notes', req),
   update: (id: string, patch: NoteUpdateRequest) => api('PATCH', `/notes/${id}`, patch),
-  remove: (id: string) => api('DELETE', `/notes/${id}`),
+  remove: (id: string, revision: string) => api('DELETE', `/notes/${id}`, { revision }),
   message: (id: string, body: string) => api('PATCH', `/notes/${id}`, { message: { body } }),
   assetUrl: (rel: string) => `${API_BASE}/assets/${rel.split('/').pop()}`,
   live(q: LiveQuery, on: LiveHandlers): LiveConnection {

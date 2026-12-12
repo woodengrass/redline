@@ -86,7 +86,7 @@ Both Submit buttons count and send the current app's open notes across all its p
 
 Let tool modes and review actions wrap as groups rather than scrolling the entire toolbar. Notes and Close keep their space; the status uses one line with the full message available on demand. Separate nearby pins in note order when there is room and use a count with a list when it would take too much space to show each pin.
 
-## D90 — Complete only the delivered instruction (2026-12-12)
+## D90 — Complete only the delivered instruction (2026-12-12; superseded by D92)
 
 Compare the `wait_for_batch` snapshot with the stored instruction, targets, annotations and changes inside the serialized mutation. Replies and completion flags are not instructions. Keep the agent's reply, but only close and retire a matching revision. Saving a revision after completion reopens it. This uses the existing batch rather than requiring agents or older markdown to supply a revision ID.
 
@@ -98,3 +98,10 @@ Source: user
 Give each visual selection target a browser-only `anchorId`, preserved across gestures, saves, polling, revisions and compaction. Map it to the actual picked node in the page, without adding DOM attributes or framework integration. Recheck its recorded test ID and stable ID even while the node is connected. If it stops matching, resolve by a unique identifier or by compatible structure and original or known preview text. Suspend ambiguous previews and retry on mutations. An element that already has the requested value keeps its own DOM.
 
 Supersedes the connected-anchor cache keyed by serialized locator data: normalization changes that key, and React can reuse a connected node for another item.
+
+## D92 — Acknowledge the instruction and finish the batch by identity (2026-12-12)
+Source: user
+
+Require the delivered revision token on `update_note(done: true)` and match it against the stored instruction during the mutation. While a batch is active, it must contain that note and revision. Keep replies on mismatch; keep subsequent instructions open and their previews live. Replies, completion flags, screenshots and preview-only anchors do not change a revision. Compute the token without adding metadata to saved notes.
+
+`finish_batch` identifies the batch by UUID and claims it before retiring matching previews; finishing and asking cannot overlap. Browser instruction saves, discards and deletes require the revision the reviewer opened. Conflicts refresh the current notes and keep the draft. Retarget drafts own their note across routes in the tab. Serialize note reads with writes so a partial read cannot look like deletion.
