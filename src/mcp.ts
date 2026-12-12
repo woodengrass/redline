@@ -206,8 +206,11 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
         case 'report_progress': case 'finish_batch': {
           const { review } = session;
           const message = field(args, 'message');
-          if (name === 'finish_batch') await review.finish(field(args, 'batchId'), message);
-          else review.report(message);
+          if (name === 'finish_batch') {
+            const { batchId } = args;
+            if (typeof batchId !== 'string' || !batchId.trim()) throw new ToolError('Pass the batchId from wait_for_batch.');
+            await review.finish(batchId, message);
+          } else review.report(message);
           return jsonContent(review.status());
         }
         default: return liveTools({ ...session, notes: session.store.list }).call(name, args);

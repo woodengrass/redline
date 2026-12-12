@@ -264,9 +264,12 @@ test('mcp: a delayed answer cannot satisfy a later question with the same wordin
   await c.rpc('ping');
   const current = (await status()).questionId;
   await post('answer', { questionId: previous, answer: 'Delayed' }, 409);
+  assert.equal(typeof current, 'string');
+  assert.notEqual(previous, current);
   assert.equal((await status()).questionId, current);
   await post('answer', { questionId: current, answer: 'Total' });
   assert.deepEqual((await second).structuredContent, { answer: 'Total' });
+  await post('answer', { questionId: current, answer: 'Again' }, 409);
 });
 
 test('mcp: stdio disconnect closes a blocked review without writing its reply', { timeout: 3_000 }, async t => {

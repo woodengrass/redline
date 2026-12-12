@@ -13,7 +13,8 @@ export function reviewSession(finishPreviews: (notes: StoredNote[]) => Promise<v
   let state = 'ready', message = '', revision = 0;
   let pending: Batch | undefined;
   let active: Batch | undefined;
-  let answer = '', question = '';
+  let answer = '';
+  let question: { id: string; text: string } | undefined;
   let settle: (() => void) | undefined;
   let closed = false;
   function wait({ signal, progress }: ReviewWait) {
@@ -41,8 +42,9 @@ export function reviewSession(finishPreviews: (notes: StoredNote[]) => Promise<v
   return {
     status() {
       const visibleState = pending ? 'submitted' : answer ? 'answered' :
-        settle && state !== 'asking' ? 'listening' : state;
-      return { state: visibleState, message, revision, question: answer ? '' : question, queued: !!pending };
+        settle && state === 'ready' ? 'listening' : state;
+      return { state: visibleState, message, revision, question: answer ? '' : question?.text ?? '',
+        questionId: answer ? undefined : question?.id, queued: !!pending };
     },
     assertCanSubmit,
     submit(notes: StoredNote[]) {
@@ -54,25 +56,25 @@ export function reviewSession(finishPreviews: (notes: StoredNote[]) => Promise<v
     async listen(request: ReviewWait, reply: (result: Batch | Retry) => void) {
       if (active) throw new Error('Finish the current batch first.');
       assertAvailable();
-      message = '';
       if (!pending && !closed && !request.signal?.aborted) await wait(request);
       if (closed || request.signal?.aborted || !pending) return reply({ retry: 'Call wait_for_batch again.' });
-      active = pending; pending = undefined; state = 'working';
+      active = pending; pending = undefined; state = 'working'; message = '';
       reply(active);
     },
     async ask(text: string, request: ReviewWait, reply: (result: { answer: string } | Retry) => void) {
       if (state !== 'working' && state !== 'asking') throw new Error('No active batch.');
-      if (question && text !== question) throw new Error('A different question is still open.');
+      if (question && text !== question.text) throw new Error('A different question is still open.');
       assertAvailable();
-      state = 'asking'; question = text;
+      state = 'asking'; question ??= { id: randomUUID(), text };
       if (!answer && !closed && !request.signal?.aborted) await wait(request);
       if (closed || request.signal?.aborted || !answer) return reply({ retry: 'Call ask_user again with the same question.' });
-      const result = { answer }; answer = ''; question = ''; state = 'working';
+      const result = { answer }; answer = ''; question = undefined; state = 'working';
       reply(result);
     },
-    answer(text: string) {
-      if (!question || answer || !text.trim()) throw new Error('No unanswered question or empty answer.');
+    answer(id: unknown, text: string) {
+      if (!question || id !== question.id || answer) return false;
       answer = text.trim(); settle?.();
+      return true;
     },
     delivered: () => active?.notes,
     report(text: string) {

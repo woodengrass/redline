@@ -35,8 +35,9 @@ export const reviewPart: Part<'review'> = ctx => {
   }
   const question = h('label');
   const input = h('input', { 'aria-label': 'Answer' });
+  let questionId: string | undefined;
   const form = h('form', { class: 'review-question', style: 'display:none', onsubmit: (event: Event) => {
-    event.preventDefault(); void post('answer', { answer: input.value });
+    event.preventDefault(); void post('answer', { questionId, answer: input.value });
   } }, question, input, h('button', { type: 'submit' }, 'Send answer'));
   ctx.ui.append(form);
   async function post(route: string, body: object) {
@@ -44,12 +45,15 @@ export const reviewPart: Part<'review'> = ctx => {
       const colourSave = ctx.finishColour();
       if (colourSave && !await colourSave) return;
       if (ctx.busy) { ctx.toast('Saving the current edit. Submit when it finishes.'); return; }
-      const focus = ctx.draftFocus() ?? ctx.panelDraft() ?? ctx.visualDraftFocus();
-      if (focus) { focus(); ctx.toast('Save or cancel your draft before submitting.', true); return; }
+      const focus = ctx.draftFocus() ?? ctx.panelDraft() ?? ctx.visualDraftFocus(undefined, true);
+      if (focus) { ctx.toast('Save or cancel your draft before submitting.', true); focus(); return; }
     }
     try {
       const r = await fetch(`/__redline/${route}`, { method: 'POST', headers: { 'x-redline': '1', 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      if (!r.ok) throw new Error(await r.text());
+      if (!r.ok) {
+        if (r.status === 409) await refresh();
+        throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
+      }
       await refresh();
     } catch (e) { ctx.toast((e as Error).message, true); }
   }
@@ -61,7 +65,11 @@ export const reviewPart: Part<'review'> = ctx => {
       setStatus([data.state, data.message].filter(Boolean).join(': '));
       setSubmitState(true, data.queued || ['asking', 'answered', 'working', 'finishing'].includes(data.state));
       form.style.display = data.question ? '' : 'none';
-      if (question.textContent !== data.question) { question.textContent = data.question; input.value = ''; }
+      if (questionId !== data.questionId) {
+        questionId = data.questionId;
+        question.textContent = data.question;
+        input.value = '';
+      }
       if (!ctx.busy && ctx.canReloadPanel() && !ctx.visualDraftFocus() &&
         data.revision > Number(sessionStorage.getItem('redline:revision')) && ctx.stashDraft()) {
         sessionStorage.setItem('redline:revision', String(data.revision)); location.reload();

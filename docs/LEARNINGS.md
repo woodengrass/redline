@@ -70,3 +70,11 @@ A saved anchor can also change when the server normalizes its source path, and a
 ## L67 — CSS translate is not always a pixel offset (2026-12-12)
 
 `50%` on a 200px box starts at 100px; treating the raw number as a pixel offset makes a 1px right nudge jump 49px left. Resolve the current offset through browser layout, preserve the original CSS in the note, and use the same geometry for movement summaries and revisions. `notes.spec.ts` checks the actual bounding-box displacement for percentage nudges, a panel revision, and `calc()` drags.
+
+## L68 — A draft or focused reply must not freeze Notes (2026-12-12)
+
+Keep the pencil form and unsent replies while updating route actions and displayed revisions. A done toggle races a newer instruction just like Save or Delete. `notes.spec.ts` holds a browser toggle across a second revision and checks that it is rejected. The same suite verifies that Submit's scope matches its draft check, including a suspended retarget on another route.
+
+## L69 — A new wait does not replace the result of the previous round (2026-12-12)
+
+The reviewer may poll only after the agent calls `wait_for_batch` again. Keep the finish message until the agent starts the next batch. A delayed answer must include the ID of its original question, so it cannot answer an identical prompt from a later turn. `review.spec.ts` starts the next wait immediately; `mcp.test.ts` sends the previous answer after the new prompt opens.

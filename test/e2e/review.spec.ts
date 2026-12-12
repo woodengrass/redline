@@ -60,10 +60,15 @@ test('SvelteKit SSR review submits from Notes, delivers the answer and refreshes
     expect((await question).structuredContent).toEqual({ answer: 'Count' });
     const reloading = page.waitForEvent('load');
     await call('finish_batch', { batchId: batch.id, message: 'Label updated' });
-    void call('wait_for_batch');
-    await reloading;
-    await expect(ui(page, '[role=status]')).toHaveText('done: Label updated', { timeout: 2500 });
-    await expect(svelteTitle).toHaveText('SvelteKit fixture');
+    const next = call('wait_for_batch');
+    try {
+      await reloading;
+      await expect(ui(page, '[role=status]')).toHaveText('done: Label updated', { timeout: 2500 });
+      await expect(svelteTitle).toHaveText('SvelteKit fixture');
+    } finally {
+      await call('close_review');
+      await next;
+    }
   });
 });
 

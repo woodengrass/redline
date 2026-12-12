@@ -124,8 +124,7 @@ for (const anotherRoute of [false, true]) test(`Submit returns to a suspended re
       expect(posts).toEqual([]);
       await page.getByRole('button', { name: 'Return to draft' }).click();
       await expect(page).toHaveURL(/\/$/);
-    }
-    await expect(ui(page, '.toast')).toContainText('Save or cancel your draft before submitting.', { timeout: 1500 });
+    } else await expect(ui(page, '.toast')).toContainText('Save or cancel your draft before submitting.', { timeout: 1500 });
     await expect(field).toBeFocused();
     expect(posts).toEqual([]);
     await field.press('Enter');
@@ -147,9 +146,8 @@ test('the selection editor keeps multiline instructions and Shift+Enter inserts 
     await page.getByTitle('Edit selection and drawings').click();
     const field = page.getByLabel('Instruction', { exact: true });
     await expect(field).toHaveValue(body, { timeout: 1500 });
-    await field.press('End');
+    await field.press('Control+End');
     await field.press('Shift+Enter');
-    await field.press('End');
     await expect(field).toHaveValue(`${body}\n`);
     await mouseAt(page, page.getByTestId('agent-delete'));
     const response = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().includes('/__redline/notes/'));
@@ -350,12 +348,13 @@ test('opening another page asks before discarding an open pencil revision', asyn
     const other = await seed(page, { page: '/second', url: new URL('/second', page.url()).href });
     await openNotes(page);
     await notes(page).getByRole('button', { name: /^All/ }).click();
+    const open = notes(page).locator(`[data-id="${other.id}"]`).getByTitle('Open page');
+    await expect(open).toBeVisible();
     await notes(page).locator(`[data-id="${here.id}"]`).getByTitle('Edit', { exact: true }).click();
     const field = page.getByLabel('Note text');
     await field.fill('Keep my edit');
     let prompt = '';
     page.once('dialog', dialog => { prompt = dialog.message(); void dialog.dismiss(); });
-    const open = notes(page).locator(`[data-id="${other.id}"]`).getByTitle('Open page');
     await open.click();
     await expect.poll(() => prompt, { timeout: 1500 }).toContain('Discard');
     await expect(field).toHaveValue('Keep my edit');
