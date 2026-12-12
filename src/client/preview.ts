@@ -128,18 +128,19 @@ function orderPreview(parent: Element) {
     if (!parent.isConnected) return;
     const current = [...parent.children];
     const positions = new Map(current.map((el, index) => [el, index]));
-    const owned = [...affected].filter(el => {
-      const at = positions.get(el), expected = preview.indexOf(el);
-      return at !== undefined && preview.every((peer, index) => {
+    const matchesOrder = (el: Element, reference: Element[]) => {
+      const at = positions.get(el), expected = reference.indexOf(el);
+      return at !== undefined && reference.every((peer, index) => {
         const peerAt = positions.get(peer);
-        return peer === el || peerAt === undefined || (peerAt < at) === (index < expected);
+        return peerAt === undefined || (peerAt < at) === (index < expected);
       });
-    });
+    };
+    const owned = [...affected].filter(el => matchesOrder(el, preview));
     const same = wanted.length === groups.length && wanted.every((group, i) =>
       group.size === groups[i].size && [...group].every(([el, index]) => groups[i].get(el) === index));
     if (same && owned.length === affected.size) return;
 
-    const moved = new Set(owned.filter(el => original.indexOf(el) !== preview.indexOf(el)));
+    const moved = new Set(owned.filter(el => !matchesOrder(el, original)));
     original = restoreOrder(current, original, moved);
     preview = original;
     affected = new Set();
