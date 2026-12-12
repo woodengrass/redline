@@ -9,7 +9,7 @@ export function currentPageUrl(): URL {
 type Editor = Pick<StoredNote, 'app' | 'id'>;
 type Work = { reveal(): void } & (
   | { kind: 'comment'; stash(): boolean }
-  | { kind: 'text' | 'sketch' | 'inline' | 'drag' }
+  | { kind: 'text' | 'sketch' | 'sketchGesture' | 'inline' | 'drag' }
   | { kind: 'selection'; page: string; stash(): boolean }
   | { kind: 'retarget'; page: string; note: Editor; stash(): boolean }
   | { kind: 'pencil'; note: Editor; discard(): void }
@@ -25,6 +25,7 @@ const policies = {
   comment: { ...live, reload: 'stash' },
   text: live,
   sketch: live,
+  sketchGesture: live,
   inline: live,
   drag: live,
   selection: persisted,

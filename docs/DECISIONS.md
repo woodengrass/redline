@@ -117,6 +117,8 @@ Source: user
 
 One tab-local `work` owner decides each draft kind’s policy for both Submit buttons, completion reload, SPA navigation, Open page, mode switch and close. Live editors provide a reveal action. A route change that already happened cannot be refused; keep the originating page with the draft. `draftStore` owns session state, including selections keyed by app and page and editor ownership by app and note.
 
+The first held sketch stroke is live work before a shape exists. Completion waits while the reviewer draws, then waits for the resulting sketch to be saved or cancelled.
+
 Use typed commands with the observed note and revision. Parse browser requests into the same union and check inside the store queue. Keep discussion separate and retain D92 for MCP completion. Answers carry the question ID, including across retries.
 
 TypeScript checks the policy matrix and command identities. `npm run check` also runs ast-grep and its rule tests. In overlay source, `draft-store.ts` owns browser storage, `transport.ts` owns browser HTTP APIs even when the URL is indirect, and `work.ts` owns `Location`; readers use its detached `currentPageUrl()` snapshot. The rules reserve capability names in identifiers, dotted members, and literal bracket and destructuring keys. They do not resolve bindings or follow values through parameters, imports, computed keys or reflection. Other mechanisms such as browser-driven links and resource loads are outside these checks.

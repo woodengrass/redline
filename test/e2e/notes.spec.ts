@@ -72,7 +72,7 @@ const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
 const editTarget = { testid: 'agent-save', selector: '[data-testid="agent-save"]' };
 
 const draftFields = {
-  comment: '.pop textarea', text: '.pop textarea', sketch: '.rl-sketch-input',
+  comment: '.pop textarea', text: '.pop textarea', sketch: '.rl-sketch-input', sketchGesture: '.tools .done',
   pencil: '.revise-edit textarea', reply: '.reply-box', selection: '[aria-label="Instruction"]',
   retarget: '[aria-label="Instruction"]', inline: '.edit-text', drag: '.edit-surface',
   nudge: '.edit-surface', colour: '[aria-label="Text colour"]',
@@ -112,10 +112,16 @@ for (const kind of Object.keys(draftFields) as WorkKind[]) {
             await ui(page, '.ed').fill('Replacement');
             await ui(page, '.ed').press('Enter');
           }
-        } else if (kind === 'sketch') {
+        } else if (kind === 'sketch' || kind === 'sketchGesture') {
           await bar.getByRole('button', { name: /^Sketch/ }).click();
-          await page.keyboard.press('4');
-          await page.mouse.click(300, 320);
+          if (kind === 'sketch') {
+            await page.keyboard.press('4');
+            await page.mouse.click(300, 320);
+          } else {
+            await page.mouse.move(300, 320);
+            await page.mouse.down();
+            await page.mouse.move(350, 370);
+          }
         } else if (kind === 'pencil') await card.getByTitle('Edit', { exact: true }).click();
         else if (kind === 'retarget') await card.getByTitle('Edit selection and drawings').click();
         else if (!panel) {
@@ -133,7 +139,7 @@ for (const kind of Object.keys(draftFields) as WorkKind[]) {
             input.dispatchEvent(new Event('input', { bubbles: true }));
           });
         }
-        if (!['nudge', 'drag', 'colour'].includes(kind)) await field.fill(body);
+        if (!['nudge', 'drag', 'colour', 'sketchGesture'].includes(kind)) await field.fill(body);
         const writes: string[] = [];
         page.on('request', r => {
           const path = new URL(r.url()).pathname;
@@ -187,6 +193,10 @@ for (const kind of Object.keys(draftFields) as WorkKind[]) {
         } else {
           await expect(field).toBeInViewport();
           if (kind === 'drag' || kind === 'nudge') await expect(target(page)).toHaveCSS('translate', kind === 'drag' ? '20px' : '1px');
+          else if (kind === 'sketchGesture') {
+            await page.mouse.up();
+            await expect(ui(page, '.rl-sketch path').last()).toHaveAttribute('d', 'M300 320h50v50h-50Z');
+          }
           else await expect(field).toHaveValue(kind === 'colour' ? '#123456' : body);
         }
         expect(writes).toEqual(flush ? ['/__redline/notes', ...submitAction ? ['/__redline/submit'] : []] : []);

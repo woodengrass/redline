@@ -130,3 +130,7 @@ Three additions to main’s (`b7c6270`) comment resolution failed:
 ## L79 — A scroll frame need not rebind targets or hit-test their neighbors (2026-12-12)
 
 On scroll, unambiguous pin positions can translate with their anchors. Run preview reconciliation before building the edit-pin snapshot so the first scroll frame can reuse it too; comment pins use main’s short locator cache. `pins.spec.ts` counts hit tests and locator queries during real scrolling over dense sibling and offscreen controls; `accessibility.spec.ts` still checks that sampled placement keeps Delete clear at 320px.
+
+## A sketch is in progress before its first shape is committed (2026-12-12)
+
+The live stroke is drawn from pointerdown but enters the shape list only at release. The work owner protects the held gesture and, after release, the resulting sketch. `notes.spec.ts` finishes a batch mid-drag, checks the saved SVG path, and observes the deferred reload.
