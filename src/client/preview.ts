@@ -25,7 +25,8 @@ function apply(el: HTMLElement, property: EditProperty, value: string) {
 export function livePreview(ctx: Ctx) {
   type Layer = { wanted: string; observed: string; restore(): void };
   const applied = new Map<HTMLElement, Map<EditProperty, Layer>>();
-  const located = new Map<string, { target: Target; el: HTMLElement }>();
+  const located = new Map<string, HTMLElement>();
+  const anchors = new WeakMap<Target, string>();
   const orders = new Map<Element, { original: Element[]; preview: Element[] }>();
   let pending: Note | undefined;
   let queued: Note[] = [];
@@ -37,19 +38,20 @@ export function livePreview(ctx: Ctx) {
     ? document.documentElement
     : document.getElementById('__NEXT_DATA__') && document.getElementById('__next');
   let hydrationCheck: number | undefined;
-  function locate(n: Note, index: number) {
-    const target = n.targets?.[index];
+  // Polling deserializes the same anchor. Its old text may now match only a sibling.
+  // Share the live element with the selection and subsequent edits until it disconnects.
+  function anchor(target: Target) {
+    if (!anchors.has(target)) anchors.set(target, JSON.stringify(target));
+    return anchors.get(target)!;
+  }
+  function locate(target?: Target) {
     if (!target) return;
-    const key = `${n.id}:${index}`;
+    const key = anchor(target);
     const cached = located.get(key);
-    // Polling deserializes the same anchor. Its old text may now match only a sibling.
-    if (cached?.el.isConnected && (cached.target === target || JSON.stringify(cached.target) === JSON.stringify(target))) {
-      cached.target = target;
-      return cached.el;
-    }
+    if (cached?.isConnected) return cached;
     const el = resolve(target);
     if (!(el instanceof HTMLElement)) return;
-    located.set(key, { target, el });
+    located.set(key, el);
     return el;
   }
   function reconcile() {
@@ -66,9 +68,10 @@ export function livePreview(ctx: Ctx) {
       if (n.done || n.previewFinished) continue;
       const group = new Map<Element, Map<Element, number>>();
       for (const change of n.changes ?? []) {
-        const el = locate(n, change.target);
-        if (!el) continue;
-        keys.add(`${n.id}:${change.target}`);
+        const target = n.targets?.[change.target];
+        const el = locate(target);
+        if (!target || !el) continue;
+        keys.add(anchor(target));
         if (nextRoot?.contains(el) && !canEditReactDom(el)) {
           awaitingHydration = true;
           continue;
@@ -139,7 +142,7 @@ export function livePreview(ctx: Ctx) {
       reconcile();
       let visible = false;
       for (const c of n.changes ?? []) {
-        const el = locate(n, c.target);
+        const el = locate(n.targets?.[c.target]);
         if (!el?.isConnected || !equivalent(c.property, currentValue(el, c.property), c.after)) return;
         const r = el.getBoundingClientRect();
         visible ||= r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;

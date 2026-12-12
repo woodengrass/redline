@@ -68,7 +68,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
 
   function targetOf(n: Note) {
     if (resolvedFor !== ctx.page) { resolved.clear(); resolvedFor = ctx.page; }
-    if (n.type === 'edit' && !n.done && !n.previewFinished && n.targets?.length) return ctx.previewTarget(n, 0) ?? null;
+    if (n.type === 'edit' && !n.done && !n.previewFinished && n.targets?.length) return ctx.previewTarget(n.targets[0]) ?? null;
     const c = resolved.get(n.id);
     if (c && c.target === n.target && (!c.el || c.el.isConnected) && Date.now() - c.at < 1500) return c.el;
     const found = n.target ? resolve(n.target) : null;

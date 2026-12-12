@@ -65,4 +65,4 @@ Checking only an ID can close an unseen revision; checking only `previewFinished
 
 ## L66 — A preview can invalidate its own text locator (2026-12-12)
 
-Treat a deserialized but identical anchor as the same target while its element is connected. Otherwise a sibling with the original text can steal the preview. `notes.spec.ts` edits the first of two Publish buttons and checks pin placement and batch indices when a mixed selection changes only its second target.
+Treat a deserialized but identical anchor as the same target while its element is connected. Otherwise a sibling with the original text can steal the preview or the next gesture. `notes.spec.ts` edits and nudges the first of two Publish buttons and checks pin placement and batch indices when a mixed selection changes only its second target.

@@ -1,6 +1,6 @@
 import type { Change, Drawing, EditProperty, Note, Rect, Target } from '../shared/types.ts';
 import { equivalent } from '../shared/changes.ts';
-import { describe, labelFor, resolve } from './anchor.ts';
+import { describe, labelFor } from './anchor.ts';
 import type { Ctx } from './context.ts';
 import { h } from './dom.ts';
 import { currentValue, livePreview } from './preview.ts';
@@ -71,7 +71,7 @@ export function visualEditor(ctx: Ctx) {
   let flushing = false;
   const key = () => `redline:selection:${ctx.app}:${ctx.page}`;
   const persist = () => sessionStorage.setItem(key(), JSON.stringify({ ...selection, suspended }));
-  const nodes = () => selection.targets.map(t => resolve(t) as HTMLElement | null);
+  const nodes = () => selection.targets.map(t => preview.locate(t) ?? null);
   const hitAt = (x: number, y: number) => document.elementsFromPoint(x, y).find((n): n is HTMLElement =>
     n instanceof HTMLElement && n !== ctx.host && n !== document.body && n !== document.documentElement) ?? null;
   const count = () => selection.targets.length + selection.regions.length + selection.drawings.length;
