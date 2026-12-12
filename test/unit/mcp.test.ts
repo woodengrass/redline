@@ -40,7 +40,7 @@ function client(opts: { root: string }) {
   const call = async (name: string, args: Record<string, unknown> = {}, progressToken?: number) =>
     (await rpc('tools/call', { name, arguments: args, _meta: { progressToken } })).result as {
       content: { type: string; text?: string; data?: string }[]; isError?: boolean;
-      structuredContent?: { url?: string; notes?: Note[] };
+       structuredContent?: { id?: string; url?: string; notes?: (Note & { revision?: string })[] };
     };
   return { rpc, call, messages, get id() { return id; },
     cancel: (requestId: number) => send({ method: 'notifications/cancelled', params: { requestId } }),
@@ -99,7 +99,8 @@ async function liveReview(t: TestContext) {
     if (browser === undefined) delete process.env.BROWSER;
     else process.env.BROWSER = browser;
   }
-  const note = await createStore({ root }).create({
+  const store = createStore({ root });
+  const note = await store.create({
     note: { type: 'comment', page: '/', url: upstream, body: 'Use a shorter label.' },
   });
   async function post(route: string, body: object = {}) {
@@ -109,8 +110,58 @@ async function liveReview(t: TestContext) {
     assert.equal(response.status, 200, await response.text());
   }
   const status = async () => (await fetch(new URL('/__redline/review', url))).json();
-  return { c, note, post, status };
+  const batch = async () => {
+    const waiting = c.call('wait_for_batch');
+    await post('submit');
+    const delivered = (await waiting).structuredContent!;
+    return { batchId: delivered.id, revision: delivered.notes![0].revision };
+  };
+  const revise = async (revision?: string) => {
+    const response = await fetch(new URL(`/__redline/notes/${note.id}`, url), {
+      method: 'PATCH', headers: { 'x-redline': '1' }, body: JSON.stringify({ body: 'Keep the long label.', revision }),
+    });
+    assert.equal(response.status, 200, await response.text());
+  };
+  return { c, root, note, post, status, batch, revise, store };
 }
+
+for (const scenario of ['after finish', 'after restart', 'after the next batch']) {
+  test(`mcp: delayed completion ${scenario} leaves the revision open`, { timeout: 4_000 }, async t => {
+    const { c, root, note, batch, revise } = await liveReview(t);
+    const first = await batch();
+    await revise(first.revision);
+    const old = { id: note.id, revision: first.revision, done: true, reply: 'Applied the short label.' };
+    await c.call('update_note', old);
+    await c.call('finish_batch', { batchId: first.batchId, message: 'Done' });
+    let agent = c;
+    if (scenario === 'after restart') {
+      await c.close();
+      agent = client({ root });
+      t.after(() => agent.close());
+    }
+    if (scenario === 'after the next batch') await batch();
+    const delayed = await agent.call('update_note', old);
+    assert.match(delayed.content[0].text!, /\[open\]/);
+    assert.match(delayed.content[0].text!, /Applied the short label/);
+    assert.match((await agent.call('list_notes')).content[0].text!, /Keep the long label/);
+  });
+}
+
+test('mcp: finish claims the batch before an overlapping question can interrupt it', { timeout: 4_000 }, async t => {
+  const { c, batch, store, status } = await liveReview(t);
+  const edit = await store.create({ note: { page: '/', type: 'edit', url: 'http://127.0.0.1:5199', body: '',
+    targets: [{ tag: 'button' }], changes: [{ target: 0, property: 'width', before: '100px', after: '150px' }] } });
+  const { batchId } = await batch();
+  const finishing = c.call('finish_batch', { batchId, message: 'Finished' });
+  const asking = c.call('ask_user', { question: 'Which label?' });
+  const askId = c.id;
+  const result = await finishing;
+  if ((await status()).state === 'asking') c.cancel(askId);
+  assert.equal(result.isError, undefined, result.content[0].text);
+  assert.match((await asking).content[0].text!, /No active batch/);
+  assert.equal((await status()).revision, 1);
+  assert.equal((await store.list()).find(n => n.id === edit.id)?.previewFinished, true);
+});
 
 test('mcp: the original wait receives a late submission while other calls still work', { timeout: 3_000 }, async t => {
   const { c, note, post, status } = await liveReview(t);

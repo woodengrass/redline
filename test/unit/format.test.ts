@@ -146,6 +146,24 @@ test('store: a message patch appends to the thread; the page sets body and kind 
   assert.match(md, /^### \[x\] /m);
 });
 
+test('store: reads always see all the notes during a page rewrite', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'redline-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const store = createStore({ root });
+  const notes = [];
+  for (const id of ['first', 'second', 'third']) {
+    notes.push(await store.create({ note: base({ id, body: id.repeat(32_000) }) }));
+  }
+  const counts: number[] = [];
+  for (let i = 0; i < 30; i++) {
+    await Promise.all([
+      store.update(notes[0].id, { reply: `Progress ${i}` }),
+      (async () => { for (let j = 0; j < 6; j++) counts.push((await store.list()).length); })(),
+    ]);
+  }
+  assert.deepEqual([...new Set(counts)], [3]);
+});
+
 test('source paths are repo-relative even when root is reached through a link', async () => {
   // Frameworks may report the canonical path while root came from cwd through a symlink/junction
   // (macOS /var → /private/var, Windows 8.3 short names). Used to give ../../../<abs path>.

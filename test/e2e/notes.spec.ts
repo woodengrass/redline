@@ -136,7 +136,7 @@ for (const saveFirst of [false, true]) test(`retarget saved ${saveFirst ? 'befor
     const submit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
     const first = call('wait_for_batch');
     await submit.click();
-    await first;
+    const delivered = (await first).structuredContent as { id: string; notes: { revision?: string }[] };
     await openNotes(page);
     await page.getByTitle('Edit selection and drawings').click();
     await mouseAt(page, page.getByTestId('agent-delete'));
@@ -147,13 +147,15 @@ for (const saveFirst of [false, true]) test(`retarget saved ${saveFirst ? 'befor
       await expect(field).toBeHidden();
     }
     const reload = page.waitForEvent('load');
-    await call('update_note', { id: saved.id, done: true, reply: 'First change done' });
-    await call('finish_batch', { message: 'Finished' });
+    const complete = { id: saved.id, revision: delivered.notes[0].revision, done: true, reply: 'First change done' };
+    await call('update_note', complete);
+    await call('finish_batch', { batchId: delivered.id, message: 'Finished' });
     if (!saveFirst) {
       await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 0' })).toBeVisible();
       await field.press('Enter');
     }
     await reload;
+    expect((await call('update_note', complete)).content).toMatchObject([{ text: expect.stringContaining('[open]') }]);
     await expect(submit).toHaveText('Submit 1 note · 1 page', { timeout: 2500 });
     const second = call('wait_for_batch');
     await submit.click();
@@ -200,6 +202,54 @@ test('the pencil and retarget editors return to the active draft in either order
     await expect(field).toBeFocused();
     await expect(body).toHaveCount(0);
     await expect(field).toHaveValue('Retarget update');
+  });
+});
+
+test('the pencil on another route returns the reviewer to the suspended retarget draft', async ({ page }) => {
+  await review(page, async () => {
+    await comment(page, target(page), 'Original');
+    await page.keyboard.press('e');
+    await mouseAt(page, page.getByTestId('agent-delete'));
+    const field = page.getByLabel('Instruction', { exact: true });
+    await field.fill('New selection');
+    await openNotes(page);
+    await notes(page).getByRole('button', { name: /^All/ }).click();
+    await page.getByTitle('Edit selection and drawings').click();
+    await field.fill('Retarget draft');
+    await page.evaluate(() => history.pushState({}, '', '/second'));
+    await openNotes(page);
+    await notes(page).getByTitle('Edit', { exact: true }).click();
+    await expect(page.getByLabel('Note text')).toHaveCount(0, { timeout: 1500 });
+    await expect(ui(page, '.toast')).toContainText('Return to /');
+    await page.evaluate(() => history.back());
+    await expect(field).toHaveValue('Retarget draft');
+    await ui(page, '.edit-menu').getByRole('button', { name: 'Cancel' }).click();
+    await expect(field).toHaveValue('New selection');
+  });
+});
+
+test('a second tab cannot overwrite a revised width while saving its explanation', async ({ page, context }) => {
+  await review(page, async () => {
+    await seed(page, { type: 'edit', target: editTarget, targets: [editTarget],
+      changes: [{ target: 0, property: 'width', before: '90px', after: '100px' }] });
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await ui(other, '.launcher').click();
+    for (const tab of [page, other]) {
+      await openNotes(tab);
+      await notes(tab).getByTitle('Edit', { exact: true }).click();
+      await expect(tab.getByLabel(/Width \(px\)/)).toHaveValue('100');
+    }
+    await page.getByLabel(/Width \(px\)/).fill('150');
+    await notes(page).getByText('Save changes').click();
+    await expect(target(other)).toHaveCSS('width', '150px');
+    await other.getByLabel('Note text').fill('My explanation');
+    const response = other.waitForResponse(r => r.request().method() === 'PATCH' && r.url().includes('/__redline/notes/'));
+    await notes(other).getByText('Save changes').click();
+    expect((await response).status()).toBe(409);
+    await expect(ui(other, '.toast')).toContainText('This note changed');
+    await expect(other.getByLabel('Note text')).toHaveValue('My explanation');
+    await expect(target(other)).toHaveCSS('width', '150px');
   });
 });
 
