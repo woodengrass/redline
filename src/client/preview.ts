@@ -1,6 +1,6 @@
 import type { EditProperty, Note, Target } from '../shared/types.ts';
 import { equivalent } from '../shared/changes.ts';
-import { canEditReactDom, resolve } from './anchor.ts';
+import { canEditReactDom, clip, describe, matchesAnchor, resolvePreview } from './anchor.ts';
 import type { Ctx } from './context.ts';
 
 export function currentValue(el: HTMLElement, property: EditProperty): string {
@@ -23,10 +23,11 @@ function apply(el: HTMLElement, property: EditProperty, value: string) {
 }
 
 export function livePreview(ctx: Ctx) {
-  type Layer = { wanted: string; observed: string; restore(): void };
+  type Layer = { original: string; wanted: string; observed: string; restore(): void };
   const applied = new Map<HTMLElement, Map<EditProperty, Layer>>();
   const located = new Map<string, HTMLElement>();
-  const anchors = new WeakMap<Target, string>();
+  const siblings = new Map<string, WeakSet<Element>>();
+  const knownText = new Map<string | Target, Set<string>>();
   const orders = new Map<Element, { original: Element[]; preview: Element[] }>();
   let pending: Note | undefined;
   let queued: Note[] = [];
@@ -38,40 +39,74 @@ export function livePreview(ctx: Ctx) {
     ? document.documentElement
     : document.getElementById('__NEXT_DATA__') && document.getElementById('__next');
   let hydrationCheck: number | undefined;
-  // Polling deserializes the same anchor. Its old text may now match only a sibling.
-  // Share the live element with the selection and subsequent edits until it disconnects.
-  function anchor(target: Target) {
-    if (!anchors.has(target)) anchors.set(target, JSON.stringify(target));
-    return anchors.get(target)!;
+  const anchor = (target: Target) => target.anchorId ?? target;
+  const targetOf = (note: Note, index: number) => note.targets?.[index] ?? (index === 0 ? note.target : undefined);
+  function syncPage() {
+    if (page !== ctx.page) { located.clear(); siblings.clear(); knownText.clear(); page = ctx.page; }
+  }
+  function bind(id: string, el: HTMLElement) {
+    located.set(id, el);
+    if (!siblings.has(id)) siblings.set(id, new WeakSet());
+    for (const other of el.parentElement?.children ?? []) {
+      if (other !== el) siblings.get(id)!.add(other);
+    }
+  }
+  function pick(el: HTMLElement, x?: number, y?: number) {
+    syncPage();
+    const target = describe(el, x, y);
+    const textLayer = applied.get(el)?.get('text');
+    if (textLayer) target.text = clip(textLayer.original, 80) || undefined;
+    target.anchorId = crypto.randomUUID();
+    bind(target.anchorId, el);
+    return target;
   }
   function locate(target?: Target) {
     if (!target) return;
-    const key = anchor(target);
-    const cached = located.get(key);
-    if (cached?.isConnected) return cached;
-    const el = resolve(target);
-    if (!(el instanceof HTMLElement)) return;
-    located.set(key, el);
-    return el;
+    syncPage();
+    const id = target.anchorId;
+    if (id) {
+      const cached = located.get(id);
+      if (cached?.isConnected && matchesAnchor(cached, target)) return cached;
+      located.delete(id);
+    }
+    const found = resolvePreview(target, knownText.get(anchor(target)), id ? siblings.get(id) : undefined,
+      el => applied.get(el)?.get('text')?.original);
+    if (found && id) bind(id, found);
+    return found;
+  }
+  function rememberText(n: Note) {
+    for (const change of n.changes ?? []) {
+      if (change.property !== 'text') continue;
+      const target = targetOf(n, change.target);
+      if (!target) continue;
+      const key = anchor(target);
+      if (!knownText.has(key)) knownText.set(key, new Set());
+      const texts = knownText.get(key)!;
+      texts.add(clip(change.before, 80));
+      texts.add(clip(change.after, 80));
+    }
   }
   function reconcile() {
-    if (page !== ctx.page) { located.clear(); page = ctx.page; }
+    syncPage();
     const wanted = new Map<HTMLElement, Map<EditProperty, string>>();
     const orderEdits = new Map<Element, Map<Element, number>[]>();
-    const notes = ctx.pageNotes().map(n => n.id === revising?.id ? revising : n);
+    const pageNotes = ctx.pageNotes();
+    const notes = pageNotes.map(n => n.id === revising?.id ? revising : n);
     if (pending?.page === page && !notes.some(n => n.id === pending!.id)) notes.push(pending);
     const saved = new Set(notes.map(n => n.id));
     notes.push(...(capturingQueue ?? queued).filter(n => n.page === page && !saved.has(n.id)));
-    const keys = new Set<string>();
+    knownText.clear();
+    if (revising) pageNotes.forEach(rememberText);
+    notes.forEach(rememberText);
+    for (const [id, el] of located) if (!el.isConnected) located.delete(id);
     let awaitingHydration = false;
     for (const n of notes) {
       if (n.done || n.previewFinished) continue;
       const group = new Map<Element, Map<Element, number>>();
       for (const change of n.changes ?? []) {
-        const target = n.targets?.[change.target];
+        const target = targetOf(n, change.target);
         const el = locate(target);
         if (!target || !el) continue;
-        keys.add(anchor(target));
         if (nextRoot?.contains(el) && !canEditReactDom(el)) {
           awaitingHydration = true;
           continue;
@@ -104,7 +139,6 @@ export function livePreview(ctx: Ctx) {
       });
       if (orderEdits.has(parent)) orders.set(parent, { original, preview: result }); else orders.delete(parent);
     }
-    for (const key of located.keys()) if (!keys.has(key)) located.delete(key);
     for (const [el, props] of wanted) {
       const geometry = props.has('translate') || props.has('width') || props.has('height');
       if (geometry && !props.has('display') && (getComputedStyle(el).display === 'inline' || applied.get(el)?.get('display')?.wanted === 'inline-block'))
@@ -120,13 +154,15 @@ export function livePreview(ctx: Ctx) {
       if (!layers.size) applied.delete(el);
     }
     for (const [el, props] of wanted) {
-      if (!applied.has(el)) applied.set(el, new Map());
+      const layers = applied.get(el) ?? new Map<EditProperty, Layer>();
       for (const [property, value] of props) {
-        const layers = applied.get(el)!;
         if (layers.has(property)) continue;
+        const original = currentValue(el, property);
+        if (equivalent(property, original, value)) continue;
         const restore = apply(el, property, value);
-        layers.set(property, { wanted: value, observed: currentValue(el, property), restore });
+        layers.set(property, { original, wanted: value, observed: currentValue(el, property), restore });
       }
+      if (layers.size) applied.set(el, layers);
     }
     // Attaching React metadata need not cause a DOM mutation for the observer to see.
     if (awaitingHydration && hydrationCheck === undefined) {
@@ -142,7 +178,7 @@ export function livePreview(ctx: Ctx) {
       reconcile();
       let visible = false;
       for (const c of n.changes ?? []) {
-        const el = locate(n.targets?.[c.target]);
+        const el = locate(targetOf(n, c.target));
         if (!el?.isConnected || !equivalent(c.property, currentValue(el, c.property), c.after)) return;
         const r = el.getBoundingClientRect();
         visible ||= r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
@@ -164,5 +200,5 @@ export function livePreview(ctx: Ctx) {
       reconcile();
     }
   }
-  return { reconcile, captureRevision, captureNudge, locate, pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
+  return { reconcile, captureRevision, captureNudge, locate, pick, pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
 }

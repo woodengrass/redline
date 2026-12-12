@@ -380,6 +380,48 @@ export function resolve(t: Target): Element | null {
   return null;
 }
 
+export function matchesAnchor(el: Element, target: Target): boolean {
+  return (!target.tag || el.localName === target.tag) &&
+    (!target.testid || testIdOf(el)?.value === target.testid) &&
+    (!target.id || el.id === target.id);
+}
+
+/** Mutation placement requires identity or structural evidence; matching text alone is unsafe. */
+export function resolvePreview(target: Target, knownText: ReadonlySet<string> | undefined,
+  previousSiblings?: WeakSet<Element>, originalText?: (el: HTMLElement) => string | undefined): HTMLElement | undefined {
+  const matching = (nodes: Iterable<Element>) =>
+    [...nodes].filter((el): el is HTMLElement => el instanceof HTMLElement && matchesAnchor(el, target));
+  const query = (selector: string) => {
+    try { return document.querySelectorAll(selector); } catch { return []; }
+  };
+  const { testid, id, selector, xpath, tag, text } = target;
+  if (testid || id) {
+    const strong = matching(query(testid ? TESTID_ATTRS.map(a => `[${a}="${cssEsc(testid)}"]`).join(',') : `#${cssEsc(id!)}`));
+    if (strong.length === 1) return strong[0];
+    if (!strong.length) return;
+  }
+
+  const css = selector ? matching(query(selector)) : [];
+  let path: HTMLElement | undefined;
+  if (xpath) {
+    try {
+      const node = document.evaluate(xpath, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
+      if (node instanceof HTMLElement && matchesAnchor(node, target)) path = node;
+    } catch { /* malformed stored locator */ }
+  }
+  if (css.length > 1 || path && css[0] && path !== css[0]) return;
+  const el = css[0] ?? path;
+  if (!el || previousSiblings?.has(el)) return;
+  const label = (node: HTMLElement) => clip(originalText?.(node) ?? node.innerText ?? node.textContent, 80);
+  const current = label(el);
+  if (current !== (text ?? '') && !knownText?.has(current)) return;
+  // A replacement that already shows the new text can distinguish itself from an old-text twin.
+  // Two matching siblings with no unique ID cannot establish which item survived a replacement.
+  if (el.parentElement && matching(el.parentElement.children).some(other =>
+    other !== el && other.localName === (tag ?? el.localName) && label(other) === current)) return;
+  return el;
+}
+
 /** For text mode: the highest element that holds only text and inline markup. */
 export function textBlockFor(el: Element): Element | null {
   const inlineOnly = (e: Element) => Array.from(e.children).every(c => {

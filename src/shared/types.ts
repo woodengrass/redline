@@ -24,6 +24,7 @@ export interface SourceLoc {
 }
 
 export interface Target {
+  anchorId?: string;        // browser preview identity, not a source-code locator
   selector?: string;        // best unique CSS selector we could build
   testid?: string;          // data-testid / data-test / data-cy
   id?: string;

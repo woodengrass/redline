@@ -1,13 +1,15 @@
 import type { Change, Drawing, EditProperty, Note, Rect, Target } from '../shared/types.ts';
 import { equivalent } from '../shared/changes.ts';
-import { describe, labelFor } from './anchor.ts';
+import { labelFor } from './anchor.ts';
 import type { Ctx } from './context.ts';
 import { h } from './dom.ts';
+import { movementFrom } from './movement.ts';
 import { currentValue, livePreview } from './preview.ts';
 import { bboxOf, shapeSvg } from './sketch.ts';
 
 type Tool = 'Select' | 'Marquee' | 'Point' | 'Region' | 'Arrow' | 'Line' | 'Pen' | 'Label' | 'Reorder';
 type Point = [number, number];
+type Movement = { change: Change; after(dx: number, dy: number): string };
 const arrows: Partial<Record<string, Point>> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 interface Selection {
   targets: Target[]; regions: Rect[]; drawings: Drawing[]; body: string; anchor: Point; id?: string;
@@ -58,6 +60,7 @@ export function visualEditor(ctx: Ctx) {
   let drag: { start: Point; end: Point; tool: Tool | 'Move' | 'Resize'; hit: HTMLElement | null; points: Point[]; additive: boolean } | undefined;
   let dragNote: Note | undefined;
   let baseline: Change[] = [];
+  let dragMovement: Movement[] = [];
   let sizes: (DOMRect | undefined)[] = [];
   let textInput: HTMLInputElement | undefined;
   const supportsOpen = CSS.supports('selector(input:open)');
@@ -66,7 +69,7 @@ export function visualEditor(ctx: Ctx) {
   let colourFrame = 0;
   let colourSample: CanvasRenderingContext2D | null | undefined;
   let redo: Note[] = [];
-  let nudge: { note: Note; before: Change[]; dx: number; dy: number; held: Set<string> } | undefined;
+  let nudge: { note: Note; movement: Movement[]; dx: number; dy: number; held: Set<string> } | undefined;
   const nudgeQueue: { note: Note; screenshot: Promise<string | undefined> }[] = [];
   let flushing = false;
   const key = () => `redline:selection:${ctx.app}:${ctx.page}`;
@@ -399,9 +402,19 @@ export function visualEditor(ctx: Ctx) {
     if (active) surface.focus();
     return saved;
   }
-  function translated(before: string, dx: number, dy: number) {
-    const [x, y] = before.split(' ').map(parseFloat);
-    return `${(x || 0) + dx}px ${(y || 0) + dy}px`;
+  function moveBaseline(previous?: Note): Movement[] {
+    return nodes().flatMap((el, target) => {
+      if (!el) return [];
+      // Capture may still show an earlier position. Use the latest queued gesture as the baseline.
+      const last = previous?.page === ctx.page ? previous.changes?.find(c =>
+        previous.targets?.[c.target] === selection.targets[target]) : undefined;
+      const before = last?.after.replace(/ 0px$/, '') ?? currentValue(el, 'translate');
+      const after = movementFrom(el, before);
+      return after ? [{ change: { target, property: 'translate', before, after: before }, after }] : [];
+    });
+  }
+  function moveChanges(movement: Movement[], dx: number, dy: number) {
+    return movement.map(({ change, after }) => ({ ...change, after: after(dx, dy) }));
   }
   function showNudges() {
     const notes = nudgeQueue.map(entry => entry.note);
@@ -412,21 +425,15 @@ export function visualEditor(ctx: Ctx) {
   function stepNudge(e: KeyboardEvent, [x, y]: Point) {
     if (colour || drag || textInput || (saving && !nudgeQueue.length)) return;
     if (!nudge) {
-      const before = changes('translate', () => '');
-      if (!before.length) return;
-      // Capture may still be showing an earlier position. Start from the latest gesture.
-      const previous = nudgeQueue.at(-1)?.note;
-      if (previous?.page === ctx.page) for (const c of before) {
-        const last = previous.changes?.find(change => previous.targets?.[change.target] === selection.targets[c.target]);
-        if (last) c.before = last.after.replace(/ 0px$/, '');
-      }
-      nudge = { note: note('edit', 'Move'), before, dx: 0, dy: 0, held: new Set() };
+      const movement = moveBaseline(nudgeQueue.at(-1)?.note);
+      if (!movement.length) return;
+      nudge = { note: note('edit', 'Move'), movement, dx: 0, dy: 0, held: new Set() };
     }
     const step = e.shiftKey ? 10 : 1;
     nudge.held.add(e.key);
     nudge.dx += x * step; nudge.dy += y * step;
-    const { dx, dy, before } = nudge;
-    nudge.note.changes = dx || dy ? before.map(c => ({ ...c, after: translated(c.before, dx, dy) })) : [];
+    const { dx, dy, movement } = nudge;
+    nudge.note.changes = dx || dy ? moveChanges(movement, dx, dy) : [];
     showNudges();
   }
   function finishNudge() {
@@ -514,15 +521,16 @@ export function visualEditor(ctx: Ctx) {
       tool: tool === 'Select' && hit && nodes().some(el => el?.contains(hit)) && !additive ? 'Move' : tool };
     if (drag.tool === 'Resize' || drag.tool === 'Move') {
       dragNote = note('edit', drag.tool);
-      baseline = drag.tool === 'Move' ? changes('translate', () => '') :
+      dragMovement = drag.tool === 'Move' ? moveBaseline() : [];
+      baseline = drag.tool === 'Move' ? [] :
         [...changes('width', () => ''), ...changes('height', () => '')];
       sizes = nodes().map(el => el?.getBoundingClientRect());
     }
     surface.setPointerCapture(e.pointerId);
   }
   function dragChanges(dx: number, dy: number) {
+    if (drag?.tool === 'Move') return moveChanges(dragMovement, dx, dy);
     return baseline.map(c => {
-      if (c.property === 'translate') return { ...c, after: translated(c.before, dx, dy) };
       const width = c.property === 'width';
       const pixels = parseFloat(c.before);
       const base = Number.isFinite(pixels) ? pixels : sizes[c.target]?.[width ? 'width' : 'height'] ?? 0;
@@ -581,13 +589,13 @@ export function visualEditor(ctx: Ctx) {
       });
       if (!additive) selection.targets = [];
       const chosen = new Set(contained);
-      for (const el of contained) if (!chosen.has(el.parentElement!) && !nodes().includes(el)) selection.targets.push(describe(el));
+      for (const el of contained) if (el instanceof HTMLElement && !chosen.has(el.parentElement!) && !nodes().includes(el)) selection.targets.push(preview.pick(el));
     } else if (hit) {
       const index = nodes().indexOf(hit);
       if (additive && index >= 0) selection.targets.splice(index, 1);
       else if (index < 0 || !additive && tool !== 'Move') {
         if (!additive) selection.targets = [];
-        selection.targets.push(describe(hit, e.clientX, e.clientY));
+        selection.targets.push(preview.pick(hit, e.clientX, e.clientY));
       }
     } else selection.regions.push([...end, 0, 0]);
     selection.anchor = end;

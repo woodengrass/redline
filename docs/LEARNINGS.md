@@ -65,4 +65,8 @@ Checking only an ID can close an unseen revision; checking only `previewFinished
 
 ## L66 — A preview can invalidate its own text locator (2026-12-12)
 
-Treat a deserialized but identical anchor as the same target while its element is connected. Otherwise a sibling with the original text can steal the preview or the next gesture. `notes.spec.ts` edits and nudges the first of two Publish buttons and checks pin placement and batch indices when a mixed selection changes only its second target.
+A saved anchor can also change when the server normalizes its source path, and a React sort can reuse a connected node with a new test ID. Keep the pick's `anchorId` separately from its locators (D91). When re-resolving, a sibling with the old text is not evidence of identity; require an identifier or compatible structure and text. `notes.spec.ts` covers the normalized save, follow-up gesture, replacement markup, recycled React node and target compaction.
+
+## L67 — CSS translate is not always a pixel offset (2026-12-12)
+
+`50%` on a 200px box starts at 100px; treating the raw number as a pixel offset makes a 1px right nudge jump 49px left. Resolve the current offset through browser layout, preserve the original CSS in the note, and use the same geometry for movement summaries and revisions. `notes.spec.ts` checks the actual bounding-box displacement for percentage nudges, a panel revision, and `calc()` drags.

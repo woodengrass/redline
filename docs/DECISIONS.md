@@ -91,3 +91,10 @@ Let tool modes and review actions wrap as groups rather than scrolling the entir
 Compare the `wait_for_batch` snapshot with the stored instruction, targets, annotations and changes inside the serialized mutation. Replies and completion flags are not instructions. Keep the agent's reply, but only close and retire a matching revision. Saving a revision after completion reopens it. This uses the existing batch rather than requiring agents or older markdown to supply a revision ID.
 
 In a tab, the pencil and selection editor share one owner per note. Trying the other editor returns to the current draft. Removing the note releases its editor; discarding a reverted edit warns before losing an unsent reply.
+
+## D91 — A pick owns its preview anchor (2026-12-12)
+Source: user
+
+Give each visual selection target a browser-only `anchorId`, preserved across gestures, saves, polling, revisions and compaction. Map it to the actual picked node in the page, without adding DOM attributes or framework integration. Recheck its recorded test ID and stable ID even while the node is connected. If it stops matching, resolve by a unique identifier or by compatible structure and original or known preview text. Suspend ambiguous previews and retry on mutations. An element that already has the requested value keeps its own DOM.
+
+Supersedes the connected-anchor cache keyed by serialized locator data: normalization changes that key, and React can reuse a connected node for another item.

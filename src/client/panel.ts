@@ -3,10 +3,11 @@
 import type { Change, Note } from '../shared/types.ts';
 import type { NoteType } from '../shared/types.ts';
 import { isStale, relativeAge, STALE_DAYS } from '../shared/age.ts';
-import { equivalent, pickerColour, revisedChanges, translation } from '../shared/changes.ts';
+import { equivalent, pickerColour, revisedChanges } from '../shared/changes.ts';
 import { clip } from './anchor.ts';
 import { startTabCapture, stopTabCapture } from './capture.ts';
 import { esc, h, inFrame } from './dom.ts';
+import { movementDistance, movementPixels, translateTo } from './movement.ts';
 import type { Ctx, Part } from './context.ts';
 import type { StoredNote } from './transport.ts';
 
@@ -24,14 +25,13 @@ function colourSwatch(value: string) {
   return swatch;
 }
 
-function summary(c: Change) {
+function summary(c: Change, el?: HTMLElement) {
   switch (c.property) {
     case 'siblingIndex': return [`Move from ${ordinal(c.before)} to ${ordinal(c.after)}`];
     case 'translate': {
-      const before = translation(c.before), after = translation(c.after);
-      if (![...before, ...after].every(v => /^-?(?:\d+\.?\d*|\.\d+)px$/.test(v) || v === '0')) return ['Move'];
-      const [x, y] = after.map(parseFloat), [left, top] = before.map(parseFloat);
-      const dx = +(x - left).toFixed(3), dy = +(y - top).toFixed(3);
+      const offset = movementDistance(c.before, c.after, el);
+      if (!offset) return ['Move'];
+      const [dx, dy] = offset.map(axis => +axis.toFixed(3));
       const distance = [dx && `${dx < 0 ? 'left' : 'right'} ${Math.abs(dx)}px`, dy && `${dy < 0 ? 'up' : 'down'} ${Math.abs(dy)}px`]
         .filter(Boolean).join(', ');
       return [distance ? distance[0].toUpperCase() + distance.slice(1) : 'Move'];
@@ -44,17 +44,22 @@ function summary(c: Change) {
   }
 }
 
-function editValue(form: HTMLElement, c: Change, name: string): () => string {
+function editValue(form: HTMLElement, c: Change, name: string, el?: HTMLElement): () => string {
   const number = (label: string, value: string) => {
     const field = h('input', { type: 'number', step: 'any', required: true, value: parseFloat(value) || 0 });
     form.append(h('label', {}, `${name ? `${name} · ` : ''}${label} `, field));
     return field;
   };
   if (c.property === 'translate') {
-    const [x, y] = translation(c.after);
-    const left = number('Horizontal (px)', x), top = number('Vertical (px)', y);
-    return () => Number(left.value) === parseFloat(x) && Number(top.value) === parseFloat(y)
-      ? c.after : `${left.value}px ${top.value}px`;
+    const offset = movementPixels(c.after, el);
+    if (!offset) {
+      form.append(h('div', {}, `${name ? `${name} · ` : ''}Movement unavailable on this page`));
+      return () => c.after;
+    }
+    const [x, y] = offset;
+    const left = number('Horizontal (px)', String(x)), top = number('Vertical (px)', String(y));
+    return () => Number(left.value) === x && Number(top.value) === y
+      ? c.after : translateTo(Number(left.value), Number(top.value), c.after);
   }
   if (c.property === 'width' || c.property === 'height' || c.property === 'siblingIndex') {
     const order = c.property === 'siblingIndex';
@@ -268,7 +273,8 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
       cardTop(() => c, n, here),
       ...(n.changes ?? []).map(c => h('div', { class: 'diff change-summary' },
         (n.targets?.[c.target]?.name || n.targets?.[c.target]?.text) ? `${clip(n.targets[c.target].name || n.targets[c.target].text!, 28)} · ` : null,
-        ...summary(c))),
+        ...summary(c, c.property === 'translate' && here && n.targets?.[c.target]
+          ? ctx.previewTarget(n.targets[c.target]) : undefined))),
       n.type === 'text' ? h('div', { class: 'diff', html: `<div class="del">${esc(n.from ?? '')}</div><div class="ins">${esc(n.to ?? '')}</div>` }) : null,
       n.body ? h('div', { class: 'body' }, n.body) : n.type === 'sketch' ? h('div', { class: 'body muted' }, t('seeSketch')) : null,
       n.screenshot ? shot(n.screenshot, n.screenshotOriginal) : null,
@@ -292,7 +298,9 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     const changes = n.previewFinished ? undefined : n.changes;
     const fields = changes?.map(change => {
       const target = n.targets?.[change.target];
-      return editValue(form, change, target?.name || clip(target?.text ?? '', 28));
+      const el = change.property === 'translate' && target && ctx.pageNotes().includes(n)
+        ? ctx.previewTarget(target) : undefined;
+      return editValue(form, change, target?.name || clip(target?.text ?? '', 28), el);
     });
     const save = h('button', { class: 'btn', type: 'submit' }, 'Save changes');
     const cancel = h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'Cancel');

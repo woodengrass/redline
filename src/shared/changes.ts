@@ -20,8 +20,19 @@ export function pickerColour(value: string) {
 }
 
 export function translation(value: string) {
-  const [x = '0px', y = '0px', z = '0px'] = value.trim() === 'none' ? [] : value.trim().split(/\s+/);
-  return [x, y, z];
+  const parts: string[] = [];
+  let depth = 0, part = '';
+  for (const char of value.trim()) {
+    if (char === '(') depth++;
+    if (char === ')') depth--;
+    if (!depth && /\s/.test(char)) {
+      if (part) parts.push(part);
+      part = '';
+    } else part += char;
+  }
+  if (part && part !== 'none') parts.push(part);
+  const [x = '0px', y = '0px', z = '0px'] = parts;
+  return [x, y, z] as const;
 }
 
 function length(value: string) {

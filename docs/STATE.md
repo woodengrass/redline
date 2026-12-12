@@ -17,6 +17,7 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Compound selection and individual part removal, marquee, points/regions, label/pen/arrow/line, draft-preserving retargeting, instruction validation/focus, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
 | Comment, sketch label, reply and held nudge protection; mobile draft focus, app-wide submission, revisions before and after completion, exclusive note editors, zoom refresh and revised captures | `test/e2e/notes.spec.ts`, `test/unit/format.test.ts` |
 | Browser text on repeated labels, colours, changed-target pins, movement summaries, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts`, `notes.spec.ts` |
+| Preview anchors survive source normalization and revisions; edits follow IDs through recycled React nodes, preserve replacement markup, and move by the requested distance from percentage and `calc()` offsets | `test/e2e/notes.spec.ts` |
 | Native colour picker previews the whole selection; closing saves one edit and screenshot before Submit or leaving Edit, and Escape cancels | `test/e2e/review.spec.ts` |
 | Transparent, translucent and mixed colour swatches | `test/e2e/overlay.spec.ts` |
 | Keyboard repeats preview and save on release; queued gestures retain their own positions in screenshots | `test/e2e/overlay.spec.ts` |
@@ -31,4 +32,4 @@ Saved Markdown notes retain unrecognized anchor fields when rewritten, including
 
 Strict application CSP can prevent a same-origin overlay script from running. Absolute HMR URLs explicitly hard-coded in a dev server's config may connect directly to that server. Only local, trusted HTTPS upstream certificates are supported. DOM captures can miss video, cross-origin tiles and WebGL; use tab capture where available. Chromium is the tested browser.
 
-Direct edits replay against DOM locators, not component state. A missing or ambiguous locator after a substantial redesign can require re-selection. Drawings are anchored to document coordinates, so a responsive layout change may move content relative to them. See [review gestures](USAGE.md).
+Direct edits replay against DOM locators, not component state. A pick stays bound to its live element while its recorded identifiers match. When that element is replaced, an ambiguous locator suspends the preview; indistinguishable items may require re-selection. Drawings are anchored to document coordinates, so a responsive layout change may move content relative to them. See [review gestures](USAGE.md).
