@@ -97,6 +97,8 @@ Source: user
 
 Give each visual selection target a browser-only `anchorId`, preserved across gestures, saves, polling, revisions and compaction. For older notes, the note ID and target index supply a page-local key. Bind both to the resolved live node without adding DOM attributes. A connected node without a proven unique ID must still match its original label. A duplicate ID becoming unique does not prove identity; for weak locators, require compatible structure and original or known preview text, with no evidence pointing to a previously seen sibling. Suspend ambiguous previews and retry on mutations. Pins and `note_dom` use the same preview binding.
 
+On reload, a bare saved ID selector records that the ID was unique when picked. An ID that is unique only now cannot take over a structurally anchored edit.
+
 Keep the application's text nodes and descendants attached during a text preview, even for a multi-node replacement. Undo only restores parts still owned by the preview; an element already showing the requested value keeps its own DOM.
 
 Supersedes the connected-anchor cache keyed by serialized locator data: normalization changes that key, and React can reuse a connected node for another item.

@@ -73,7 +73,7 @@ A saved anchor can also change when the server normalizes its source path, and a
 
 ## L68 — Positional locators can undo and reapply their own reorder (2026-12-12)
 
-Pre-`anchorId` notes lost their target as soon as the preview moved it, then found it again after restoring order. Bind legacy targets by note and target index. Connected index-key nodes still need label evidence when IDs are absent, and a formerly duplicated ID cannot identify a replacement on its own. Let `note_dom` use that binding too; a text fallback can otherwise find the unedited twin. `preview.spec.ts` counts writes during a legacy reload, sorts a React list, removes a duplicate through SvelteKit HMR and checks which live button MCP returns.
+Pre-`anchorId` notes lost their target as soon as the preview moved it, then found it again after restoring order. Bind legacy targets by note and target index. Connected index-key nodes still need label evidence when IDs are absent, and a formerly duplicated ID cannot identify a replacement on its own even after reload. Let `note_dom` use that binding too; a text fallback can otherwise find the unedited twin. `preview.spec.ts` counts writes during a legacy reload, sorts a React list, removes a duplicate through SvelteKit HMR and reload, and checks which live button MCP returns.
 
 ## L69 — Framework reconciliation still owns the text nodes (2026-12-12)
 

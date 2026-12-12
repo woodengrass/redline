@@ -1,6 +1,6 @@
 import type { EditProperty, Note, Target } from '../shared/types.ts';
 import { equivalent } from '../shared/changes.ts';
-import { canEditReactDom, clip, describe, matchesAnchor, nameOf, resolvePreview, uniqueAnchor } from './anchor.ts';
+import { canEditReactDom, clip, describe, hadUniqueAnchor, matchesAnchor, nameOf, resolvePreview, uniqueAnchor } from './anchor.ts';
 import type { Ctx } from './context.ts';
 import { settledStyle, withoutTransitions } from './transition.ts';
 
@@ -124,7 +124,8 @@ export function livePreview(ctx: Ctx) {
     const key = anchor(target, noteId, index);
     const bound = key ? bindings.get(key) : undefined;
     const cached = bound?.el.deref();
-    const identified = bound?.strong === false ? undefined : uniqueAnchor(target);
+    const unique = uniqueAnchor(target);
+    const identified = (bound?.strong ?? hadUniqueAnchor(target)) ? unique : undefined;
     if (bound && cached?.isConnected && matchesAnchor(cached, target)) {
       if (identified === cached) return cached;
       // A duplicate identifier is never promoted just because its other users disappear.
@@ -134,6 +135,7 @@ export function livePreview(ctx: Ctx) {
         return cached;
       }
     }
+    if (unique && !identified) return;
     const found = identified ?? resolvePreview(target, key ? knownText.get(key) : undefined,
       el => el === cached || !!bound && (bound.siblings.has(el) || bound.siblingLabels.has(label(el))), originalText);
     if (found && key) bind(key, found, target, found === identified);

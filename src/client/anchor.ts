@@ -393,11 +393,20 @@ function query(selector: string) {
   try { return document.querySelectorAll(selector); } catch { return []; }
 }
 
+function identifierSelectors({ testid, id }: Target): string[] {
+  if (testid) return TESTID_ATTRS.map(a => `[${a}="${cssEsc(testid)}"]`);
+  return id ? [`#${cssEsc(id)}`] : [];
+}
+
+export function hadUniqueAnchor(target: Target): boolean {
+  // A pick only records a bare ID selector when it was unique on the original page.
+  return !target.selector || identifierSelectors(target).includes(target.selector);
+}
+
 export function uniqueAnchor(target: Target): HTMLElement | undefined {
-  const { testid, id } = target;
-  if (!testid && !id) return;
-  const selector = testid ? TESTID_ATTRS.map(a => `[${a}="${cssEsc(testid)}"]`).join(',') : `#${cssEsc(id!)}`;
-  const matches = matching(query(selector), target);
+  const selectors = identifierSelectors(target);
+  if (!selectors.length) return;
+  const matches = matching(query(selectors.join(',')), target);
   if (matches.length === 1) return matches[0];
 }
 
@@ -407,7 +416,7 @@ export function previewLabel(el: HTMLElement, originalText?: (el: HTMLElement) =
 
 /** Mutation placement requires identity or structural evidence; matching text alone is unsafe. */
 export function resolvePreview(target: Target, knownText: ReadonlySet<string> | undefined,
-   excluded: (el: HTMLElement) => boolean, originalText?: (el: HTMLElement) => string | undefined): HTMLElement | undefined {
+  excluded: (el: HTMLElement) => boolean, originalText?: (el: HTMLElement) => string | undefined): HTMLElement | undefined {
   const { selector, xpath, tag, text, name } = target;
   const css = selector ? matching(query(selector), target) : [];
   let path: HTMLElement | undefined;
