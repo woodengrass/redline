@@ -6,7 +6,14 @@ invalid:
   - panel.setAttribute('popover', 'auto')
   - panel.popover = 'auto'
   - button.popoverTargetElement = panel
+  - button.setAttribute('popovertarget', 'panel')
+  - button.popovertarget = 'panel'
+  - button.setAttribute(`popoverTarget`, 'panel')
+  - button.popoverTargetAction = 'hide'
+  - 'const { showPopover: show, hidePopover, togglePopover = fallback } = panel'
+  - panel['showPopover']()
   - panel.matches(':popover-open')
+  - panel.matches(`[popover]`)
   - root.querySelector('[popover]:popover-open')
   - "h('div', { popover: 'auto' })"
 valid:

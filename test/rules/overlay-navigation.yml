@@ -4,7 +4,16 @@ invalid:
   - window.location.reload()
   - location.assign(url)
   - document.location.replace(url)
+  - 'const { location: destination } = window; destination.reload()'
+  - 'const { location } = self; location.hash = hash'
+  - const dest = globalThis['location']; dest.href = next
+  - document.defaultView?.[`location`].reload()
+  - window.location = next
+  - location = next
+  - location.hash = hash
+  - const url = location.href
 valid:
   - work.navigate(url, true)
   - work.reload(revision)
-  - const url = location.href
+  - const url = pageUrl().href
+  - const keyboardFields = ['code', 'location', 'repeat']
