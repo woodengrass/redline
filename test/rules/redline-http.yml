@@ -1,0 +1,10 @@
+id: redline-http
+invalid:
+  - fetch('/__redline/review')
+  - window.fetch(`${API_BASE}/notes`, options)
+  - fetch(API_BASE + '/submit', options)
+  - new EventSource('/__redline/live')
+  - xhr.open('POST', '/__redline/answer')
+valid:
+  - transport.review.answer(questionId, text)
+  - fetch('/images/logo.png')

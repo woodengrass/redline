@@ -1,0 +1,11 @@
+id: tab-storage
+language: TypeScript
+severity: error
+message: "Use draftStore or viewStore: tab state needs consistent identity and cleanup."
+files: ["**/src/**/*.ts"]
+ignores: ["**/src/client/draft-store.ts"]
+rule:
+  any:
+    - kind: identifier
+    - kind: property_identifier
+  regex: ^sessionStorage$

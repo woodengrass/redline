@@ -1,0 +1,16 @@
+id: overlay-navigation
+language: TypeScript
+severity: error
+message: "Use work.navigate() or work.reload(): unfinished work must be settled or preserved first."
+files: ["**/src/client/**/*.ts"]
+ignores: ["**/src/client/work.ts"]
+rule:
+  any:
+    - pattern: location.href = $URL
+    - pattern: $GLOBAL.location.href = $URL
+    - pattern: location.reload($$$ARGS)
+    - pattern: location.assign($$$ARGS)
+    - pattern: location.replace($$$ARGS)
+    - pattern: $GLOBAL.location.reload($$$ARGS)
+    - pattern: $GLOBAL.location.assign($$$ARGS)
+    - pattern: $GLOBAL.location.replace($$$ARGS)

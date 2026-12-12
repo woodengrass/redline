@@ -1,0 +1,7 @@
+id: tab-storage
+invalid:
+  - sessionStorage.getItem(key)
+  - window.sessionStorage.setItem(key, text)
+valid:
+  - draftStore.saveComment(snapshot)
+  - viewStore.write(state)

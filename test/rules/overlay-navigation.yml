@@ -1,0 +1,10 @@
+id: overlay-navigation
+invalid:
+  - location.href = next
+  - window.location.reload()
+  - location.assign(url)
+  - document.location.replace(url)
+valid:
+  - work.navigate(url, true)
+  - work.reload(revision)
+  - const url = location.href

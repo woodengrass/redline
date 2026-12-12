@@ -1,0 +1,19 @@
+id: redline-http
+language: TypeScript
+severity: error
+message: "Use transport: request identities and conflict handling belong at the API boundary."
+files: ["**/src/**/*.ts"]
+ignores: ["**/src/client/transport.ts"]
+rule:
+  any:
+    - pattern: fetch($URL)
+    - pattern: fetch($URL, $$$ARGS)
+    - pattern: $GLOBAL.fetch($URL)
+    - pattern: $GLOBAL.fetch($URL, $$$ARGS)
+    - pattern: new EventSource($URL)
+    - pattern: new EventSource($URL, $$$ARGS)
+    - pattern: $XHR.open($METHOD, $URL)
+    - pattern: $XHR.open($METHOD, $URL, $$$ARGS)
+constraints:
+  URL:
+    regex: '/__redline\b|\bAPI_BASE\b'
