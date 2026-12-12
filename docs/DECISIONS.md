@@ -132,7 +132,7 @@ Only page bindings resolve locator evidence for previews, pins, outlines and liv
 
 Text, inline declarations and sibling order each restore only what they still own. Plan visible text replacements per text node, with descendants claiming shared nodes first. Leave SVG and hidden descendants alone; use pre-preview text for binding labels, including referenced names, while a preview still owns those writes. An unchanged stack makes no further app DOM writes. Movement, resize, revision fields and summaries share transition-free layout probes. Resize converts the drag into CSS dimension changes using the movement projection.
 
-Sibling order tracks the position of moved targets relative to surviving siblings. Added siblings do not take ownership away from a preview. Undo returns the moved elements to surviving original neighbors without moving app-added siblings.
+Sibling order tracks the position of moved targets relative to surviving siblings, both to establish ownership and to detect targets that need restoring. Added siblings do not take ownership away from a preview. Undo returns the moved elements to surviving original neighbors and replays the remaining edits without moving app-added siblings.
 
 Read-only comments use `b7c6270`’s saved locators and lookup inside page bindings. On-page saves describe the element at save time using its displayed text. Pins and outlines share main’s 1.5-second per-page locator cache; `note_dom` resolves the saved locator on each request. Comments never bind to a picked or resolved node or add fallback matching. Strict edit resolution still governs DOM mutations.
 
@@ -144,6 +144,8 @@ Pin placement hit-tests candidate positions near visible anchors. Ordinary page 
 
 ## D95 — Serialize shared-store writes across local processes (2026-12-12)
 
-Publish a nonempty lock directory and its unique PID-bearing owner in one rename. A process reaps only a confirmed dead owner, never an old but live lock. Removing an empty lock cannot remove a successor's nonempty lock. Stage page, index and asset writes under the owner on the same filesystem and rename each complete file into place. No separate service or runtime dependency.
+Publish a nonempty lock directory and its unique PID-bearing owner in one rename. A process reaps only a confirmed dead owner; after acquiring the lock it also removes candidates of dead waiters. Removing an empty lock cannot remove a successor's nonempty lock. Stage page, index and asset writes under the owner on the same filesystem, preserve the destination's existing permission bits and rename each complete file into place. No separate service or runtime dependency.
 
-Keep the in-process queue, but don't take the filesystem lock on polls or MCP reads. Each read sees complete files; the snapshot hashes the bytes and metadata of the same open file. A page and the generated index can briefly be at different versions. Hand edits and proxies on other hosts aren't participants in the lock.
+Keep the in-process queue, but don't take the filesystem lock on polls or MCP reads. Each read sees complete files; the snapshot hashes the bytes and metadata of the same open file. A page and the generated index can be at different versions after an interrupted write. An identical create retry regenerates the index under the same lock. Hand edits and proxies on other hosts aren't participants in the lock.
+
+The UUID distinguishes lock paths, not process lifetimes. A recycled live PID prevents cleanup; no process-start identity is checked. A later acquisition can reap a stale candidate once the PID is absent; a stale holder with a live PID can make an acquisition time out. Windows behavior for directory-lock and file-replacement renames is unverified; there is no Windows-specific fallback.

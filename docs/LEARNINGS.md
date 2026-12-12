@@ -133,11 +133,11 @@ On scroll, unambiguous pin positions can translate with their anchors. Run previ
 
 ## L80 — A failed redo response can hide a committed note (2026-12-12)
 
-Retry with the same prepared request, including its capture. Check the ID across pages before writing assets. The saved creation fingerprint stays stable across discussion and instruction edits, independent of the revision token. `mcp.test.ts` covers identical replay and conflicts in content, page or capture.
+Retry with the same prepared request, including its capture. Check the ID across pages before writing assets. The saved creation fingerprint stays stable across discussion and instruction edits, independent of the revision token. `mcp.test.ts` covers identical replay and conflicts in content, page or capture. `store-process.test.ts` interrupts the index replacement and checks that an identical retry rebuilds it without duplicating the committed note.
 
 ## L81 — Separate MCP processes can acknowledge writes that overwrite one another (2026-12-12)
 
-The JavaScript queue only orders work within one process. Keep the read, mutation and index rebuild inside the shared lock (D95). A separate `stat(path)` can describe a replacement rather than the bytes just read; use the same file handle for both. `store-process.test.ts` races writers on one page, polls while they write and kills a lock holder to exercise recovery.
+The JavaScript queue only orders work within one process. Keep the read, mutation and index rebuild inside the shared lock (D95). A separate `stat(path)` can describe a replacement rather than the bytes just read; use the same file handle for both. Replacing a file publishes the staged inode and its mode, so copy the destination's permission bits before rename. A killed waiter cannot remove its own candidate; the next lock holder can reap it after confirming its PID is gone. `store-process.test.ts` races writers, polls during writes, checks the replacement mode and kills both a holder and a waiter.
 
 ## L82 — A sketch is in progress before its first shape is committed (2026-12-12)
 
@@ -153,4 +153,4 @@ Adding the raw pointer delta to the CSS size made a 30px drag grow a 1.5× scale
 
 ## L85 — A new app sibling is not a new baseline for Undo (2026-12-12)
 
-Comparing the whole child list invalidated an order preview when the app appended an unrelated sibling. Keep the original neighbors for targets that still have their previewed position relative to surviving siblings, and move only edit targets. `preview.spec.ts` appends a fourth sibling, checks that replay stays quiet, and undoes the moved first sibling.
+Comparing the whole child list invalidated an order preview when the app appended an unrelated sibling. Keep the original neighbors for targets that still have their previewed position relative to surviving siblings, and move only edit targets. A target can also end up at its original index after two reorders while crossing other siblings. Use relative order both to detect preview ownership and to decide what to restore. `preview.spec.ts` checks both Undo steps in a stack, and separately appends a fourth sibling and checks that replay stays quiet before Undo.
