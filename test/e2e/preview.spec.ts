@@ -264,6 +264,102 @@ test('a comment follows the remaining Publish button when HMR removes its twin',
   });
 });
 
+async function expectPinOn(page: Page, target: Locator) {
+  const pin = ui(page, '.pin');
+  await expect(pin).toHaveText('1');
+  await pin.hover();
+  const outline = ui(page, '.hl');
+  await expect(outline).toBeVisible();
+  const box = (await target.boundingBox())!;
+  const highlight = (await outline.boundingBox())!;
+  expect(highlight.x + 2).toBeCloseTo(box.x, 0);
+  expect(highlight.y + 2).toBeCloseTo(box.y, 0);
+}
+
+for (const keys of ['index', 'stable']) {
+  test(`a comment follows Alice when a React list with ${keys} keys reverses${keys === 'stable' ? ' and reloads' : ''}`, async ({ page }) => {
+    await withClient(async client => {
+      const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.react.url } });
+      const { url } = opened.structuredContent as { url: string };
+      await page.goto(new URL(`?keys=${keys}`, url).href);
+      await ui(page, '.launcher').click();
+      const contacts = page.getByRole('region', { name: 'Contacts' });
+      const list = contacts.getByRole('list');
+      const alice = list.getByRole('button', { name: 'Message Alice' });
+      await alice.scrollIntoViewIfNeeded();
+      const first = (await alice.elementHandle())!;
+      const note = await comment(page, alice, 'Clarify how to contact Alice');
+      await expect(ui(page, '.pin')).toHaveCount(1);
+      await page.keyboard.press('Alt+Shift+KeyR');
+      await contacts.getByRole('button', { name: 'Reverse contacts' }).click();
+      await expect(list.getByRole('button')).toHaveText(['Message Clara', 'Message Bob', 'Message Alice']);
+      expect(await first.textContent()).toBe(keys === 'index' ? 'Message Clara' : 'Message Alice');
+      if (keys === 'stable') await page.reload();
+      const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
+      expect(dom.content).toMatchObject([{ text: expect.stringContaining('"text": "Message Alice"') }]);
+      await expectPinOn(page, alice);
+    });
+  });
+}
+
+test('a comment follows its heading when sections are reordered and replaced', async ({ page }) => {
+  await textFixture(page, '<section><h2>Billing details</h2></section><section><h2>Shipping details</h2></section>');
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await page.goto((opened.structuredContent as { url: string }).url);
+    await ui(page, '.launcher').click();
+    const heading = page.getByRole('heading', { name: 'Billing details' });
+    const note = await comment(page, heading, 'Clarify the billing details');
+    await expect(ui(page, '.pin')).toHaveCount(1);
+    const sections = page.locator('#text-fixture > section');
+    await sections.first().evaluate(el => { el.replaceWith(el.cloneNode(true)); });
+    await sections.last().evaluate(el => { el.parentElement!.prepend(el); });
+    await expect(sections.locator('h2')).toHaveText(['Shipping details', 'Billing details']);
+    const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
+    expect(dom.content).toMatchObject([{ text: expect.stringContaining('"text": "Billing details"') }]);
+    await expectPinOn(page, heading);
+  });
+});
+
+test('a comment follows a recreated Publish button past the twin left in its old container', async ({ page }) => {
+  await textFixture(page, '<div id="publish-earlier"></div><div id="publish-later"><button class="publish-a">Publish</button> <button class="publish-b">Publish</button></div>');
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await page.goto((opened.structuredContent as { url: string }).url);
+    await ui(page, '.launcher').click();
+    const button = page.locator('.publish-b');
+    const note = await comment(page, button, 'Clarify the second Publish action');
+    await expect(ui(page, '.pin')).toHaveCount(1);
+    await button.evaluate(el => {
+      document.querySelector('#publish-earlier')!.append(el.cloneNode(true));
+      el.remove();
+    });
+    await expect(page.locator('#publish-later button')).toHaveClass('publish-a');
+    const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
+    expect(dom.content).toMatchObject([{ text: expect.stringContaining('"element": "button.publish-b"') }]);
+    await expectPinOn(page, button);
+  });
+});
+
+test('a renamed button does not override the saved label now shown by its sibling', async ({ page }) => {
+  await textFixture(page, '<div><button>Archive</button> <button>Delete</button></div>');
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await page.goto((opened.structuredContent as { url: string }).url);
+    await ui(page, '.launcher').click();
+    const buttons = page.locator('#text-fixture button');
+    const note = await comment(page, buttons.first(), 'Clarify what Archive does');
+    await expect(ui(page, '.pin')).toHaveCount(1);
+    await buttons.first().evaluate(el => {
+      el.textContent = 'File away';
+      el.nextElementSibling!.textContent = 'Archive';
+    });
+    const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
+    expect(dom.content).toMatchObject([{ text: expect.stringMatching(/"index": 1[\s\S]*"text": "Archive"/) }]);
+    await expectPinOn(page, buttons.last());
+  });
+});
+
 test('a legacy positional reorder replays once on reload and leaves the page usable', async ({ page }) => {
   await withClient(async (client, dir) => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });

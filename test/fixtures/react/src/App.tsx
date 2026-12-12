@@ -13,6 +13,9 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 export function App() {
   const [n, setN] = useState(0);
   const [reversed, setReversed] = useState(false);
+  const [contactsReversed, setContactsReversed] = useState(() => sessionStorage.getItem('contacts-reversed') === 'true');
+  const contacts = contactsReversed ? ['Clara', 'Bob', 'Alice'] : ['Alice', 'Bob', 'Clara'];
+  const stableKeys = new URLSearchParams(location.search).get('keys') === 'stable';
   return (
     <main>
       <h1>React fixture</h1>
@@ -28,6 +31,15 @@ export function App() {
       <section aria-label="Choices without IDs">
         {(reversed ? ['B', 'A'] : ['A', 'B']).map((choice, index) =>
           <button key={index}>Choose {choice}</button>)}
+      </section>
+      <section aria-label="Contacts">
+        <button onClick={() => {
+          sessionStorage.setItem('contacts-reversed', String(!contactsReversed));
+          setContactsReversed(!contactsReversed);
+        }}>Reverse contacts</button>
+        <ul>
+          {contacts.map((contact, index) => <li key={stableKeys ? contact : index}><button>Message {contact}</button></li>)}
+        </ul>
       </section>
     </main>
   );
