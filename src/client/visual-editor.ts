@@ -49,6 +49,7 @@ export function visualEditor(ctx: Ctx) {
   const supportsOpen = CSS.supports('selector(input:open)');
   let colour: ColourAdjustment | undefined;
   let colourFrame = 0;
+  let colourSample: CanvasRenderingContext2D | null | undefined;
   let redo: Note[] = [];
   const key = () => `redline:selection:${ctx.app}:${ctx.page}`;
   const persist = () => sessionStorage.setItem(key(), JSON.stringify({ ...selection, suspended }));
@@ -70,6 +71,29 @@ export function visualEditor(ctx: Ctx) {
       seen.set(name, number);
       return `${name} ${number}`;
     });
+  }
+
+  function swatch(values: string[]) {
+    const value = values[0];
+    if (values.some(other => other !== value)) return { status: 'Mixed' };
+    const rgb = value.match(/^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/);
+    let rgba = rgb ? [...rgb.slice(1, 4).map(Number), Number(rgb[4] ?? 1)] : undefined;
+    if (!rgba) {
+      if (colourSample === undefined) {
+        const canvas = h('canvas', { width: 1, height: 1 });
+        colourSample = canvas.getContext('2d', { willReadFrequently: true });
+      }
+      if (!colourSample) return { status: 'Current colour', value };
+      colourSample.clearRect(0, 0, 1, 1);
+      colourSample.fillStyle = value;
+      colourSample.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = colourSample.getImageData(0, 0, 1, 1).data;
+      rgba = [r, g, b, a / 255];
+    }
+    const alpha = rgba[3];
+    if (alpha === 0) return { status: 'Transparent' };
+    const hex = '#' + rgba.slice(0, 3).map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('');
+    return alpha < 1 ? { hex, status: `${Math.round(alpha * 100)}% opacity`, value } : { hex };
   }
 
   function draw(temporary?: Rect | Drawing) {
@@ -115,9 +139,9 @@ export function visualEditor(ctx: Ctx) {
   function render() {
     if (!active || colour) return;
     watchLayout(selection.targets.length > 0);
-    const selected = nodes().find(el => el !== null);
-    if (selected && !picker.querySelector('[value=Reorder]')) picker.append(option('Reorder'));
-    if (!selected) picker.querySelector('[value=Reorder]')?.remove();
+    const selected = nodes().filter(el => el !== null);
+    if (selected.length && !picker.querySelector('[value=Reorder]')) picker.append(option('Reorder'));
+    if (!selected.length) picker.querySelector('[value=Reorder]')?.remove();
     parts.replaceChildren(h('option', {}, `${count()} selected`));
     for (const name of partNames())
       parts.append(h('option', {}, `Remove: ${name}`));
@@ -127,19 +151,21 @@ export function visualEditor(ctx: Ctx) {
     saveButton.textContent = selection.id ? 'Update note' : 'Save';
     syncSaveButton();
     controls.replaceChildren();
-    if (selected && !selection.id) {
+    if (selected.length && !selection.id) {
       for (const [name, property] of [['Text colour', 'color'], ['Background', 'background-color']] as const) {
-        const input = h('input', { type: 'color', 'aria-label': name });
+        const { hex, status, value } = swatch(selected.map(el => currentValue(el, property)));
+        const input = h('input', { type: 'color', 'aria-label': name, 'aria-description': status });
         input.disabled = saving;
-        const rgb = currentValue(selected, property).match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-        if (rgb) input.defaultValue = '#' + rgb.slice(1).map(v => Number(v).toString(16).padStart(2, '0')).join('');
+        input.defaultValue = hex ?? '#808080';
         input.oninput = () => updateColour(input, name, property, false);
         input.onchange = () => updateColour(input, name, property, true);
         input.onblur = () => {
           // Browsers without a detectable open state may blur without a final change.
           if (colour?.input === input && !colourFrame) clearColour();
         };
-        controls.append(h('label', {}, input, name));
+        const chip = status ? h('span', { class: 'edit-colour-chip' }, input,
+          h('span', { style: value ? `background-color:${value}` : undefined })) : input;
+        controls.append(h('label', { class: 'edit-colour' }, chip, h('span', {}, name, status && h('small', {}, status))));
       }
     }
     if (count() || selection.id) {

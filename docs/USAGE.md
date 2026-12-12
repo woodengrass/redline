@@ -20,7 +20,7 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 | Double-click a selected element, type, Enter | Replace its text. Escape cancels the replacement. |
 | Drag a selected element; arrow keys; Shift+arrow | Move the selection; nudge 1 px or 10 px. |
 | Drag the corner square | Resize the selection. |
-| **Text colour**, **Background** | Preview the colour on all selected elements as you adjust it. Close the picker to save one edit. Escape cancels without leaving Edit mode; returning to the starting colour also saves nothing. |
+| **Text colour**, **Background** | Swatches indicate transparent, partially opaque and mixed colours. Adjust the picker to preview a new colour on all selected elements; close it to save one edit. Escape cancels without leaving Edit mode, and opening and closing without adjusting saves nothing. |
 | Delete | Remove selected elements. |
 | **Reorder**, drag to a sibling | Move selected siblings together before/after the drop target. |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y on the canvas | Undo or redo a live edit; ordinary typing keeps the field's native undo. |

@@ -29,7 +29,13 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .edit-row + .edit-row:not(:empty) { margin-top:4px; }
 .edit-menu input, .edit-menu select { min-width:0; max-width:165px; font:inherit; }
 .edit-menu input[type=color] { width:25px; height:20px; vertical-align:middle; padding:0; }
-.edit-menu label { font-size:11px; }
+.edit-colour { display:inline-flex; align-items:center; gap:3px; font-size:11px; line-height:1.2; }
+.edit-colour small { display:block; color:var(--fg-2); }
+.edit-colour-chip { position:relative; flex:none; border-radius:3px; outline:1px solid var(--line);
+  background:repeating-conic-gradient(#ddd 0% 25%, #888 0% 50%) 0 0 / 10px 10px; }
+.edit-colour-chip > span { position:absolute; inset:0; border-radius:inherit; pointer-events:none; }
+.edit-colour-chip > input { opacity:0; }
+.edit-colour-chip:focus-within { outline:2px solid var(--ink); }
 .revise-edit label { display:block; margin:5px 0; }
 .revise-edit input[type=number] { width:75px; }
 .resize-handle { position:fixed; pointer-events:auto; width:14px; height:14px; background:var(--ink); border:2px solid white; cursor:nwse-resize; touch-action:none; }
