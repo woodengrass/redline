@@ -174,6 +174,8 @@ test('saving live text keeps the first of two identical buttons edited', async (
     await expect(buttons).toHaveText(['Release', 'Publish']);
     await recorded(page, () => page.keyboard.press('Enter'));
     expect(await buttons.allTextContents()).toEqual(['Release', 'Publish']);
+    await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await expect(buttons.first()).toHaveCSS('translate', '1px', { timeout: 1000 });
   });
 });
 
