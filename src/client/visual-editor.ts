@@ -154,26 +154,27 @@ export function visualEditor(ctx: Ctx) {
       clamp(x, view.left + edge, view.right - w - edge),
       clamp(y, view.top + edge, view.bottom - h - edge),
     ];
-    const adjacent = (r: DOMRect): Point[] => [
-      [r.left, r.top - h - gap], [r.left, r.bottom + gap],
+    const adjacent = (r: DOMRect, x = r.left): Point[] => [
+      [x, r.top - h - gap], [x, r.bottom + gap],
       [r.right + gap, r.top], [r.left - w - gap, r.top],
     ];
     const obstacles = [bar, panel, handle.getBoundingClientRect()].filter(r => r.width && r.height);
-    const visible = bounds.filter(r => overlaps(view, r));
-    let selected: DOMRect | undefined;
-    if (visible.length) {
-      const left = Math.max(view.left, Math.min(...visible.map(r => r.left)));
-      const top = Math.max(view.top, Math.min(...visible.map(r => r.top)));
-      selected = new DOMRect(left, top,
-        Math.min(view.right, Math.max(...visible.map(r => r.right))) - left,
-        Math.min(view.bottom, Math.max(...visible.map(r => r.bottom))) - top);
-    }
     const clear = ([x, y]: Point, avoid: DOMRect[]) => {
       const rect = new DOMRect(x, y, w, h);
       return avoid.every(r => !overlaps(rect, r));
     };
+    const visible = bounds.filter(r => overlaps(view, r));
+    let context: Point | undefined;
+    if (visible.length) {
+      const left = Math.max(view.left, Math.min(...visible.map(r => r.left)));
+      const top = Math.max(view.top, Math.min(...visible.map(r => r.top)));
+      const selected = new DOMRect(left, top,
+        Math.min(view.right, Math.max(...visible.map(r => r.right))) - left,
+        Math.min(view.bottom, Math.max(...visible.map(r => r.bottom))) - top);
+      const x = selected.left + Math.max(0, (selected.width - w) / 2);
+      context = adjacent(selected, x).map(keepOnScreen).find(pos => clear(pos, [...obstacles, selected]));
+    }
     const manual = selection.menuPosition && keepOnScreen(selection.menuPosition);
-    const context = selected && adjacent(selected).map(keepOnScreen).find(pos => clear(pos, [...obstacles, selected!]));
     const dock = [...adjacent(bar), [panel.left - w - gap, bar.top - h - gap],
       [view.left + edge, bar.top - h - gap], [view.left + edge, view.top + edge]] as Point[];
     const [x, y] = (manual && clear(manual, obstacles) ? manual : undefined)
