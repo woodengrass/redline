@@ -113,12 +113,12 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
   let pickerId: string | undefined;
   let pickerContent = '';
   let placement: Placement | undefined;
-  let targets: { note: Note; element: Element | null }[] = [];
+  let targets: { note: Note; element?: Element | null }[] = [];
   let bindingRevision = -1;
   let bindingPage: string | undefined;
   let size = 0;
   function targetOf(n: Note) {
-    return ctx.bindings.resolve(ctx.bindings.ref(n)) ?? null;
+    return ctx.bindings.resolve(ctx.bindings.ref(n), 'pin') ?? null;
   }
 
   function openNote(id: string) {
@@ -194,7 +194,9 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
     if (mode === 'refresh' || bindingRevision !== ctx.bindings.revision || bindingPage !== ctx.page) {
       const show = state.open || config.launcher;
       const list = show ? ctx.pageNotes().filter(n => !n.whole && n.target && (!n.done || state.showDone)) : [];
-      targets = list.map(note => ({ note, element: targetOf(note) }));
+      targets = list.map(note => ({
+        note, element: ctx.bindings.ref(note)?.readOnlyComment ? undefined : targetOf(note),
+      }));
       bindingRevision = ctx.bindings.revision;
       bindingPage = ctx.page;
       placement = undefined;
@@ -202,7 +204,8 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
     if (mode !== 'scroll' || !placement)
       size = targets.length ? Number.parseFloat(getComputedStyle(el.pins).getPropertyValue('--pin-size')) : 0;
     const anchors: Anchor[] = [];
-    for (const { note, element } of targets) {
+    for (const { note, element: snapshot } of targets) {
+      const element = snapshot === undefined ? targetOf(note) : snapshot;
       if (!element?.isConnected) continue;
       const r = element.getBoundingClientRect();
       if ((!r.width && !r.height) || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;

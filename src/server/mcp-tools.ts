@@ -54,9 +54,9 @@ export function liveTools(o: { url: string; live: LiveHub; notes: () => Promise<
           const id = String(args.id ?? '');
           const n = (await o.notes()).find(x => x.id === id);
           if (!n) throw new ToolError(`no note with id ${id}`);
-          const target = n.targets?.[0] ?? n.target;
-          if (!target) return text(`Note ${id} has no element (a page note).`);
           const readOnlyComment = n.type === 'comment' && !n.changes?.length;
+          const target = readOnlyComment ? n.target : n.targets?.[0] ?? n.target;
+          if (!target) return text(`Note ${id} has no element (a page note).`);
           const tabs = await o.live.ask({ kind: 'dom', target, noteId: id, index: 0, readOnlyComment }, (x: LivePage) => x.page === n.page);
           if (!tabs.length) return text(`No open tab shows the note's page (${n.page}). ${o.live.pages().length ? `Open tabs: ${o.live.pages().map(x => x.path).join(', ')}.` : NO_TAB}`);
           const t = tabs.find(x => !(x.data as { missing?: boolean })?.missing) ?? tabs[0];

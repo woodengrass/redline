@@ -117,12 +117,16 @@ Hit-test the candidate positions around visible pins instead of reading every co
 
 Chromium can consume Escape keydown and close before Redline sees keyup. When the native picker resets first, it reports the initial swatch; for a transparent selection this is grey. Commit only once a click, Enter or explicit work transition accepts the choice (D84). `review.spec.ts` lets rendering observe the close before releasing Escape and also exercises the trusted native reset on a transparent target.
 
-## L78 — A fresh comment is a pick, even when the page is previewing an edit (2026-12-12)
+## L78 — A comment uses the saved locator even if the original node survives (2026-12-12)
 
-Keep the original connected pick while its D94 binding still validates. Save the displayed text as comment locator evidence so a reload can find the text a reviewer saw even when it came from a preview.
+Three additions to main’s (`b7c6270`) comment resolution failed:
 
-Relaxing edit resolution for comments failed twice: agreeing positions for duplicates still lost the comment after source adoption or HMR removed a twin; accepting agreeing positions with no compatible siblings or a sole peer at a vanished index instead targeted Clara after an Alice list reversal, the wrong heading after section reorder, and Publish A after Publish B moved containers. Use main’s (`b7c6270`) comment lookup inside page bindings: CSS and XPath positions often agree on the same stale slot, and the remaining peer need not be the intended element. `preview.spec.ts` checks pins and stdio `note_dom` through these changes.
+- Accepting agreeing CSS and XPath positions for duplicates still lost comments when source adopted previewed text or HMR removed a twin. Both locators can keep pointing to the same stale slot.
+- Accepting agreeing positions for a lone candidate, or a sole peer at a vanished index, selected Clara after a list reversal, the wrong heading after section reorder, or Publish A after Publish B moved. The last candidate need not be the intended one.
+- Keeping a connected, validated pick ahead of main’s lookup selected Clara when React reused a row with identical labels and stable parent IDs, a detached original row was recycled, or an original button regained its label under another parent. Node identity and label alone cannot distinguish those cases.
+
+`preview.spec.ts` checks pins, outlines and stdio `note_dom` against main’s observed results. Main already handles previewed headings and a second identical Publish button across reload.
 
 ## L79 — A scroll frame need not rebind targets or hit-test their neighbors (2026-12-12)
 
-On scroll, unambiguous pin positions can translate with their anchors. Run the preview reconciliation before building the pin snapshot so the first scroll frame can reuse it too. `pins.spec.ts` counts hit tests and locator queries during real scrolling over dense sibling and offscreen controls; `accessibility.spec.ts` still checks that sampled placement keeps Delete clear at 320px.
+On scroll, unambiguous pin positions can translate with their anchors. Run preview reconciliation before building the edit-pin snapshot so the first scroll frame can reuse it too; comment pins use main’s short locator cache. `pins.spec.ts` counts hit tests and locator queries during real scrolling over dense sibling and offscreen controls; `accessibility.spec.ts` still checks that sampled placement keeps Delete clear at 320px.

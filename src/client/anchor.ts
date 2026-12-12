@@ -56,12 +56,12 @@ export function selectorFor(el: Element): string {
   return parts.join(' > ');
 }
 
-export function xpathFor(el: Element): string {
+export function xpathFor(el: Element, namespaced = false): string {
   const segs: string[] = [];
   for (let cur: Element | null = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
     const tag = cur.localName;
     const sibs = cur.parentElement ? Array.from(cur.parentElement.children).filter(c => c.localName === tag) : [cur];
-    const step = cur instanceof HTMLElement ? tag : `*[local-name()="${tag}"]`;
+    const step = namespaced && !(cur instanceof HTMLElement) ? `*[local-name()="${tag}"]` : tag;
     segs.unshift(sibs.length > 1 ? `${step}[${sibs.indexOf(cur) + 1}]` : step);
   }
   return '/' + segs.join('/');
@@ -336,7 +336,7 @@ export function labelFor(el: Element): string {
   return s;
 }
 
-export function describe(el: Element, clickX?: number, clickY?: number): Target {
+export function describe(el: Element, clickX?: number, clickY?: number, namespacedXPath = false): Target {
   const r = el.getBoundingClientRect();
   const tid = testIdOf(el);
   const info = sourceInfo(el);
@@ -344,7 +344,7 @@ export function describe(el: Element, clickX?: number, clickY?: number): Target 
     selector: selectorFor(el),
     testid: tid?.value,
     id: el.id && stableId(el.id) ? el.id : undefined,
-    xpath: xpathFor(el),
+    xpath: xpathFor(el, namespacedXPath),
     tag: el.localName,
     text: clip((el as HTMLElement).innerText ?? el.textContent, 80) || undefined,
     role: roleOf(el),
@@ -443,6 +443,7 @@ export function createBindings(pageNow: () => string, originalText: OriginalText
   let revision = 0;
   const references = new WeakMap<Note, TargetRef[]>();
   function reference(target: Target, noteId: string, index: number, readOnlyComment = false): TargetRef {
+    if (readOnlyComment) return { target, key: noteId, readOnlyComment };
     const { anchorId, selector, xpath, tag, testid, id, text, name } = target;
     // A surviving legacy target can move to a different index during compaction.
     const legacyKey = selector || xpath || testid || id
@@ -453,8 +454,10 @@ export function createBindings(pageNow: () => string, originalText: OriginalText
   function ref(note: Note, index = 0) {
     let refs = references.get(note);
     if (!refs) {
-      const targets = note.targets ?? (note.target ? [note.target] : []);
-      refs = targets.map((target, i) => reference(target, note.id, i, note.type === 'comment' && !note.changes?.length));
+      const readOnlyComment = note.type === 'comment' && !note.changes?.length;
+      const primary = note.target ? [note.target] : [];
+      const targets = readOnlyComment ? primary : note.targets ?? primary;
+      refs = targets.map((target, i) => reference(target, note.id, i, readOnlyComment));
       references.set(note, refs);
     }
     return refs[index];
@@ -468,6 +471,8 @@ export function createBindings(pageNow: () => string, originalText: OriginalText
   };
   const bindings = new Map<string, Binding>();
   const knownText = new Map<string, Set<string>>();
+  const commentPins = new Map<string, { el: Element | undefined; at: number }>();
+  let commentPinPage = page;
   const originalName = (el: Element) => nameOf(el, label => originalText(label) ?? label.textContent);
   const label = (el: Element) => JSON.stringify([clip(originalText(el) ?? el.textContent, 80), originalName(el)]);
   function syncPage() {
@@ -487,14 +492,12 @@ export function createBindings(pageNow: () => string, originalText: OriginalText
     bindings.set(key, binding);
     rememberSiblings(binding, el, target);
   }
-  function pick(el: Element, x?: number, y?: number, kind: 'edit' | 'comment' = 'edit') {
+  function pick(el: Element, x?: number, y?: number) {
     syncPage();
-    const target = describe(el, x, y);
-    if (kind === 'edit') {
-      const original = originalText(el, true);
-      if (original !== undefined) target.text = clip(original, 80) || undefined;
-      target.name = originalName(el);
-    }
+    const target = describe(el, x, y, true);
+    const original = originalText(el, true);
+    if (original !== undefined) target.text = clip(original, 80) || undefined;
+    target.name = originalName(el);
     target.anchorId = crypto.randomUUID();
     bind(target.anchorId, el, target, uniqueAnchor(target) === el);
     return target;
@@ -520,9 +523,20 @@ export function createBindings(pageNow: () => string, originalText: OriginalText
     }
     if (t.selector) { const el = q(t.selector); if (tagOk(el)) return el; }
   }
-  function resolve(ref: TargetRef | undefined) {
+  function resolve(ref: TargetRef | undefined, view?: 'pin') {
     if (!ref) return;
     const { target, key, readOnlyComment } = ref;
+    if (readOnlyComment) {
+      if (view !== 'pin') return resolveComment(target);
+      // Main shares a short locator cache between pins and their outlines. Live queries read afresh.
+      const currentPage = pageNow();
+      if (commentPinPage !== currentPage) { commentPins.clear(); commentPinPage = currentPage; }
+      const cached = commentPins.get(key);
+      if (cached && (!cached.el || cached.el.isConnected) && Date.now() - cached.at < 1500) return cached.el;
+      const found = resolveComment(target);
+      commentPins.set(key, { el: found, at: Date.now() });
+      return found;
+    }
     syncPage();
     const bound = bindings.get(key);
     const cached = bound?.el.deref();
@@ -537,8 +551,6 @@ export function createBindings(pageNow: () => string, originalText: OriginalText
         return cached;
       }
     }
-    // Only the original pick can bypass comment lookup; never bind its fallback result.
-    if (readOnlyComment) return resolveComment(target);
     if (unique && !identified) return;
     const found = identified ?? resolveLocator(target, knownText.get(key),
       el => el === cached || !!bound && (bound.siblings.has(el) || bound.siblingLabels.has(label(el))),

@@ -57,7 +57,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
   }
 
   function openDraft(d: Draft) {
-    if (d.type === 'comment' && d.el && !d.target) d.target = ctx.bindings.pick(d.el, d.x, d.y, 'comment');
+    if (d.type === 'comment' && d.el && !d.target) d.target = describe(d.el, d.x, d.y);
     ctx.draft = d;
     renderPop();
     ctx.renderBar();
@@ -87,7 +87,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
   }
 
   function retarget(d: Draft, target: Element | null) {
-    d.el = target; d.target = target ? ctx.bindings.pick(target, d.x, d.y, 'comment') : undefined; d.whole = !target;
+    d.el = target; d.target = target ? describe(target, d.x, d.y) : undefined; d.whole = !target;
     const pop = popLayer.querySelector('.pop')!;
     pop.querySelector('header')!.replaceWith(popHeader(d, targetLabel(d)));
     highlight(d);
@@ -232,7 +232,7 @@ async function buildRequest(ctx: Ctx, d: Draft, body: string, wantShot: boolean)
   const canCapture = () => d.type !== 'comment' || onOrigin(d) && (!d.target || !!d.el?.isConnected);
   if (wantShot && canCapture() && ctx.store.get('tabcapture', '0') === '1' && !tabCaptureActive() && !inFrame()) await startTabCapture();
   const el = d.whole ? null : d.el ?? null;
-  const target = d.type === 'comment' || !el ? d.target : describe(el, d.x, d.y);
+  const target = el && (d.type !== 'comment' || d.origin.page === ctx.page) ? describe(el, d.x, d.y) : d.target;
   if (target && d.type === 'sketch' && d.sketch) {
     // pin at the sketch's top-right corner, relative to the anchor element
     const b = bboxOf(d.sketch.shapes)!, r = el!.getBoundingClientRect();
