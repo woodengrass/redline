@@ -10,7 +10,7 @@ import { CSS } from './styles.ts';
 import { transport, noteCommands, NoteRequestError, type LiveConnection, type LiveQuery } from './transport.ts';
 import { gatedFeed } from './feed.ts';
 import { answer } from './live.ts';
-import { ICON, type Ctx, type Layers, type Mode, type ViewState } from './context.ts';
+import { ICON, type Ctx, type Layers, type Mode, type UiParts, type ViewState } from './context.ts';
 import type { OverlayConfig } from './options.ts';
 import { translator, type Translate } from './strings.ts';
 import { toastPart } from './toast.ts';
@@ -24,6 +24,8 @@ import { sketchPart } from './sketch-tools.ts';
 import { dragPart } from './drag.ts';
 import { installInput } from './input.ts';
 import { visualEditor } from './visual-editor.ts';
+import { draftStore } from './draft-store.ts';
+import { createWork } from './work.ts';
 
 const DEFAULTS: OverlayConfig = { hotkey: 'alt+shift+r', launcher: true, draggable: true, dir: '.redline' };
 
@@ -42,7 +44,9 @@ export async function mount() {
   const store = storage(ns);
   life.add(stopTabCapture);
 
-  const state = store.session<ViewState>({ open: false, mode: 'idle', panel: false, scope: 'page', showDone: false });
+  const app = config.app ?? '';
+  const drafts = draftStore(ns, app);
+  const state: ViewState = { open: false, mode: 'idle', panel: false, scope: 'page', showDone: false, ...drafts.viewStore.read() };
   // Resume only modes whose state survives a reload.
   if (!['idle', 'text', 'comment', 'edit'].includes(state.mode)) state.mode = 'idle';
 
@@ -52,19 +56,23 @@ export async function mount() {
   ui.append(el.hl, el.hlLabel, el.pins, el.launcher, el.bar, el.panel, el.popLayer, el.tip, el.toast);
   el.launcher.addEventListener('click', () => ctx.setOpen(true));
 
-  // Filled in below: core actions here, the rest by each part.
-  const ctx = {
+  const work = createWork(app, drafts, (...args) => ctx.toast(...args), () => ctx.busy, () => ctx.page);
+  const base = {
     config, transport, store, life, shield, host, shadow, ui, el,
-    app: config.app ?? '',
+    app, work, draftStore: drafts,
     errors, t, ns,
-    shoot: mark => builtInShot(host, mark),
+    shoot: (mark: Parameters<Ctx['shoot']>[0]) => builtInShot(host, mark),
     state, savedNotes: [] as StoredNote[], version: '', draft: null, page: keyNow(), focusId: null, busy: false,
-    persist: () => store.saveSession({ open: state.open, mode: state.mode, panel: state.panel, scope: state.scope, showDone: state.showDone }),
-  } as Partial<Ctx> as Ctx;
+    persist: () => drafts.viewStore.write(state),
+  };
 
-  Object.assign(ctx, core(ctx, keyNow));
-  Object.assign(ctx, toastPart(ctx), reviewPart(ctx), barPart(ctx), pinsPart(ctx), panelPart(ctx), draftPart(ctx), textPart(ctx), sketchPart(ctx), dragPart(ctx));
-  Object.assign(ctx, visualEditor(ctx));
+  const services = core(() => ctx, keyNow, state, config);
+  const ctx: Ctx = Object.assign(base, services, {} as UiParts);
+  const parts = {
+    ...toastPart(ctx), ...reviewPart(ctx), ...barPart(ctx), ...pinsPart(ctx), ...draftPart(ctx),
+    ...panelPart(ctx), ...textPart(ctx), ...sketchPart(ctx), ...dragPart(ctx), ...visualEditor(ctx),
+  } satisfies Omit<UiParts, 'syncLoop'>;
+  Object.assign(ctx, parts);
   installInput(ctx);
   ctx.syncLoop = startLoop(ctx);
 
@@ -112,11 +120,11 @@ function layers(config: OverlayConfig, t: Translate): Layers {
 }
 
 /** Notes, open/close, modes and the page key. */
-function core(ctx: Ctx, keyNow: () => string) {
-  const { state, config } = ctx;
+function core(context: () => Ctx, keyNow: () => string, state: ViewState, config: OverlayConfig) {
   let requested = 0, latestResponse = 0;
 
   async function poll(force = false) {
+    const ctx = context();
     const request = ++requested;
     const since = force ? undefined : ctx.version || undefined;
     try {
@@ -129,6 +137,7 @@ function core(ctx: Ctx, keyNow: () => string) {
       }
       ctx.version = data.version;
       ctx.savedNotes = data.notes;
+      ctx.draftStore.reconcile(data.notes);
       config.dir = data.root;
       ctx.renderAll();
     } catch {
@@ -143,6 +152,7 @@ function core(ctx: Ctx, keyNow: () => string) {
   }
 
   const notes = noteCommands(async ({ kind }, request) => {
+    const ctx = context();
     try { await request(); }
     catch (e) {
       await refreshOnConflict(e);
@@ -156,40 +166,30 @@ function core(ctx: Ctx, keyNow: () => string) {
   });
 
   // Monorepos: every app's notes come back from the store; this app only pins and numbers its own.
-  const pageNotes = (p = ctx.page, a = ctx.app) => ctx.savedNotes.filter(n => n.page === p && (n.app ?? '') === a);
+  const pageNotes = (p = context().page, a = context().app) => context().savedNotes.filter(n => n.page === p && (n.app ?? '') === a);
   const numberOf = (n: Note) => pageNotes(n.page, n.app ?? '').indexOf(n as StoredNote) + 1;
-  const openCount = () => ctx.savedNotes.filter(n => !n.done).length;
+  const openCount = () => context().savedNotes.filter(n => !n.done).length;
 
   // An autofocused field would swallow the single-key shortcuts (C, T, S, N). Only text fields
   // are blurred (a focused menu item keeps focus), and quietly, so an open combobox stays open.
   function releaseTextFocus() {
+    const ctx = context();
     const a = document.activeElement;
     if (a instanceof HTMLElement && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) ctx.shield.quietly(() => a.blur());
   }
 
   function setOpen(v: boolean) {
-    const colourSave = !v && ctx.finishColour();
-    if (colourSave) { void colourSave.then(saved => { if (saved) setOpen(false); }); return; }
-    if (!v && keepDraft('closing Redline')) return;
+    const ctx = context();
+    if (!v && !ctx.work.before('close', () => setOpen(false))) return;
     state.open = v;
     if (v) releaseTextFocus();
     if (!v) { ctx.cancelDraft(); state.mode = 'idle'; state.panel = false; ctx.hideHl(); }
     ctx.persist(); ctx.renderAll();
   }
 
-  function keepDraft(action: string) {
-    if (ctx.busy) return true;
-    const focus = ctx.draftFocus();
-    if (!focus) return false;
-    focus();
-    ctx.toast(`Save or cancel your draft before ${action}.`, true);
-    return true;
-  }
-
   function setMode(m: Mode) {
-    const colourSave = ctx.finishColour();
-    if (colourSave) { void colourSave.then(saved => { if (saved) setMode(m); }); return false; }
-    if (keepDraft('switching modes')) return false;
+    const ctx = context();
+    if (!ctx.work.before('switchMode', () => setMode(m))) return false;
     if (ctx.draft) ctx.cancelDraft();
     if (m !== 'idle' && !state.open) { state.open = true; }
     state.mode = state.mode === m ? 'idle' : m;
@@ -199,6 +199,7 @@ function core(ctx: Ctx, keyNow: () => string) {
   }
 
   function renderAll() {
+    const ctx = context();
     if (ctx.life.ended) return;
     checkPage();
     ctx.review.renderScope();
@@ -209,10 +210,11 @@ function core(ctx: Ctx, keyNow: () => string) {
 
   // A new page key means a new notes file and pin set.
   function checkPage() {
+    const ctx = context();
     const p = keyNow();
     if (p === ctx.page) return false;
+    ctx.work.before('navigate');
     ctx.page = p;
-    if (ctx.draft && !ctx.draft.sketch) ctx.cancelDraft();
     return true;
   }
 

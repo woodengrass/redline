@@ -24,7 +24,7 @@ export const sketchPart: Part<'startSketch' | 'endSketch' | 'renderTools' | 'ske
     layer.color = COLORS.some(x => x.c === saved) ? saved : COLORS[0].c;
     layer.el.addEventListener('pointerdown', () => setPalette(false));   // drawing folds it away
     paletteOpen = false;
-    ctx.draft = { type: 'sketch', sketch: layer, x: 0, y: 0 };
+    ctx.draft = { type: 'sketch', origin: ctx.work.origin(ctx.page), sketch: layer, x: 0, y: 0 };
     tools = h('div', { class: 'tools' });
     ctx.ui.append(tools);
     renderTools();

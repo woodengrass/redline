@@ -10,11 +10,14 @@ import type { SketchLayer } from './sketch.ts';
 import type { OverlayConfig } from './options.ts';
 import type { Translate } from './strings.ts';
 import type { noteCommands, transport } from './transport.ts';
+import type { createWork } from './work.ts';
+import type { DraftStore } from './draft-store.ts';
 
 export interface ToastAction { label: string; title?: string; primary?: boolean; onClick(): void }
 export type Mode = 'idle' | 'text' | 'comment' | 'sketch' | 'edit';
 
 export interface Draft {
+  origin: { page: string; url: string; title: string };
   type: Exclude<NoteType, 'edit'>; el?: Element | null; whole?: boolean; x: number; y: number;
   target?: Target;     // retained when a restored comment's element no longer resolves
   from?: string; to?: string; sketch?: SketchLayer; editor?: HTMLElement;
@@ -31,11 +34,13 @@ export interface Layers {
   bar: HTMLElement; panel: HTMLElement; popLayer: HTMLElement; toast: HTMLElement;
 }
 
-export interface Ctx {
+export interface Ctx extends UiParts {
   /* fixed for the overlay's life */
   config: OverlayConfig;
   transport: typeof transport;
   store: Store;
+  draftStore: DraftStore;
+  work: ReturnType<typeof createWork>;
   life: Life;
   shield: Shield;
   host: HTMLElement;
@@ -67,13 +72,6 @@ export interface Ctx {
   setOpen(v: boolean): void;
   setMode(m: Mode): boolean;
   renderAll(): void;
-  syncLoop(hasPins: boolean): void;
-  syncEditor(): void;
-  finishColour(): Promise<boolean> | undefined;
-  visualDraftFocus(note?: StoredNote, allPages?: boolean): (() => void) | undefined;
-  captureRevision(note: Note): Promise<string | undefined>;
-  previewTarget(target: Target, noteId?: string, index?: number): HTMLElement | undefined;
-  editSelection(note: StoredNote): void;
   releaseTextFocus(): void;
   checkPage(): boolean;
   pageNotes(p?: string, a?: string): StoredNote[];
@@ -81,7 +79,14 @@ export interface Ctx {
   openCount(): number;
   /** Store calls from the UI: toast on failure, reload on success. */
   notes: ReturnType<typeof noteCommands>;
+}
 
+export interface UiParts {
+  syncLoop(hasPins: boolean): void;
+  syncEditor(): void;
+  captureRevision(note: Note): Promise<string | undefined>;
+  previewTarget(target: Target, noteId?: string, index?: number): HTMLElement | undefined;
+  editSelection(note: StoredNote): void;
   /* toast.ts */
   /** Returns close. With `actions` (v7): clickable, 8 s by default, paused on hover, with ✕. */
   toast(msg: string, err?: boolean, ms?: number, actions?: ToastAction[]): () => void;
@@ -108,16 +113,11 @@ export interface Ctx {
   renderPanel(): void;
   togglePanel(v?: boolean): void;
   closeZoom(): boolean;
-  panelDraft(): (() => void) | undefined;
-  pencilFocus(note: StoredNote): (() => void) | undefined;
-  canReloadPanel(): boolean;
   /* draft.ts */
   openDraft(d: Draft): void;
   cancelDraft(): void;
   renderPop(): void;
   placePop(): void;
-  draftFocus(): (() => void) | undefined;
-  stashDraft(): boolean;
   restoreDraft(): boolean;
   /* text.ts */
   startTextEdit(block: Element): Promise<void>;

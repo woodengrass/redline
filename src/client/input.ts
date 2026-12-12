@@ -85,7 +85,7 @@ export function installInput(ctx: Ctx) {
     }
     if (e.altKey && t.parentElement && t.parentElement !== document.documentElement) t = t.parentElement;
     const whole = e.shiftKey || t === document.body || t === document.documentElement;
-    ctx.openDraft({ type: 'comment', el: whole ? null : t, whole, x: e.clientX, y: e.clientY });
+    ctx.openDraft({ type: 'comment', origin: ctx.work.origin(ctx.page), el: whole ? null : t, whole, x: e.clientX, y: e.clientY });
   }
 
   life.on(window, 'keydown', ev => onKey(ctx, ev as KeyboardEvent), true);

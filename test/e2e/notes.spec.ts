@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { NewNoteRequest, StoredNote } from '../../src/shared/types.ts';
+import type { WorkKind } from '../../src/client/work.ts';
 import { upstreamFixtures } from './fixtures.ts';
 import { comment, gesture, mouseAt, recorded, ui, withClient, type DeliveredBatch } from './helpers.ts';
 
@@ -37,6 +38,130 @@ async function seed(page: Page, override: Partial<NewNoteRequest['note']>, scree
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=';
 const editTarget = { testid: 'agent-save', selector: '[data-testid="agent-save"]' };
+
+const draftFields = {
+  comment: '.pop textarea', text: '.pop textarea', sketch: '.rl-sketch-input',
+  pencil: '.revise-edit textarea', reply: '.reply-box', selection: '[aria-label="Instruction"]',
+  retarget: '[aria-label="Instruction"]', inline: '.edit-text', drag: '.edit-surface',
+  nudge: '.edit-surface', colour: '[aria-label="Text colour"]',
+} satisfies Record<WorkKind, string>;
+
+for (const kind of Object.keys(draftFields) as WorkKind[]) {
+  for (const transition of ['toolbar Submit', 'panel Submit', 'reload', 'SPA', 'Open page', 'switchMode', 'close']) {
+    test(`work: ${kind} through ${transition}`, async ({ page }) => {
+      await review(page, async call => {
+        const here = await seed(page, { target: editTarget });
+        const away = await seed(page, { page: '/#/away', url: new URL('#/away', page.url()).href });
+        await page.reload();
+        const bar = ui(page, '.bar');
+        const card = notes(page).locator(`[data-id="${here.id}"]`);
+        const open = notes(page).locator(`[data-id="${away.id}"]`).getByTitle('Open page');
+        const submit = bar.getByRole('button', { name: /^Submit/ });
+        let batchId = '';
+        if (transition === 'reload') {
+          await submit.click();
+          batchId = ((await call('wait_for_batch')).structuredContent as DeliveredBatch).id;
+        }
+        await openNotes(page);
+        await notes(page).getByRole('button', { name: /^All/ }).click();
+        await expect(open).toBeVisible();
+        const field = kind === 'reply' ? card.locator('.reply-box') : ui(page, draftFields[kind]);
+        const body = `Exact ${kind} draft`;
+        const selection = kind === 'selection' || kind === 'retarget';
+        const panel = kind === 'reply' || kind === 'pencil';
+        const submitAction = transition.endsWith('Submit');
+        const leave = transition === 'switchMode' || transition === 'close';
+        const flush = kind === 'colour' && transition !== 'reload' ||
+          kind === 'nudge' && (leave || transition === 'SPA');
+        if (kind === 'comment' || kind === 'text') {
+          await bar.getByRole('button', { name: kind === 'comment' ? /^Comment/ : /^Text/ }).click();
+          await mouseAt(page, target(page));
+          if (kind === 'text') {
+            await ui(page, '.ed').fill('Replacement');
+            await ui(page, '.ed').press('Enter');
+          }
+        } else if (kind === 'sketch') {
+          await bar.getByRole('button', { name: /^Sketch/ }).click();
+          await page.keyboard.press('4');
+          await page.mouse.click(300, 320);
+        } else if (kind === 'pencil') await card.getByTitle('Edit', { exact: true }).click();
+        else if (kind === 'retarget') await card.getByTitle('Edit selection and drawings').click();
+        else if (!panel) {
+          await bar.getByRole('button', { name: /^Edit/ }).click();
+          await mouseAt(page, target(page));
+          if (kind === 'inline') await ui(page, '.edit-surface').dispatchEvent('dblclick');
+          if (kind === 'nudge') await page.keyboard.down('ArrowRight');
+          if (kind === 'drag') {
+            await page.mouse.down();
+            const box = (await target(page).boundingBox())!;
+            await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2);
+          }
+          if (kind === 'colour') await field.evaluate(input => {
+            (input as HTMLInputElement).value = '#123456';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+        }
+        if (!['nudge', 'drag', 'colour'].includes(kind)) await field.fill(body);
+        const writes: string[] = [];
+        page.on('request', r => {
+          const path = new URL(r.url()).pathname;
+          if (r.method() !== 'GET' && /^\/__redline\/(notes|submit)/.test(path)) writes.push(path);
+        });
+        const saved = flush ? page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/__redline/notes')) : undefined;
+        // Keep the pointer/key held and the editor focused: a mouse click would settle it on blur first.
+        const activate = async (selector: string) => ui(page, selector).dispatchEvent('click');
+        if (submitAction) {
+          if (transition === 'panel Submit' && !await notes(page).isVisible()) await openNotes(page);
+          await activate(transition === 'toolbar Submit' ? '.bar .review > button:first-child' : '.panel footer .primary');
+          if (flush) await expect(ui(page, '[role=status]')).toHaveText('submitted');
+          else {
+            await expect(ui(page, '.toast')).toContainText('Save or cancel your draft before submitting.');
+            await expect(field).toBeFocused();
+          }
+        } else if (transition === 'reload') {
+          const load = ['comment', 'reply'].includes(kind) ? page.waitForEvent('load') : undefined;
+          await call('finish_batch', { batchId, message: 'Complete' });
+          await load;
+          await expect(ui(page, '[role=status]')).toHaveText('done: Complete');
+        } else if (transition === 'SPA' || transition === 'Open page') {
+          if (transition === 'SPA') await page.evaluate(() => history.pushState({}, '', '#/away'));
+          else {
+            if (!await notes(page).isVisible()) await openNotes(page);
+            if (kind === 'pencil') page.once('dialog', dialog => dialog.dismiss());
+            await open.dispatchEvent('click');
+          }
+          if (transition === 'SPA' || selection || kind === 'reply' || flush) {
+            await expect(page).toHaveURL(/#\/away$/);
+            if (!await notes(page).isVisible()) await openNotes(page);
+            await expect(card.getByTitle('Open page')).toBeVisible();
+            await page.goBack();
+            await expect(open).toBeVisible();
+          } else {
+            await expect(field).toBeFocused();
+            await expect(page).toHaveURL(/\/$/);
+          }
+        } else {
+          await activate(transition === 'close' ? '.bar [aria-label="Close toolbar"]' : '.bar-modes button:first-of-type');
+          if (selection || panel || flush) {
+            if (transition === 'close') await ui(page, '.launcher').click();
+            if (selection) await bar.getByRole('button', { name: /^Edit/ }).click();
+            if (panel && !await notes(page).isVisible()) await openNotes(page);
+          } else await expect(field).toBeFocused();
+        }
+        if (saved) {
+          expect(await (await saved).json()).toMatchObject({ page: '/', changes: [
+            { after: kind === 'colour' ? '#123456' : '1px 0px' },
+          ] });
+        } else {
+          await expect(field).toBeInViewport();
+          if (kind === 'drag' || kind === 'nudge') await expect(target(page)).toHaveCSS('translate', kind === 'drag' ? '20px' : '1px');
+          else await expect(field).toHaveValue(kind === 'colour' ? '#123456' : body);
+        }
+        expect(writes).toEqual(flush ? ['/__redline/notes', ...submitAction ? ['/__redline/submit'] : []] : []);
+      });
+    });
+  }
+}
 
 async function holdRequest(page: Page, path: string) {
   let intercepted!: () => void, release!: () => void;

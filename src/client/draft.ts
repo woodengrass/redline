@@ -7,57 +7,44 @@ import { bboxOf, sketchFile } from './sketch.ts';
 import { esc, h, inFrame } from './dom.ts';
 import { themeOf } from './page-dom.ts';
 import type { Ctx, Draft, Part } from './context.ts';
-import type { Target } from '../shared/types.ts';
+import type { CommentSnapshot } from './draft-store.ts';
 
 type Pop = HTMLElement & { _shot?: HTMLInputElement };
 
 const PLACEHOLDER = { comment: 'placeholderComment', text: 'placeholderText', sketch: 'placeholderSketch' } as const;
 
-export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placePop' | 'draftFocus' | 'stashDraft' | 'restoreDraft'> = ctx => {
+export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placePop' | 'restoreDraft'> = ctx => {
   const { el, state, config, t } = ctx;
   const popLayer = el.popLayer;
-  const draftKey = () => `${ctx.ns}:comment:${ctx.page}`;
-
-  function draftFocus() {
+  ctx.work.track(() => {
     const d = ctx.draft, field = popLayer.querySelector('textarea');
     const label = d?.sketch?.unsavedLabel;
-    if (label) return () => label.focus();
-    if (!d || !(field?.value.trim() || d.sketch?.shapes.length || d.to !== undefined ||
-      d.editor && d.editor.innerText.trim() !== d.from)) return;
-    return () => (field ?? d.editor ?? ctx.ui.querySelector<HTMLElement>('.tools .done'))?.focus();
-  }
-
-  type CommentSnapshot = {
-    draft: Pick<Draft, 'x' | 'y' | 'pos' | 'whole'>;
-    target?: Target;
-    body: string;
-    screenshot: boolean;
-    selection: [number, number, 'forward' | 'backward' | 'none'];
-  };
+    if (!d || !(label || field?.value.trim() || d.sketch?.shapes.length || d.to !== undefined ||
+      d.editor && d.editor.innerText.trim() !== d.from)) return [];
+    const reveal = () => {
+      if (ctx.panelState().width >= innerWidth - 240) ctx.togglePanel(false);
+      (label ?? field ?? d.editor ?? ctx.ui.querySelector<HTMLElement>('.tools .done'))?.focus();
+    };
+    return d.type === 'comment' ? [{ kind: 'comment', reveal, stash: stashDraft }] : [{ kind: d.type, reveal }];
+  });
 
   // Completion can reload immediately for comments, including their active selection.
   // An in-page text editor or sketch needs its live DOM, so defer its reload instead.
   function stashDraft() {
-    if (!draftFocus()) return true;
     const d = ctx.draft!, field = popLayer.querySelector('textarea');
     if (d.type !== 'comment' || !field) return false;
     const snapshot: CommentSnapshot = {
-      draft: { x: d.x, y: d.y, pos: d.pos, whole: d.whole },
+      draft: { x: d.x, y: d.y, pos: d.pos, whole: d.whole, origin: d.origin },
       target: d.el ? describe(d.el, d.x, d.y) : d.target,
       body: field.value,
       screenshot: popLayer.querySelector<Pop>('.pop')?._shot?.checked ?? true,
       selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
     };
-    try { sessionStorage.setItem(draftKey(), JSON.stringify(snapshot)); return true; }
-    catch { return false; }
+    return ctx.draftStore.saveComment(snapshot);
   }
 
   function restoreDraft() {
-    let snapshot: CommentSnapshot | null;
-    try {
-      snapshot = JSON.parse(sessionStorage.getItem(draftKey()) ?? 'null');
-      sessionStorage.removeItem(draftKey());
-    } catch { return false; }
+    const snapshot = ctx.draftStore.takeComment();
     if (!snapshot) return false;
     const { draft, target, body, screenshot, selection } = snapshot;
     openDraft({ type: 'comment', ...draft, target, el: target ? resolve(target) : null });
@@ -228,7 +215,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
     if (ok) await ctx.poll(true);
   }
 
-  return { openDraft, cancelDraft, renderPop, placePop, draftFocus, stashDraft, restoreDraft };
+  return { openDraft, cancelDraft, renderPop, placePop, restoreDraft };
 };
 
 /** The POST body: the note with its target, page context, screenshot and sketch. */
@@ -250,7 +237,7 @@ async function buildRequest(ctx: Ctx, d: Draft, body: string, wantShot: boolean)
   const errors = ctx.errors();
   return {
     note: {
-      type: d.type, page: ctx.page, url: location.href, title: document.title || undefined,
+      type: d.type, ...d.origin,
       whole: !target || undefined, target,
       viewport: [innerWidth, innerHeight, Math.round(devicePixelRatio * 100) / 100] as [number, number, number],
       scroll: [Math.round(scrollX), Math.round(scrollY)] as [number, number], theme: themeOf(),

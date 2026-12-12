@@ -17,6 +17,8 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Markdown round-trip, replies, note tools and attached screenshots | `test/unit/format.test.ts`, `mcp.test.ts` |
 | Compound selection and individual part removal, marquee, points/regions, label/pen/arrow/line, draft-preserving retargeting, instruction validation/focus, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
 | Comment, sketch label, reply and held nudge protection; mobile draft focus, app-wide draft checks and submission, multiline retargeting, revisions before and after completion, tab conflicts, exclusive note editors across routes, zoom refresh and revised captures | `test/e2e/notes.spec.ts`, `test/unit/format.test.ts` |
+| Draft and gesture transitions through both submits, reload, SPA navigation, Open page, mode switch and close; held two-tab commands and answers, including repeated prompts | `test/e2e/notes.spec.ts`, `test/unit/mcp.test.ts` |
+| Type-checked work policies and revision-bearing commands; ast-grep checks storage, HTTP and navigation boundaries in CI | `npm run check`, `test/rules/` |
 | Browser text on repeated labels, colours, changed-target pins, movement summaries, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts`, `notes.spec.ts` |
 | Preview anchors survive source normalization and revisions; edits follow IDs through recycled React nodes, preserve replacement markup, and move by the requested distance from percentage and `calc()` offsets | `test/e2e/notes.spec.ts` |
 | Positional legacy edits replay once; ambiguous React and SvelteKit replacements suspend, and `note_dom` sees the same element as the preview | `test/e2e/preview.spec.ts` |

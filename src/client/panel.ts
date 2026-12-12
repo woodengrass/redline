@@ -81,35 +81,30 @@ function editValue(form: HTMLElement, c: Change, name: string, el?: HTMLElement)
   return () => field.value === initial ? c.after : field.value;
 }
 
-export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'panelDraft' | 'canReloadPanel'> = ctx => {
+export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx => {
   const { el, state, config, transport, t } = ctx;
   const panel = el.panel;
-  const replyKey = `${ctx.ns}:replies:${ctx.app}`;
-  const replyDrafts = new Map<string, string>();
-  try { for (const [id, body] of JSON.parse(sessionStorage.getItem(replyKey) ?? '[]')) replyDrafts.set(id, body); } catch { /* storage unavailable */ }
+  const { reply, setReply, saveReplies } = ctx.draftStore;
   const sending = new Set<string>();
-  let revision: { id: string; form: HTMLFormElement; focus(): void; saving: boolean } | undefined;
+  let revision: { note: StoredNote; form: HTMLFormElement; focus(): void; saving: boolean } | undefined;
+  const revising = (n: Note) => revision?.note.id === n.id && (revision.note.app ?? '') === (n.app ?? '');
   let zoomDialog: HTMLDialogElement | undefined;
   let zoomTrigger: HTMLButtonElement | undefined;
   let refreshAfterZoom = false;
   let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
-  function saveReplyDrafts() {
-    try { sessionStorage.setItem(replyKey, JSON.stringify([...replyDrafts])); } catch { /* keep the in-memory drafts */ }
-  }
-
-  function panelDraft() {
-    if (revision) return () => { if (!state.panel) togglePanel(true); revision?.focus(); };
-    const note = ctx.savedNotes.find(n => replyDrafts.get(n.id)?.trim());
-    if (!note) return;
-    return () => {
+  ctx.work.track(() => revision ? [{ kind: 'pencil', note: revision.note,
+    reveal() { if (!state.panel) togglePanel(true); revision?.focus(); } }] : []);
+  ctx.work.track(() => ctx.savedNotes.filter(n => reply(n).trim()).map(note => ({
+    kind: 'reply', note, stash: () => !sending.size && saveReplies(),
+    reveal() {
       if (!ctx.pageNotes().includes(note)) state.scope = 'all';
       if (note.done) state.showDone = true;
       togglePanel(true);
       renderPanel();
       panel.querySelector<HTMLElement>(`[data-id="${CSS.escape(note.id)}"] .reply-box`)?.focus();
-    };
-  }
+    },
+  })));
 
   function togglePanel(v = !state.panel) {
     if (!v) closeZoom();
@@ -122,22 +117,9 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
 
   const assetUrl = (rel?: string) => rel ? transport.assetUrl(rel) : '';
 
-  function pencilFocus(n: StoredNote) {
-    if (revision?.id !== n.id) return;
-    return () => { if (!state.panel) togglePanel(true); revision?.focus(); };
-  }
-
   function goTo(n: StoredNote, here: boolean) {
     if (!here) {
-      const url = new URL(n.url, location.href);
-      if (!['http:', 'https:'].includes(url.protocol)) return;
-      if (revision) {
-        if (revision.saving || !window.confirm('Discard your unsaved note revision and open another page?')) {
-          revision.focus();
-          return;
-        }
-      }
-      location.href = (n.app ?? '') === ctx.app ? location.origin + url.pathname + url.search + url.hash : url.href;
+      ctx.work.navigate(n.url, (n.app ?? '') === ctx.app);
       return;
     }
     const target = ctx.targetOf(n);
@@ -237,18 +219,15 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
 
   function replyBox(n: StoredNote) {
     const ta = h('textarea', { class: 'reply-box', rows: '1', placeholder: t('replyPlaceholder'), disabled: sending.has(n.id) });
-    ta.value = replyDrafts.get(n.id) ?? '';
-    ta.addEventListener('input', () => {
-      if (ta.value) replyDrafts.set(n.id, ta.value); else replyDrafts.delete(n.id);
-      saveReplyDrafts();
-    });
+    ta.value = reply(n);
+    ta.addEventListener('input', () => setReply(n, ta.value));
     const go = async () => {
       const body = ta.value.trim();
       if (!body || sending.has(n.id)) return;
       sending.add(n.id);
       ta.disabled = send.disabled = true;
       const sent = await ctx.notes.message(n.id, body);
-      if (sent) { replyDrafts.delete(n.id); ta.value = ''; saveReplyDrafts(); }
+      if (sent) { setReply(n, ''); ta.value = ''; }
       sending.delete(n.id);
       ta.disabled = send.disabled = false;
       renderPanel();
@@ -276,7 +255,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
   }
 
   function card(n: StoredNote, here: boolean): HTMLElement {
-    const editor = revision?.id === n.id ? revision : undefined;
+    const editor = revising(n) ? revision : undefined;
     const c: HTMLElement = h('div', { class: `card${n.done ? ' done' : ''}${ctx.focusId === n.id ? ' focus' : ''}`, 'data-id': n.id },
       cardTop(() => c, n, here),
       ...(n.changes ?? []).map(c => h('div', { class: 'diff change-summary' },
@@ -299,9 +278,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
   }
 
   function editCard(c: HTMLElement, n: StoredNote) {
-    if (revision) { revision.focus(); return; }
-    const retarget = ctx.visualDraftFocus(n);
-    if (retarget) { retarget(); return; }
+    if (!ctx.work.openRevision(n, 'pencil')) return;
     const ta = h('textarea', { 'aria-label': 'Note text' });
     ta.value = n.body;
     const form = h('form', { class: 'revise-edit' }, ta);
@@ -320,7 +297,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
       discard);
     form.append(save, cancel, confirmation);
 
-    const editor = { id: n.id, form, saving: false, focus: () => ta.focus() };
+    const editor = { note: n, form, saving: false, focus: () => ta.focus() };
     function close() {
       if (editor.saving) return;
       revision = undefined;
@@ -353,7 +330,6 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
           screenshotData = await ctx.captureRevision({ ...n, changes: revised }).catch(() => undefined);
         }
         saved = await ctx.notes.revise(n, { body, afterValues, screenshotData, discardEdit });
-        if (saved && discardEdit && !ctx.savedNotes.some(note => note.id === n.id) && replyDrafts.delete(n.id)) saveReplyDrafts();
       } finally {
         editor.saving = false;
         ctx.busy = false;
@@ -376,7 +352,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     ta.focus();
   }
 
-  const visible = (n: Note) => state.showDone || !n.done || revision?.id === n.id;
+  const visible = (n: Note) => state.showDone || !n.done || revising(n);
 
   function list(): HTMLElement {
     const listEl = h('div', { class: 'list' });
@@ -447,7 +423,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
 
   function renderPanel() {
     if (revision) {
-      const note = ctx.savedNotes.find(n => n.id === revision?.id);
+      const note = ctx.savedNotes.find(revising);
       if (!note) revision = undefined;
       else if (state.scope === 'page' && !ctx.pageNotes().includes(note)) {
         state.scope = 'all';
@@ -477,5 +453,5 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     if (ctx.focusId) scrollCardIntoView();
   }
 
-  return { renderPanel, togglePanel, closeZoom, panelDraft, pencilFocus, canReloadPanel: () => !revision && !sending.size };
+  return { renderPanel, togglePanel, closeZoom };
 };

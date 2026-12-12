@@ -1,4 +1,4 @@
-import type { Change, Drawing, EditProperty, Note, Rect, StoredNote, Target } from '../shared/types.ts';
+import type { Change, Drawing, EditProperty, Note, Rect, StoredNote } from '../shared/types.ts';
 import { equivalent } from '../shared/changes.ts';
 import { labelFor } from './anchor.ts';
 import type { Ctx } from './context.ts';
@@ -6,16 +6,12 @@ import { h } from './dom.ts';
 import { movementFrom } from './movement.ts';
 import { currentValue, livePreview } from './preview.ts';
 import { bboxOf, shapeSvg } from './sketch.ts';
+import type { Selection } from './draft-store.ts';
 
 type Tool = 'Select' | 'Marquee' | 'Point' | 'Region' | 'Arrow' | 'Line' | 'Pen' | 'Label' | 'Reorder';
 type Point = [number, number];
 type Movement = { change: Change; after(dx: number, dy: number): string };
 const arrows: Partial<Record<string, Point>> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-type Selection = {
-  targets: Target[]; regions: Rect[]; drawings: Drawing[]; body: string; anchor: Point;
-  menuPosition?: Point;
-} & (Pick<StoredNote, 'id' | 'revision'> | { id?: never; revision?: never });
-type SavedSelection = Selection & { suspended?: Selection; url?: string };
 interface ColourAdjustment {
   input: HTMLInputElement; note: Note; before: Change[]; cancelled: boolean;
 }
@@ -72,16 +68,10 @@ export function visualEditor(ctx: Ctx) {
   let redo: Note[] = [];
   let nudge: { note: Note; movement: Movement[]; dx: number; dy: number; held: Set<string> } | undefined;
   const nudgeQueue: { note: Note; screenshot: Promise<string | undefined> }[] = [];
-  let flushing = false;
-  const selectionPrefix = `redline:selection:${ctx.app}:`;
-  const returnKey = `redline:selection-return:${ctx.app}`;
-  const key = (route = page) => selectionPrefix + route;
-  const selectionKeys = () => Object.keys(sessionStorage).filter(k => k.startsWith(selectionPrefix));
-  function readSelection(storageKey: string): SavedSelection {
-    try { return JSON.parse(sessionStorage.getItem(storageKey) ?? 'null') ?? empty(); }
-    catch { return empty(); }
-  }
-  const persist = () => sessionStorage.setItem(key(), JSON.stringify({ ...selection, suspended, url: location.href }));
+  let flushing: Promise<boolean> | undefined;
+  let pageUrl = location.href;
+  const { draftStore } = ctx;
+  const persist = () => draftStore.saveSelection(page, { ...selection, suspended, url: pageUrl });
   const nodes = () => selection.targets.map(t => preview.locate(t) ?? null);
   const hitAt = (x: number, y: number) => document.elementsFromPoint(x, y).find((n): n is HTMLElement =>
     n instanceof HTMLElement && n !== ctx.host && n !== document.body && n !== document.documentElement) ?? null;
@@ -292,7 +282,7 @@ export function visualEditor(ctx: Ctx) {
   picker.onchange = () => surface.focus();
 
   function note(type: Note['type'], body: string): Note {
-    return { type, id: crypto.randomUUID().replaceAll('-', '').slice(0, 20), page: ctx.page, url: location.href,
+    return { type, id: crypto.randomUUID().replaceAll('-', '').slice(0, 20), page, url: pageUrl,
       at: '', title: document.title, body, reply: '', done: false,
       viewport: [innerWidth, innerHeight, devicePixelRatio], scroll: [scrollX, scrollY], errors: ctx.errors().slice(-5),
       target: selection.targets[0], targets: [...selection.targets] };
@@ -329,7 +319,7 @@ export function visualEditor(ctx: Ctx) {
     if (!instruction.value.trim()) { ctx.toast(ctx.t('writeFirst'), true); return; }
     if (!count()) return;
     const draft = selection;
-    const draftPage = ctx.page;
+    const draftPage = page;
     if (draft.id && !ctx.pageNotes().some(n => n.id === draft.id)) {
       ctx.toast('Cancel this selection and reopen the note on its own page.', true);
       return;
@@ -349,14 +339,10 @@ export function visualEditor(ctx: Ctx) {
     } else ok = await save(n);
     instruction.readOnly = false;
     if (!ok) return;
-    if (draftPage === page && (id ? selection.id === id : draft === selection)) {
+    if (draftPage === page && selection.id === id) {
       reset();
       if (active) surface.focus();
-    } else if (id) {
-      const storageKey = key(draftPage);
-      const saved = readSelection(storageKey);
-      if (saved.id === id) sessionStorage.setItem(storageKey, JSON.stringify(saved.suspended ?? empty()));
-    }
+    } else if (draftPage !== page) draftStore.clearSelection(draftPage);
   }
   function changes(property: EditProperty, value: (el: HTMLElement, before: string) => string): Change[] {
     return nodes().flatMap((el, target) => {
@@ -470,7 +456,7 @@ export function visualEditor(ctx: Ctx) {
     showNudges();
   }
   function finishNudge() {
-    if (!nudge) return;
+    if (!nudge) return flushing;
     if (nudge.note.changes?.length) {
       const n = nudge.note;
       const prefix = [...nudgeQueue.map(entry => entry.note), n];
@@ -481,19 +467,23 @@ export function visualEditor(ctx: Ctx) {
     }
     nudge = undefined;
     showNudges();
-    void flushNudges();
+    return flushNudges();
   }
-  async function flushNudges() {
-    if (saving || flushing || !nudgeQueue.length) return;
-    flushing = true;
-    try {
-      while (nudgeQueue.length && !ctx.life.ended) {
-        const { note, screenshot } = nudgeQueue[0];
-        if (await save(note, screenshot)) redo = [];
-        nudgeQueue.shift();
-        showNudges();
-      }
-    } finally { flushing = false; }
+  function flushNudges() {
+    if (saving || flushing || !nudgeQueue.length) return flushing;
+    flushing = drainNudges().finally(() => { flushing = undefined; });
+    return flushing;
+  }
+  async function drainNudges() {
+    let saved = true;
+    while (nudgeQueue.length && !ctx.life.ended) {
+      const { note, screenshot } = nudgeQueue[0];
+      if (await save(note, screenshot)) redo = [];
+      else saved = false;
+      nudgeQueue.shift();
+      showNudges();
+    }
+    return saved;
   }
   // The shield stops the app from seeing keyup; observe it at the same boundary.
   ctx.life.on(window, 'keyup', event => {
@@ -538,8 +528,9 @@ export function visualEditor(ctx: Ctx) {
       if (textInput !== field) return;
       textInput = undefined; field.remove(); preview.pending();
       if (keep && label && field.value) selection.drawings.push({ t: 'text', x, y, s: field.value });
-      if (keep && !label) void edit('Replace text', make().filter(c => c.before !== c.after));
-      surface.focus(); render();
+      const changes = make().filter(c => !equivalent(c.property, c.before, c.after));
+      if (keep && !label && changes.length) void commitEdit({ ...n, changes });
+      surface.focus(); render(); syncEditor();
     }
     field.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); finish(e.key === 'Enter'); } };
     field.onblur = () => finish(true);
@@ -589,7 +580,7 @@ export function visualEditor(ctx: Ctx) {
     } else if (['Pen', 'Arrow', 'Line'].includes(drag.tool)) draw(drawing());
     else draw(rectangle(drag.start, drag.end));
   };
-  surface.onpointercancel = () => { drag = undefined; dragNote = undefined; preview.pending(); draw(); };
+  surface.onpointercancel = () => { drag = undefined; dragNote = undefined; preview.pending(); draw(); syncEditor(); };
   surface.onpointerup = e => {
     if (!drag) return;
     drag.end = point(e);
@@ -632,7 +623,7 @@ export function visualEditor(ctx: Ctx) {
       }
     } else selection.regions.push([...end, 0, 0]);
     selection.anchor = end;
-    drag = undefined; ctx.hideHl(); render();
+    drag = undefined; ctx.hideHl(); render(); syncEditor();
   };
   surface.ondblclick = e => { if (picker.value === 'Select') { e.preventDefault(); startText(false); } };
   surface.oncontextmenu = e => {
@@ -648,17 +639,11 @@ export function visualEditor(ctx: Ctx) {
   };
   function syncEditor() {
     const open = ctx.state.open && ctx.state.mode === 'edit';
-    if (open !== active || page !== ctx.page) { void finishColour(); finishNudge(); }
+    if (page !== ctx.page && (drag || textInput)) return;
     preview.reconcile();
     if (checkedVersion !== ctx.version && ctx.version) {
       checkedVersion = ctx.version;
-      const present = new Set(ctx.savedNotes.filter(n => (n.app ?? '') === ctx.app).map(n => n.id));
-      for (const storageKey of selectionKeys()) {
-        const saved = readSelection(storageKey);
-        if (!saved.id || present.has(saved.id)) continue;
-        if (storageKey === key() && selection.id === saved.id) reset();
-        else sessionStorage.setItem(storageKey, JSON.stringify({ ...(saved.suspended ?? empty()), url: saved.url }));
-      }
+      if (selection.id && draftStore.selections.get(page)?.id !== selection.id) reset();
     }
     if (open === active && page === ctx.page) {
       if (active) {
@@ -669,51 +654,33 @@ export function visualEditor(ctx: Ctx) {
     }
     active = open; layer.hidden = !active;
     if (page !== ctx.page) {
-      redo = []; page = ctx.page;
-      const { suspended: previous, url: _url, ...current } = readSelection(key());
+      redo = []; page = ctx.page; pageUrl = location.href;
+      const { suspended: previous, url: _url, ...current } = draftStore.selections.get(page) ?? { ...empty(), url: pageUrl, suspended: undefined };
       selection = current;
       suspended = previous;
     }
-    if (sessionStorage.getItem(returnKey) === page) {
+    if (draftStore.returning(page)) {
       const draftPage = page;
-      sessionStorage.removeItem(returnKey);
-      requestAnimationFrame(() => { if (ctx.page === draftPage) focusDraft()?.(); });
+      requestAnimationFrame(() => { if (ctx.page === draftPage) reveal(); });
     }
     if (!active) { watchLayout(false); return; }
     surface.focus(); render();
   }
   let notesVersion = '', checkedVersion = '';
-  function focusDraft() {
-    if (colour) return () => colour?.input.focus();
-    if (nudge || nudgeQueue.length) return () => surface.focus();
-    if (!textInput && !selection.id && !selection.body.trim()) return;
-    return () => {
-      if (!active && !ctx.setMode('edit')) return;
-      if (ctx.state.panel) ctx.togglePanel(false);
-      (textInput ?? instruction).focus();
-    };
+  function reveal() {
+    if (!active && !ctx.setMode('edit')) return;
+    if (ctx.state.panel) ctx.togglePanel(false);
+    (colour?.input ?? textInput ?? (nudge || drag ? surface : instruction)).focus();
   }
-  function visualDraftFocus(note?: StoredNote, allPages = false) {
-    if (note && (note.app ?? '') !== ctx.app) return;
-    if (!note || selection.id === note.id) {
-      const local = focusDraft();
-      if (local) return local;
-    }
-    if (!note && !allPages) return;
-    for (const storageKey of selectionKeys()) {
-      if (storageKey === key()) continue;
-      const draft = readSelection(storageKey);
-      if (note ? draft.id !== note.id : !draft.id && !draft.body.trim()) continue;
-      const route = storageKey.slice(selectionPrefix.length);
-      return () => ctx.toast(`Return to ${route} to save or cancel the selection draft.`, true, undefined, [{
-        label: 'Return to draft', primary: true, onClick: () => {
-          const url = new URL(draft.url ?? note?.url ?? route, location.href);
-          sessionStorage.setItem(returnKey, route);
-          location.href = location.origin + url.pathname + url.search + url.hash;
-        },
-      }]);
-    }
-  }
+  ctx.work.track(() => colour || colourSave ? [{ kind: 'colour', reveal, flush: finishColour }] : []);
+  ctx.work.track(() => nudge || nudgeQueue.length ? [{ kind: 'nudge', reveal, flush: finishNudge }] : []);
+  ctx.work.track(() => drag ? [{ kind: 'drag', reveal }] : []);
+  ctx.work.track(() => textInput ? [{ kind: 'inline', reveal }] : []);
+  ctx.work.track(() => {
+    const state = { page, reveal, stash: persist };
+    if (selection.id) return [{ ...state, kind: 'retarget', note: { id: selection.id, app: ctx.app } }];
+    return selection.body.trim() ? [{ ...state, kind: 'selection' }] : [];
+  });
   ctx.life.on(window, 'scroll', () => { if (active) { draw(); place(); } }, true);
   ctx.life.on(window, 'resize', () => { if (active) { draw(); place(); } });
   for (const event of ['resize', 'scroll']) ctx.life.on(window.visualViewport, event, () => {
@@ -737,8 +704,7 @@ export function visualEditor(ctx: Ctx) {
   function editSelection(n: StoredNote) {
     if (ctx.checkPage()) ctx.renderAll();
     if (n.page !== ctx.page || (n.app ?? '') !== ctx.app) return;
-    const existing = ctx.pencilFocus(n) ?? visualDraftFocus(n);
-    if (existing) { existing(); return; }
+    if (!ctx.work.openRevision(n, 'retarget')) return;
     if (saving || colour) return;
     if (!active && !ctx.setMode('edit')) return;
     ctx.togglePanel(false);
@@ -749,5 +715,5 @@ export function visualEditor(ctx: Ctx) {
     selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : selection.regions[0]?.slice(0, 2) as Point ?? [10, 10];
     picker.value = 'Select'; surface.focus(); render();
   }
-  return { syncEditor, editSelection, finishColour, visualDraftFocus, captureRevision: preview.captureRevision, previewTarget: preview.locate };
+  return { syncEditor, editSelection, captureRevision: preview.captureRevision, previewTarget: preview.locate };
 }

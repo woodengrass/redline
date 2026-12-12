@@ -46,12 +46,7 @@ export const reviewPart: Part<'review'> = ctx => {
   } }, question, input, h('button', { type: 'submit' }, 'Send answer'));
   ctx.ui.append(form);
   async function submit() {
-      const colourSave = ctx.finishColour();
-      if (colourSave && !await colourSave) return;
-      if (ctx.busy) { ctx.toast('Saving the current edit. Submit when it finishes.'); return; }
-      const focus = ctx.draftFocus() ?? ctx.panelDraft() ?? ctx.visualDraftFocus(undefined, true);
-      if (focus) { ctx.toast('Save or cancel your draft before submitting.', true); focus(); return; }
-      await post(ctx.transport.review.submit());
+    if (ctx.work.before('submit', submit)) await post(ctx.transport.review.submit());
   }
   async function post(request: Promise<unknown>) {
     try { await request; await refresh(); }
@@ -71,10 +66,7 @@ export const reviewPart: Part<'review'> = ctx => {
         question.textContent = data.question;
         input.value = '';
       }
-      if (!ctx.busy && ctx.canReloadPanel() && !ctx.visualDraftFocus() &&
-        data.revision > Number(sessionStorage.getItem('redline:revision')) && ctx.stashDraft()) {
-        sessionStorage.setItem('redline:revision', String(data.revision)); location.reload();
-      }
+      ctx.work.reload(data.revision);
     } catch {
       setStatus('not connected');
       setSubmitState(false);

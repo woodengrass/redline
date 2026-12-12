@@ -111,3 +111,12 @@ Require the delivered revision token on `update_note(done: true)` and match it a
 `finish_batch` identifies the batch by UUID and claims it before retiring matching previews; finishing and asking cannot overlap. The result stays visible while the agent waits again. Browser instruction saves, done toggles, discards and deletes require the displayed revision. Conflicts refresh the current notes and keep the draft. Serialize note reads with writes so a partial read cannot look like deletion.
 
 The selection and pencil editors share one owner per app and note in a tab. Retargeting is available on the note's own page; it does not move the note between pages. Submit checks visual drafts across the app and offers to return to a draft on another route. Keep a pencil draft through SPA navigation; confirm before opening another page from Notes. An answer is tied to the question that displayed its form, even when the next question uses the same words.
+
+## D93 — Settle work and identify commands at their boundaries (2026-12-12)
+Source: user
+
+One tab-local `work` owner decides each draft kind’s policy for both Submit buttons, completion reload, SPA navigation, Open page, mode switch and close. Live editors provide a reveal action. A route change that already happened cannot be refused; keep the originating page with the draft. `draftStore` owns session state, including selections keyed by app and page and editor ownership by app and note.
+
+Use typed commands with the observed note and revision. Parse browser requests into the same union and check inside the store queue. Keep discussion separate and retain D92 for MCP completion. Answers carry the question ID, including across retries.
+
+TypeScript checks the policy matrix and command identities. Browser globals can bypass those types, so `npm run check` runs local ast-grep rules and their examples for tab storage, Redline HTTP and overlay navigation. Unrelated requests remain available.

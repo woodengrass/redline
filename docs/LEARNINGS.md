@@ -96,3 +96,7 @@ Keep the pencil form and unsent replies while updating route actions and display
 ## L72 — A new wait does not replace the result of the previous round (2026-12-12)
 
 The reviewer may poll only after the agent calls `wait_for_batch` again. Keep the finish message until the agent starts the next batch. A delayed answer must include the ID of its original question, so it cannot answer an identical prompt from a later turn. `review.spec.ts` starts the next wait immediately; `mcp.test.ts` sends the previous answer after the new prompt opens.
+
+## L73 — Starting a flush is not the same as finishing it (2026-12-12)
+
+Closing with an arrow held started a save, then the busy flag stopped Close itself. Return the queue’s promise to `work.before` so it resumes the transition only after success. The `notes.spec.ts` matrix activates the controls without an incidental blur settling the gesture first. Its two-tab cases hold the original request until another tab has saved, so a missing revision check cannot hide behind a timely poll. The same barrier checks answers against both repeated and different prompts.
