@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import type { NewNoteRequest, Note } from '../../src/shared/types.ts';
+import type { NewNoteRequest, StoredNote } from '../../src/shared/types.ts';
 import { upstreamFixtures } from './fixtures.ts';
-import { comment, mouseAt, recorded, ui, withClient } from './helpers.ts';
+import { comment, mouseAt, recorded, ui, withClient, type DeliveredBatch } from './helpers.ts';
 
 async function review(page: Page, run: (call: (name: string, args?: object) => ReturnType<Client['callTool']>) => Promise<void>) {
   await withClient(async client => {
@@ -25,7 +25,7 @@ async function startComment(page: Page, text: string) {
   await draft(page).fill(text);
 }
 
-async function seed(page: Page, override: Partial<NewNoteRequest['note']>, screenshot?: string): Promise<Note> {
+async function seed(page: Page, override: Partial<NewNoteRequest['note']>, screenshot?: string): Promise<StoredNote> {
   const r = await page.request.post(new URL('/__redline/notes', page.url()).href, {
     headers: { 'x-redline': '1' },
     data: { note: { type: 'comment', body: 'Keep this', page: '/', url: page.url(), ...override }, screenshot },
@@ -90,10 +90,10 @@ test('a comment started while the agent works survives the completion reload', a
     await comment(page, target(page), 'First batch');
     const batch = call('wait_for_batch');
     await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
-    await batch;
+    const { id: batchId } = (await batch).structuredContent as DeliveredBatch;
     await startComment(page, 'Continue after reload');
     await ui(page, '.pop').getByRole('checkbox').uncheck();
-    await Promise.all([page.waitForEvent('load'), call('finish_batch', { message: 'Finished' })]);
+    await Promise.all([page.waitForEvent('load'), call('finish_batch', { batchId, message: 'Finished' })]);
     await expect(draft(page)).toHaveValue('Continue after reload', { timeout: 1200 });
     await expect(ui(page, '.pop').getByRole('checkbox')).not.toBeChecked();
     const saved = page.waitForResponse(r => r.url().endsWith('/__redline/notes') && r.request().method() === 'POST');
@@ -136,7 +136,7 @@ for (const saveFirst of [false, true]) test(`retarget saved ${saveFirst ? 'befor
     const submit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
     const first = call('wait_for_batch');
     await submit.click();
-    const delivered = (await first).structuredContent as { id: string; notes: { revision?: string }[] };
+    const delivered = (await first).structuredContent as DeliveredBatch;
     await openNotes(page);
     await page.getByTitle('Edit selection and drawings').click();
     await mouseAt(page, page.getByTestId('agent-delete'));
@@ -260,13 +260,13 @@ for (const structured of [false, true]) test(`${structured ? 'movement' : 'plain
     const submit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
     await expect(submit).toContainText('1 note');
     await submit.click();
-    await call('wait_for_batch');
+    const batch = (await call('wait_for_batch')).structuredContent as DeliveredBatch;
     await openNotes(page);
     await notes(page).getByTitle('Edit', { exact: true }).click();
     if (structured) await page.getByLabel(/Horizontal/).fill('42');
     else await page.getByLabel('Note text').fill('Second batch');
-    await call('update_note', { id: saved.id, done: true });
-    await call('finish_batch', { message: 'Finished' });
+    await call('update_note', { id: saved.id, revision: batch.notes[0].revision, done: true });
+    await call('finish_batch', { batchId: batch.id, message: 'Finished' });
     await expect(ui(page, '[role=status]')).toHaveText('done: Finished');
     await expect(submit).toHaveText('Submit batch');
     await notes(page).getByText('Save changes').click();
@@ -281,11 +281,11 @@ test('a held nudge waits for release and save before completion reload', async (
   await review(page, async call => {
     await comment(page, target(page), 'First');
     await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
-    await call('wait_for_batch');
+    const { id: batchId } = (await call('wait_for_batch')).structuredContent as DeliveredBatch;
     await page.keyboard.press('e');
     await mouseAt(page, page.getByTestId('agent-delete'));
     await page.keyboard.down('ArrowRight');
-    await call('finish_batch', { message: 'Finished' });
+    await call('finish_batch', { batchId, message: 'Finished' });
     await expect(ui(page, '[role=status]')).toHaveText('done: Finished');
     await expect(page.getByTestId('agent-delete')).toHaveCSS('translate', '1px', { timeout: 1200 });
     await Promise.all([page.waitForEvent('load'), page.keyboard.up('ArrowRight')]);
@@ -369,13 +369,13 @@ test('a sketch label being typed survives batch completion and can still be save
     await comment(page, target(page), 'First batch');
     const batch = call('wait_for_batch');
     await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
-    await batch;
+    const { id: batchId } = (await batch).structuredContent as DeliveredBatch;
     await page.keyboard.press('s');
     await page.keyboard.press('4');
     await page.mouse.click(820, 225);
     const label = ui(page, '.rl-sketch-input');
     await label.fill('Keep this label');
-    await call('finish_batch', { message: 'Finished' });
+    await call('finish_batch', { batchId, message: 'Finished' });
     await expect(ui(page, '[role=status]')).toHaveText('done: Finished');
     await expect(label).toHaveValue('Keep this label', { timeout: 1500 });
     await label.press('Enter');
@@ -655,7 +655,7 @@ test('closing screenshot zoom renders a note completed while zoom was open', asy
     const panel = notes(page), card = panel.locator('.card');
     await card.locator('img').click();
     await expect(ui(page, '.zoom')).toBeVisible();
-    await call('update_note', { id: saved.id, done: true });
+    await call('update_note', { id: saved.id, revision: saved.revision, done: true });
     await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 0' })).toBeVisible();
     await expect(card).toBeVisible();
     await page.keyboard.press('Escape');

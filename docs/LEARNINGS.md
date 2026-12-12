@@ -61,7 +61,7 @@ The poll updates its version while screenshot zoom is open, so the next request 
 
 ## L65 — Completion can arrive on either side of Save (2026-12-12)
 
-Checking only an ID can close an unseen revision; checking only `previewFinished` can reject a valid new edit. Compare the delivered instruction inside the store queue for both completion writes. `notes.spec.ts` submits both orderings through MCP, checks editor ownership and deletion, holds a key across completion, and hit-tests a draft under a phone-sized panel. `format.test.ts` checks old and replacement captures after retargeting.
+An ID-only retry can close the next instruction after the batch ends, after MCP restarts, or even after the agent receives the next batch. Check the delivered revision inside the store queue for completion and preview retirement. Claim finishing before awaiting preview writes so a question cannot take the batch midway through. `mcp.test.ts` covers the retries and overlap; `notes.spec.ts` covers both save orderings, two-tab conflicts and retarget ownership across routes. Keep polling in the same store queue: a read during a page rewrite can return zero notes and falsely close an editor, as reproduced in `format.test.ts`.
 
 ## L66 — A preview can invalidate its own text locator (2026-12-12)
 

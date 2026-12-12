@@ -56,11 +56,11 @@ test('retargeting labels a retained screenshot until a fresh capture replaces it
   const store = createStore({ root });
   const screenshot = 'data:image/png;base64,YQ==';
   const target = { testid: 'save' };
-  const { id } = await store.create({ note: base({ target, targets: [target] }), screenshot });
+  const { id, revision } = await store.create({ note: base({ target, targets: [target] }), screenshot });
   const targets = [{ testid: 'delete' }];
-  await store.update(id, { targets });
+  await store.update(id, { targets, revision });
   assert.equal((await store.list())[0].screenshotOriginal, true);
-  await store.update(id, { targets, screenshotData: 'data:image/png;base64,Yg==' });
+  await store.update(id, { targets, revision: (await store.list())[0].revision, screenshotData: 'data:image/png;base64,Yg==' });
   assert.equal((await store.list())[0].screenshotOriginal, undefined);
 });
 
@@ -68,10 +68,10 @@ test('a fresh screenshot after discard supersedes the original edit image', asyn
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'redline-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const store = createStore({ root });
-  const { id } = await store.create({ note: base({ type: 'edit', messages: [{ body: 'Keep' }],
+  const { id, revision } = await store.create({ note: base({ type: 'edit', messages: [{ body: 'Keep' }],
     changes: [{ target: 0, property: 'text', before: 'Save', after: 'Send' }] }), screenshot: 'data:image/png;base64,YQ==' });
-  await store.update(id, { afterValues: ['Save'], discardEdit: true });
-  await store.update(id, { targets: [{ testid: 'delete' }], screenshotData: 'data:image/png;base64,Yg==' });
+  const discarded = await store.update(id, { revision, afterValues: ['Save'], discardEdit: true });
+  await store.update(id, { revision: discarded!.revision, targets: [{ testid: 'delete' }], screenshotData: 'data:image/png;base64,Yg==' });
   assert.equal((await store.list())[0].screenshotOriginal, undefined);
 });
 
@@ -110,16 +110,16 @@ test('store: create, update keeps concurrent edits, remove cleans up', async () 
   // an agent closes note a by hand
   const md = await fs.readFile(file, 'utf8');
   await fs.writeFile(file, md.replace(/^### \[ \]/m, '### [x]').replace('One\n', 'One\n\n> fixed\n'));
-  await store.update(b.id, { body: 'Two, edited' });
+  await store.update(b.id, { body: 'Two, edited', revision: b.revision });
   const all = await store.list();
   assert.equal(all.find(n => n.id === a.id)!.done, true);
   assert.equal(all.find(n => n.id === a.id)!.reply, 'fixed');
   assert.equal(all.find(n => n.id === b.id)!.body, 'Two, edited');
   assert.match(await fs.readFile(path.join(root, '.redline/INDEX.md'), 'utf8'), /\| `\/` \| 1 \| 1 \|/);
   assert.ok(await fs.stat(path.join(root, `.redline/assets/${a.id}.png`)));
-  await store.remove(a.id);
+  await store.remove(a.id, a.revision);
   await assert.rejects(fs.stat(path.join(root, `.redline/assets/${a.id}.png`)));
-  await store.remove(b.id);
+  await store.remove(b.id, all.find(n => n.id === b.id)!.revision);
   await assert.rejects(fs.stat(file));
 });
 

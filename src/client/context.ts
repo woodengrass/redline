@@ -2,14 +2,14 @@
 // keys). Each part is a function `(ctx) => { its actions }`; mount() assigns them all onto ctx,
 // so a part calls another through ctx and never imports it.
 
-import type { Note, NoteType, NoteUpdateRequest, Target } from '../shared/types.ts';
+import type { Note, NoteType, NoteUpdateRequest, StoredNote, Target } from '../shared/types.ts';
 import type { Life, Store } from './dom.ts';
 import type { Shield } from './shield.ts';
 import type { Mark } from './capture.ts';
 import type { SketchLayer } from './sketch.ts';
 import type { OverlayConfig } from './options.ts';
 import type { Translate } from './strings.ts';
-import type { transport, StoredNote } from './transport.ts';
+import type { transport } from './transport.ts';
 
 export interface ToastAction { label: string; title?: string; primary?: boolean; onClick(): void }
 export type Mode = 'idle' | 'text' | 'comment' | 'sketch' | 'edit';
@@ -70,10 +70,10 @@ export interface Ctx {
   syncLoop(hasPins: boolean): void;
   syncEditor(): void;
   finishColour(): Promise<boolean> | undefined;
-  visualDraftFocus(noteId?: string): (() => void) | undefined;
+  visualDraftFocus(note?: StoredNote): (() => void) | undefined;
   captureRevision(note: Note): Promise<string | undefined>;
   previewTarget(target: Target): HTMLElement | undefined;
-  editSelection(note: Note): void;
+  editSelection(note: StoredNote): void;
   releaseTextFocus(): void;
   checkPage(): boolean;
   pageNotes(p?: string, a?: string): StoredNote[];
@@ -81,7 +81,7 @@ export interface Ctx {
   openCount(): number;
   /** Store calls from the UI: toast on failure, reload on success. */
   updateNote(id: string, patch: NoteUpdateRequest): Promise<boolean>;
-  removeNote(id: string): Promise<boolean>;
+  removeNote(id: string, revision: string): Promise<boolean>;
   sendMessage(id: string, body: string): Promise<boolean>;
 
   /* toast.ts */
@@ -111,6 +111,7 @@ export interface Ctx {
   togglePanel(v?: boolean): void;
   closeZoom(): boolean;
   panelDraft(): (() => void) | undefined;
+  pencilFocus(note: StoredNote): (() => void) | undefined;
   canReloadPanel(): boolean;
   /* draft.ts */
   openDraft(d: Draft): void;

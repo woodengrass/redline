@@ -59,7 +59,7 @@ export const reviewPart: Part<'review'> = ctx => {
       if (!response.ok) throw new Error('Review not connected');
       const data = await response.json();
       setStatus([data.state, data.message].filter(Boolean).join(': '));
-      setSubmitState(true, data.queued || ['asking', 'answered', 'working'].includes(data.state));
+      setSubmitState(true, data.queued || ['asking', 'answered', 'working', 'finishing'].includes(data.state));
       form.style.display = data.question ? '' : 'none';
       if (question.textContent !== data.question) { question.textContent = data.question; input.value = ''; }
       if (!ctx.busy && ctx.canReloadPanel() && !ctx.visualDraftFocus() &&

@@ -15,7 +15,7 @@
 import { type Note } from '../shared/types.ts';
 import { clip } from '../shared/text.ts';
 
-const MARKDOWN_OWNED = new Set(['body', 'reply', 'done']);
+const NON_ANCHOR_FIELDS = new Set(['body', 'reply', 'done', 'revision', 'file']);
 const ANCHOR_RE = /^<!--\s*redline\s+(\{.*\})\s*-->\s*$/;
 const HEAD_RE = /^###\s+\[([ xX])\]/;
 const ASSET_RE = /^!\[(screenshot|sketch)\]\(.*\)\s*$/;
@@ -28,7 +28,7 @@ export const PAGE_PREAMBLE = `<!--
   Apply changes to source in order: each changes[].target indexes targets; before/after
   describe text, deletion (display:none), movement, dimensions, colours or sibling index.
   Interpret regions and drawings in document coordinates together with the instruction.
-  Apply submitted notes with update_note for completion. Leave later revisions open.
+  Complete submitted notes with update_note and their delivered revision token. Leave later revisions open.
   When working by hand, check only matching headings and add a one-line "> " reply. Ask via ask_user.
   Never edit or delete the <!-- redline … --> comment; never reorder notes.
 -->`;
@@ -61,7 +61,7 @@ export function headingFor(n: Note): string {
 function anchorJson(n: Note): string {
   const meta: Record<string, unknown> = { id: n.id };
   for (const [k, v] of Object.entries(n)) {
-    if (MARKDOWN_OWNED.has(k) || v === undefined || v === null) continue;
+    if (NON_ANCHOR_FIELDS.has(k) || v === undefined || v === null) continue;
     meta[k] = v;
   }
   // "--" would end the HTML comment early. U+2028/2029 end a line for ANCHOR_RE's `.`, which

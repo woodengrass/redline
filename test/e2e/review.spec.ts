@@ -29,7 +29,8 @@ test('SvelteKit SSR review submits from Notes, delivers the answer and refreshes
     const toolbarSubmit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
     await expect(panelSubmit).toHaveAttribute('title', 'Send all open notes from this app');
     await panelSubmit.click();
-    expect((await waiting).structuredContent).toMatchObject({ version: 1, notes: [
+    const batch = (await waiting).structuredContent as { id: string };
+    expect(batch).toMatchObject({ version: 1, notes: [
       { id: saved.id, body: 'Use a shorter label', target: { testid: 'card-action' }, screenshot: saved.screenshot },
       { id: live.id, changes: [{ target: 0, property: 'text', before: 'SvelteKit fixture', after: 'Review title' }] },
     ] });
@@ -57,7 +58,7 @@ test('SvelteKit SSR review submits from Notes, delivers the answer and refreshes
     await page.getByRole('textbox', { name: 'Answer' }).fill('Count');
     await page.getByRole('button', { name: 'Send answer' }).click();
     expect((await question).structuredContent).toEqual({ answer: 'Count' });
-    await Promise.all([page.waitForEvent('load'), call('finish_batch', { message: 'Label updated' })]);
+    await Promise.all([page.waitForEvent('load'), call('finish_batch', { batchId: batch.id, message: 'Label updated' })]);
     await expect(ui(page, '[role=status]')).toHaveText('done: Label updated');
     await expect(svelteTitle).toHaveText('SvelteKit fixture');
   });
@@ -274,14 +275,14 @@ test('React live edits survive refresh and reload, reach one batch and give way 
       await instruction.fill('Align with this point');
       const annotation = await recorded(page, () => instruction.press('Enter'));
       await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
-      const batch = (await waiting).structuredContent as { notes: typeof text[] };
+      const batch = (await waiting).structuredContent as { id: string; notes: typeof text[] };
       expect(batch.notes.map(n => [n.id, n.changes])).toEqual([background, colour, move, nudge, resize, text, reorder, deletion, annotation].map(n => [n.id, n.changes]));
       expect(batch.notes.at(-1)).toMatchObject({ body: 'Align with this point', regions: [[760, 300, 0, 0]] });
       expect(text.changes).toEqual([{ target: 0, property: 'text', before: 'Static heading', after: 'Preview' }]);
       expect(reorder.changes).toEqual([{ target: 0, property: 'siblingIndex', before: '0', after: '2' }]);
       await page.mouse.click(...await at(page.getByTestId('edit-rich'), 600));
       await recorded(page, () => page.getByLabel('Text colour').fill('#204080'));
-      await Promise.all([page.waitForEvent('load'), call('finish_batch', { message: 'Inspect real source' })]);
+      await Promise.all([page.waitForEvent('load'), call('finish_batch', { batchId: batch.id, message: 'Inspect real source' })]);
       await expect(heading).toHaveText('Source heading'); await expect(count).toBeVisible();
       await expect(heading).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await expect(page.locator('.edit-zone > :first-child')).toHaveText('Source heading');

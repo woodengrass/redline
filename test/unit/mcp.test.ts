@@ -73,7 +73,11 @@ test('mcp: handshake and tools; without a dev server it works on the markdown di
     assert.equal(got[1].type, 'image');
     assert.equal(got[1].data, PNG.slice(22));
 
-    const upd = await c.call('update_note', { id: a.id, done: true, reply: 'Button is secondary now\n(A.tsx:4).' });
+    const missing = await c.call('update_note', { id: a.id, done: true });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text!, /Pass revision from wait_for_batch or get_note/);
+    const revision = /^Revision: ([0-9a-f]+)$/m.exec(got[0].text!)?.[1];
+    const upd = await c.call('update_note', { id: a.id, revision, done: true, reply: 'Button is secondary now\n(A.tsx:4).' });
     assert.match(upd.content[0].text!, /\[done\][\s\S]*> Button is secondary now \(A\.tsx:4\)\./);
     assert.match(await fs.readFile(path.join(root, '.redline/pages/agents.md'), 'utf8'), /### \[x\] Comment[\s\S]*> Button is secondary now \(A\.tsx:4\)\./);
 

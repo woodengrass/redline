@@ -86,8 +86,15 @@ Both Submit buttons count and send the current app's open notes across all its p
 
 Let tool modes and review actions wrap as groups rather than scrolling the entire toolbar. Notes and Close keep their space; the status uses one line with the full message available on demand. Separate nearby pins in note order when there is room and use a count with a list when it would take too much space to show each pin.
 
-## D90 — Complete only the delivered instruction (2026-12-12)
+## D90 — Complete only the delivered instruction (2026-12-12; superseded by D91)
 
 Compare the `wait_for_batch` snapshot with the stored instruction, targets, annotations and changes inside the serialized mutation. Replies and completion flags are not instructions. Keep the agent's reply, but only close and retire a matching revision. Saving a revision after completion reopens it. This uses the existing batch rather than requiring agents or older markdown to supply a revision ID.
 
 In a tab, the pencil and selection editor share one owner per note. Trying the other editor returns to the current draft. Removing the note releases its editor; discarding a reverted edit warns before losing an unsent reply.
+
+## D91 — Acknowledge the instruction and finish the batch by identity (2026-12-12)
+Source: user
+
+Require the delivered revision token on `update_note(done: true)` and match it against the stored instruction during the mutation. While a batch is active, it must contain that note and revision. Keep replies on mismatch; keep subsequent instructions open and their previews live. Replies, completion flags, screenshots and preview-only anchors do not change a revision. Compute the token without adding metadata to saved notes.
+
+`finish_batch` identifies the batch by UUID and claims it before retiring matching previews; finishing and asking cannot overlap. Browser instruction saves, discards and deletes require the revision the reviewer opened. Conflicts refresh the current notes and keep the draft. Retarget drafts own their note across routes in the tab. Serialize note reads with writes so a partial read cannot look like deletion.
