@@ -203,9 +203,10 @@ function core(context: () => Ctx, keyNow: () => string, state: ViewState, config
     if (ctx.life.ended) return;
     checkPage();
     ctx.review.renderScope();
-    ctx.renderLauncher(); ctx.renderBar(); ctx.renderPanel(); ctx.syncPanel();
-    ctx.syncLoop(ctx.renderPins());
+    ctx.renderLauncher(); ctx.renderBar();
     ctx.syncEditor();
+    ctx.renderPanel(); ctx.syncPanel();
+    ctx.syncLoop(ctx.renderPins());
   }
 
   // A new page key means a new notes file and pin set.
@@ -227,17 +228,23 @@ function startLoop(ctx: Ctx) {
   const navigation = (window as Window & { navigation?: EventTarget }).navigation;
   let hasPins = false;
   let raf = 0;
-  const reposition = () => {
+  let lastScroll = -Infinity;
+  let scrolling = false;
+  const reposition = (event: Event) => {
+    const isScroll = event.type === 'scroll';
+    if (isScroll) lastScroll = performance.now();
+    const rootScroll = isScroll && (event.target === document || event.target === window);
+    scrolling = rootScroll && (!raf || scrolling);
     if (raf || !hasPins && !ctx.draft) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
-      ctx.renderPins();
+      ctx.renderPins(scrolling ? 'scroll' : 'layout');
       if (ctx.draft?.el && !ctx.draft.sketch && !ctx.busy) ctx.showHl(ctx.draft.el, null, ctx.draft.type === 'text' ? 'text' : '');
     });
   };
   life.add(() => cancelAnimationFrame(raf));
   life.on(window, 'scroll', reposition, true);
-  life.on(window, 'resize', () => { reposition(); if (state.panel) ctx.syncPanel(); });
+  life.on(window, 'resize', e => { reposition(e); if (state.panel) ctx.syncPanel(); });
   const stall = {
     probe: () => ctx.transport.config(),
     stalled: () => { console.warn(`[redline] ${ctx.t('tooManyStreams')}`); ctx.toast(ctx.t('tooManyStreams'), true, 20_000); },
@@ -290,7 +297,9 @@ function startLoop(ctx: Ctx) {
     if (hasPins || !navigation) {
       pinsTimer ??= setInterval(() => {
         if (!navigation) routeChanged();
-        if (hasPins) ctx.renderPins();
+        // Scrolling already positions pins. Resample stationary neighbors once
+        // it settles, including controls that did not scroll with the page.
+        if (hasPins && performance.now() - lastScroll > 100) ctx.renderPins('layout');
       }, 500);
     } else {
       clearInterval(pinsTimer);

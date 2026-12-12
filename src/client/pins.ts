@@ -7,7 +7,7 @@ import { esc, h } from './dom.ts';
 import type { Part } from './context.ts';
 
 type Point = { x: number; y: number };
-type Anchor = { note: Note; rect: DOMRect; points: Point[] };
+type Anchor = { note: Note; rect: DOMRect };
 type Marker = { point: Point; notes: Note[] };
 const EDGE = 4;
 const GAP = 8;
@@ -16,6 +16,9 @@ const CONTROLS = 'a[href], area[href], button, input, select, textarea, summary,
   '[tabindex], [onclick], [contenteditable]:not([contenteditable=false]), ' +
   '[role~="button"], [role~="link"], [role~="checkbox"], [role~="radio"], [role~="switch"], [role~="slider"], ' +
   '[role~="menuitem"], [role~="menuitemcheckbox"], [role~="menuitemradio"], [role~="tab"], [role~="option"], [role~="combobox"], [role~="textbox"]';
+
+const onScreen = ({ x, y }: Point, size: number) =>
+  x >= EDGE && x + size <= innerWidth - EDGE && y >= EDGE && y + size <= innerHeight - EDGE;
 
 function pinPoints(rect: DOMRect, fx: number, fy: number, size: number): Point[] {
   const x = rect.left + rect.width * Math.max(0, Math.min(fx, 1)) - size / 2;
@@ -51,13 +54,14 @@ function layout(anchors: Anchor[], size: number): Marker[] {
     hits.set(key, hit);
     return hit;
   }
-  const fits = (p: Point, rects: DOMRect[]) => p.x >= EDGE && p.x + size <= innerWidth - EDGE &&
-    p.y >= EDGE && p.y + size <= innerHeight - EDGE && rects.every(r => clear(p, r)) && !coversControl(p);
-  const candidates = ({ points }: Anchor) => points.flatMap(p =>
+  const fits = (p: Point, rects: DOMRect[]) => onScreen(p, size) && rects.every(r => clear(p, r)) && !coversControl(p);
+  const candidates = (points: Point[]) => points.flatMap(p =>
     [0, 1, -1, 2, -2].map(offset => ({ x: p.x + offset * pitch, y: p.y })));
+  const pointsFor = ({ note, rect }: Anchor) => pinPoints(rect, note.target!.fx ?? 1, note.target!.fy ?? 0, size);
   const groups: { point: Point; items: Anchor[] }[] = [];
   for (const anchor of anchors) {
-    const point = candidates(anchor).find(p => fits(p, [anchor.rect])) ?? anchor.points[0]!;
+    const points = pointsFor(anchor);
+    const point = candidates(points).find(p => fits(p, [anchor.rect])) ?? points[0]!;
     const group = groups.find(g => nearby(g.point, point));
     if (group) group.items.push(anchor);
     else groups.push({ point, items: [anchor] });
@@ -69,7 +73,7 @@ function layout(anchors: Anchor[], size: number): Marker[] {
     if (items.length > MAX_SEPARATE || !fits(point, rects)) return cluster;
     const positions = [point];
     for (const anchor of items.slice(1)) {
-      const slot = candidates(anchor).find(p =>
+      const slot = candidates(pointsFor(anchor)).find(p =>
         fits(p, rects) && !occupied.some(q => nearby(p, q)) && !positions.some(q => nearby(p, q)));
       if (!slot) return cluster;
       positions.push(slot);
@@ -77,6 +81,26 @@ function layout(anchors: Anchor[], size: number): Marker[] {
     occupied.push(...positions.slice(1));
     return items.map(({ note }, i) => ({ point: positions[i]!, notes: [note] }));
   });
+}
+
+type Placement = {
+  anchors: Anchor[]; markers: Marker[]; size: number;
+  width: number; height: number;
+};
+
+function scrollOffset(previous: Placement, anchors: Anchor[], size: number): Point | undefined {
+  if (previous.width !== innerWidth || previous.height !== innerHeight || previous.size !== size ||
+    previous.anchors.length !== anchors.length) return;
+  const first = anchors[0]?.rect, oldFirst = previous.anchors[0]?.rect;
+  if (!first || !oldFirst) return { x: 0, y: 0 };
+  const x = first.x - oldFirst.x, y = first.y - oldFirst.y;
+  // Separation still holds when the entire set of anchors translates together.
+  if (anchors.some(({ note, rect }, i) => {
+    const old = previous.anchors[i]!;
+    return old.note !== note || old.rect.x + x !== rect.x || old.rect.y + y !== rect.y ||
+      old.rect.width !== rect.width || old.rect.height !== rect.height;
+  })) return;
+  if (previous.markers.every(({ point }) => onScreen({ x: point.x + x, y: point.y + y }, size))) return { x, y };
 }
 
 export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
@@ -88,6 +112,11 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
   el.pins.append(picker);
   let pickerId: string | undefined;
   let pickerContent = '';
+  let placement: Placement | undefined;
+  let targets: { note: Note; element: Element | null }[] = [];
+  let bindingRevision = -1;
+  let bindingPage: string | undefined;
+  let size = 0;
   function targetOf(n: Note) {
     return ctx.bindings.resolve(ctx.bindings.ref(n)) ?? null;
   }
@@ -161,21 +190,38 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
     return button;
   }
 
-  function renderPins() {
-    const show = state.open || config.launcher;
-    const list = show ? ctx.pageNotes().filter(n => !n.whole && n.target && (!n.done || state.showDone)) : [];
-    const anchors: Anchor[] = [];
-    const size = list.length ? Number.parseFloat(getComputedStyle(el.pins).getPropertyValue('--pin-size')) : 0;
-    for (const n of list) {
-      const target = targetOf(n);
-      if (!target) continue;
-      const r = target.getBoundingClientRect();
-      if ((!r.width && !r.height) || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
-      const points = pinPoints(r, n.target!.fx ?? 1, n.target!.fy ?? 0, size);
-      anchors.push({ note: n, rect: r, points });
+  function renderPins(mode: 'refresh' | 'scroll' | 'layout' = 'refresh') {
+    if (mode === 'refresh' || bindingRevision !== ctx.bindings.revision || bindingPage !== ctx.page) {
+      const show = state.open || config.launcher;
+      const list = show ? ctx.pageNotes().filter(n => !n.whole && n.target && (!n.done || state.showDone)) : [];
+      targets = list.map(note => ({ note, element: targetOf(note) }));
+      bindingRevision = ctx.bindings.revision;
+      bindingPage = ctx.page;
+      placement = undefined;
     }
+    if (mode !== 'scroll' || !placement)
+      size = targets.length ? Number.parseFloat(getComputedStyle(el.pins).getPropertyValue('--pin-size')) : 0;
+    const anchors: Anchor[] = [];
+    for (const { note, element } of targets) {
+      if (!element?.isConnected) continue;
+      const r = element.getBoundingClientRect();
+      if ((!r.width && !r.height) || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+      anchors.push({ note, rect: r });
+    }
+    const offset = mode === 'scroll' && placement && scrollOffset(placement, anchors, size);
+    if (placement && offset) {
+      for (const { point, notes } of placement.markers) {
+        const pin = pinEls.get(notes[0]!.id)!;
+        pin.style.left = `${point.x + offset.x}px`;
+        pin.style.top = `${point.y + offset.y}px`;
+      }
+      if (pickerId && menu.isOpen()) positionPicker(pinEls.get(pickerId)!);
+      return targets.length > 0;
+    }
+    const markers = layout(anchors, size);
+    placement = { anchors, markers, size, width: innerWidth, height: innerHeight };
     marked = new Map();
-    for (const { point, notes } of layout(anchors, size)) {
+    for (const { point, notes } of markers) {
       const n = notes[0]!, cluster = notes.length > 1;
       marked.set(n.id, notes);
       const pin = pinFor(n.id);
@@ -196,7 +242,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
         positionPicker(pinEls.get(pickerId)!);
       }
     }
-    return list.length > 0;
+    return targets.length > 0;
   }
 
   function onPinHover(id: string, on: boolean) {
