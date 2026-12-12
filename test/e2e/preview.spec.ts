@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { upstreamFixtures } from './fixtures.ts';
-import { gesture, mouseAt, recorded, ui, withClient } from './helpers.ts';
+import { comment, gesture, mouseAt, recorded, ui, withClient } from './helpers.ts';
 
 async function openEdit(page: Page, url: string) {
   await page.goto(url);
@@ -31,6 +31,160 @@ async function expectStableReplay(page: Page) {
     return writes;
   })).toEqual([]);
 }
+
+async function textFixture(page: Page, markup: string) {
+  await page.addInitScript(html => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const fixture = document.createElement('section');
+      fixture.id = 'text-fixture';
+      fixture.innerHTML = html;
+      document.body.prepend(fixture);
+    });
+    const data = Object.getOwnPropertyDescriptor(CharacterData.prototype, 'data')!;
+    let writes = 0;
+    Object.defineProperty(CharacterData.prototype, 'data', {
+      ...data,
+      set(this: CharacterData, value: string) {
+        if (this.parentElement?.closest('#text-fixture')) {
+          if (++writes <= 33) document.documentElement.dataset.textWrites = String(writes);
+          if (writes > 32) return;
+        }
+        data.set!.call(this, value);
+      },
+    });
+  }, markup);
+}
+
+async function expectBoundedTextWrites(page: Page) {
+  const writes = await page.locator('html').getAttribute('data-text-writes');
+  expect(Number(writes), 'text reconciliation must stop writing').toBeLessThanOrEqual(32);
+}
+
+test('nested text replacements compose and undo without fighting over a text node', async ({ page }) => {
+  await textFixture(page, '<button class="outer" style="width:240px;text-align:left">Before <span id="inner-label" style="display:inline-block;width:80px">Inner</span></button>');
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await openEdit(page, (opened.structuredContent as { url: string }).url);
+    const outer = page.locator('.outer'), inner = outer.locator('span');
+    await replaceText(page, outer, 'Outer');
+    await ui(page, '.edit-workspace').getByRole('button', { name: 'Clear', exact: true }).click();
+    const span = (await inner.elementHandle())!;
+    const box = (await inner.boundingBox())!;
+    await page.mouse.dblclick(box.x + 10, box.y + box.height / 2);
+    await page.getByLabel('Replacement text').fill('Nested');
+    await expectBoundedTextWrites(page);
+    await expect(inner).toHaveText('Nested');
+    await recorded(page, () => page.keyboard.press('Enter'));
+    await expect(outer).toHaveText('OuterNested');
+    expect(await span.textContent()).toBe('Nested');
+    await expectStableReplay(page);
+    await page.reload();
+    await expect(outer).toHaveText('OuterNested');
+    await expectBoundedTextWrites(page);
+    await expectStableReplay(page);
+    await ui(page, '.edit-surface').focus();
+    await page.keyboard.press('Control+z');
+    await expect(outer).toHaveText('Outer');
+    await page.keyboard.press('Control+z');
+    await expect(outer).toHaveText('Before Inner');
+  });
+});
+
+test('previewed text can label its own button without invalidating the binding', async ({ page }) => {
+  await textFixture(page, '<button class="labelled" aria-labelledby="caption" style="width:160px"><span id="caption">Original</span></button>');
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await openEdit(page, (opened.structuredContent as { url: string }).url);
+    const button = page.locator('.labelled');
+    const box = (await button.boundingBox())!;
+    await page.mouse.dblclick(box.x + 10, box.y + box.height / 2);
+    await page.getByLabel('Replacement text').fill('New name');
+    await expectBoundedTextWrites(page);
+    await expect(button).toHaveAccessibleName('New name');
+    const note = await recorded(page, () => page.keyboard.press('Enter'));
+    await page.reload();
+    await expect(button).toHaveAccessibleName('New name');
+    await expectBoundedTextWrites(page);
+    await expectStableReplay(page);
+    const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
+    expect(dom.content).toMatchObject([{ text: expect.stringContaining('"text": "New name"') }]);
+  });
+});
+
+test('text replacement preserves icon and hidden descendants and changes the visible label', async ({ page }) => {
+  await textFixture(page, `<button class="icon-button" style="width:210px;text-align:left;padding-left:20px"><svg width="16" height="16"><title>Icon</title><rect width="16" height="16"/></svg> Save file<span hidden>Hidden label</span><span style="display:none">CSS hidden</span></button>`);
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await openEdit(page, (opened.structuredContent as { url: string }).url);
+    const button = page.locator('.icon-button'), icon = (await button.locator('svg').elementHandle())!;
+    const box = (await button.boundingBox())!;
+    await page.mouse.dblclick(box.x + 10, box.y + box.height / 2);
+    await page.getByLabel('Replacement text').fill('Download');
+    await expect(button).toHaveText('Download', { useInnerText: true, timeout: 1500 });
+    await recorded(page, () => page.keyboard.press('Enter'));
+    expect(await icon.evaluate(el => [el.isConnected, el.querySelector('title')!.textContent])).toEqual([true, 'Icon']);
+    await expect(button.locator('span')).toHaveText(['Hidden label', 'CSS hidden']);
+    await expectStableReplay(page);
+  });
+});
+
+test('compacting legacy targets moves the preview, pin and note_dom immediately', async ({ page }) => {
+  await textFixture(page, '<div class="pair"><button>First</button> <button>Second</button></div>');
+  await withClient(async (client, dir) => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    const { url } = opened.structuredContent as { url: string };
+    const targets = ['First', 'Second'].map((text, i) => ({
+      selector: `.pair > button:nth-of-type(${i + 1})`, tag: 'button', text,
+    }));
+    const legacy = { id: 'legacy3', type: 'edit', page: '/', url, at: '2026-12-10 12:00', target: targets[0], targets,
+      changes: targets.map((_, target) => ({ target, property: 'translate', before: 'none', after: '10px' })) };
+    const pages = path.join(dir, '.redline/pages');
+    await mkdir(pages, { recursive: true });
+    await writeFile(path.join(pages, 'index.md'), `# Redline — /
+
+### [ ] Live edit · 2 elements, 0 regions, 0 drawings
+<!-- redline ${JSON.stringify(legacy)} -->
+
+Move both
+`);
+    await openEdit(page, url);
+    const first = page.getByRole('button', { name: 'First', exact: true });
+    const second = page.getByRole('button', { name: 'Second', exact: true });
+    await expect(first).toHaveCSS('translate', '10px');
+    await expect(second).toHaveCSS('translate', '10px');
+    await ui(page, '.bar').getByRole('button', { name: 'Notes 1' }).click();
+    const card = ui(page, '.card');
+    await card.getByTitle('Edit', { exact: true }).click();
+    await card.getByLabel('First · Horizontal (px)').fill('0');
+    await card.getByRole('button', { name: 'Save changes' }).click();
+    await expect(card.locator('.change-summary')).toHaveText(['Second · Right 10px']);
+    await expect.soft(first).toHaveCSS('translate', 'none', { timeout: 1500 });
+    await expect.soft(second).toHaveCSS('translate', '10px', { timeout: 1500 });
+    const dom = await client.callTool({ name: 'note_dom', arguments: { id: legacy.id } });
+    expect.soft(dom.content).toMatchObject([{ text: expect.stringContaining('"text": "Second"') }]);
+    await ui(page, '.panel > header button').click();
+    await ui(page, '.pin').hover();
+    expect((await ui(page, '.hl').boundingBox())!.x).toBeCloseTo((await second.boundingBox())!.x, 0);
+  });
+});
+
+test('an SVG comment shows a pin and hover outline and resolves in note_dom', async ({ page }) => {
+  await textFixture(page, '<svg width="100" height="50"><rect id="bell" x="10" y="5" width="30" height="30"/></svg>');
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await page.goto((opened.structuredContent as { url: string }).url);
+    await ui(page, '.launcher').click();
+    const rect = page.locator('#bell');
+    const note = await comment(page, rect, 'Change this icon');
+    const pin = ui(page, '.pin');
+    const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
+    expect.soft(dom.content).toMatchObject([{ text: expect.stringContaining('"element": "rect#bell"') }]);
+    await expect(pin).toBeVisible({ timeout: 1500 });
+    await pin.hover();
+    await expect(ui(page, '.hl')).toBeVisible();
+    expect((await ui(page, '.hl').boundingBox())!.x).toBeCloseTo((await rect.boundingBox())!.x, 0);
+  });
+});
 
 test('a legacy positional reorder replays once on reload and leaves the page usable', async ({ page }) => {
   await withClient(async (client, dir) => {
