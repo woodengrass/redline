@@ -65,7 +65,7 @@ for (const { pins, buttons, offscreen } of [
         const queries = document.querySelectorAll;
         let hitTests = 0, locatorQueries = 0;
         document.elementsFromPoint = (x, y) => { hitTests++; return hits.call(document, x, y); };
-        document.querySelectorAll = selector => {
+        document.querySelectorAll = (selector: string) => {
           if (selector.includes('[data-testid="pin-target-')) locatorQueries++;
           return queries.call(document, selector);
         };
