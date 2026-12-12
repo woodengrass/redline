@@ -21,7 +21,7 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 | Type in **Instruction**, Enter or **Save** | One note for the entire selection. Shift+Enter inserts a line break. Save needs an instruction and a selected part. Removing the last part keeps your instruction visible; select a new part or choose **Clear**. |
 | Double-click a selected element, type, Enter | Replace its text. Escape cancels the replacement. |
 | Drag a selected element; arrow keys; Shift+arrow | Move the selection; nudge 1 px or 10 px. Hold to repeat and release to save the whole movement as one edit. |
-| Drag the corner square | Resize the selection. |
+| Drag the corner square | Resize the selection by the dragged screen distance, including under a scaled parent. |
 | **Text colour**, **Background** | Swatches reflect the live preview, including changes made in Notes. Adjust the picker to preview a new colour on all selected elements. Press Enter, click outside, submit or leave Edit to save one edit. Escape restores the original colours without leaving Edit mode. Chrome may need a second Escape to close the picker after it resets. Opening and closing without adjusting saves nothing. To use the initial grey on a transparent or mixed selection, adjust away from grey, choose it again and press Enter. |
 | Delete | Remove selected elements. |
 | **Reorder**, drag to a sibling | Move selected siblings together before/after the drop target. |

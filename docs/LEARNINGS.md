@@ -138,3 +138,7 @@ The live stroke is drawn from pointerdown but enters the shape list only at rele
 ## An answer-triggered refresh can overtake a status poll (2026-12-12)
 
 Tie a repaint to its refresh sequence before changing the question or answer field. Checking only the question ID can turn an older response into an apparent new question. `notes.spec.ts` holds the old response and the poll after it so a later repaint cannot hide the loss.
+
+## Screen pixels are not CSS dimensions under a scaled ancestor (2026-12-12)
+
+Adding the raw pointer delta to the CSS size made a 30px drag grow a 1.5× scaled selection by 45px. Use the same measured projection for resize and movement. `preview.spec.ts` checks both the visible bounds and the recorded width and height.
