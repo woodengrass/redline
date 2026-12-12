@@ -50,6 +50,31 @@ test('a retained screenshot is identified as the original in markdown and round-
   assert.deepEqual(parsePage(md), [note]);
 });
 
+test('retargeting labels a retained screenshot until a fresh capture replaces it', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'redline-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const store = createStore({ root });
+  const screenshot = 'data:image/png;base64,YQ==';
+  const target = { testid: 'save' };
+  const { id } = await store.create({ note: base({ target, targets: [target] }), screenshot });
+  const targets = [{ testid: 'delete' }];
+  await store.update(id, { targets });
+  assert.equal((await store.list())[0].screenshotOriginal, true);
+  await store.update(id, { targets, screenshotData: 'data:image/png;base64,Yg==' });
+  assert.equal((await store.list())[0].screenshotOriginal, undefined);
+});
+
+test('a fresh screenshot after discard supersedes the original edit image', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'redline-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const store = createStore({ root });
+  const { id } = await store.create({ note: base({ type: 'edit', messages: [{ body: 'Keep' }],
+    changes: [{ target: 0, property: 'text', before: 'Save', after: 'Send' }] }), screenshot: 'data:image/png;base64,YQ==' });
+  await store.update(id, { afterValues: ['Save'], discardEdit: true });
+  await store.update(id, { targets: [{ testid: 'delete' }], screenshotData: 'data:image/png;base64,Yg==' });
+  assert.equal((await store.list())[0].screenshotOriginal, undefined);
+});
+
 test('markdown from main preserves literal original capture images in the instruction', () => {
   const body = 'Compare with this:\n![original capture](./before.png)';
   const screenshot = '../assets/abc123.png';

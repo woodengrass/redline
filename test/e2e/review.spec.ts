@@ -45,7 +45,8 @@ test('SvelteKit SSR review submits from Notes, delivers the answer and refreshes
     await expect(status).toHaveText(`working: ${message}`);
     const [notesBox, closeBox] = await Promise.all([notes.boundingBox(), close.boundingBox()]);
     expect.soft(Math.abs(notesBox!.y - closeBox!.y), 'Progress does not push Close below Notes').toBeLessThan(2);
-    expect.soft(await status.evaluate(node => node.clientHeight), 'Progress is at most two lines').toBeLessThanOrEqual(34);
+    expect(await status.evaluate(node => node.clientHeight / parseFloat(getComputedStyle(node).lineHeight)),
+      'Progress occupies one line').toBeCloseTo(1, 1);
     await bar.getByRole('button', { name: 'Show full progress' }).click({ timeout: 2000 });
     await expect(page.getByRole('region', { name: 'Agent progress' })).toHaveText(`working: ${message}`);
     await page.keyboard.press('Escape');
@@ -399,16 +400,15 @@ for (const action of ['Submit', 'Edit'] as const) {
         if (r.method() === 'POST' && ['/__redline/notes', '/__redline/submit'].includes(path)) requests.push(path);
       });
       const button = ui(page, '.bar').getByRole('button', { name: new RegExp(`^${action}`) });
-      const click = () => button.evaluate((button: HTMLButtonElement) => button.click());
       if (action === 'Submit') {
         const waiting = call('wait_for_batch');
-        await click();
+        await button.click();
         expect((await waiting).structuredContent).toMatchObject({ notes: [
           { body: 'Text colour' }, { body: 'Background', changes: [{ after: '#11ffaa' }] },
         ] });
         expect(requests).toEqual(['/__redline/notes', '/__redline/submit']);
       } else {
-        await click();
+        await button.click();
         await expect(ui(page, '.edit-workspace')).toBeHidden();
         await expect(ui(page, '.bar').getByRole('button', { name: /^Notes 2/ })).toBeVisible({ timeout: 2000 });
         await expect(heading).toHaveCSS('background-color', 'rgb(17, 255, 170)');

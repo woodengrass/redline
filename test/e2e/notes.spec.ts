@@ -130,7 +130,7 @@ test('Submit returns to a suspended retarget revision and sends it after saving'
   });
 });
 
-test('a retarget revision completed by the agent meanwhile reopens for the next batch', async ({ page }) => {
+for (const saveFirst of [false, true]) test(`retarget saved ${saveFirst ? 'before' : 'after'} agent completion reaches the next batch`, async ({ page }) => {
   await review(page, async call => {
     const saved = await comment(page, target(page), 'First batch');
     const submit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
@@ -142,16 +142,173 @@ test('a retarget revision completed by the agent meanwhile reopens for the next 
     await mouseAt(page, page.getByTestId('agent-delete'));
     const field = page.getByLabel('Instruction', { exact: true });
     await field.fill('Second batch');
+    if (saveFirst) {
+      await field.press('Enter');
+      await expect(field).toBeHidden();
+    }
+    const reload = page.waitForEvent('load');
     await call('update_note', { id: saved.id, done: true, reply: 'First change done' });
     await call('finish_batch', { message: 'Finished' });
-    await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 0' })).toBeVisible();
-    await field.press('Enter');
+    if (!saveFirst) {
+      await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 0' })).toBeVisible();
+      await field.press('Enter');
+    }
+    await reload;
     await expect(submit).toHaveText('Submit 1 note · 1 page', { timeout: 2500 });
     const second = call('wait_for_batch');
     await submit.click();
     expect((await second).structuredContent).toMatchObject({
-      notes: [{ body: 'Second batch', target: { testid: 'agent-delete' } }],
+      notes: [{ body: 'Second batch', target: { testid: 'agent-delete' }, reply: 'First change done' }],
     });
+  });
+});
+
+test('saving live text keeps the first of two identical buttons edited', async ({ page }) => {
+  await review(page, async () => {
+    const buttons = page.locator('main button:not([data-testid])');
+    await buttons.first().evaluate(el => el.after(el.cloneNode(true)));
+    await page.keyboard.press('e');
+    const b = (await buttons.first().boundingBox())!;
+    await page.mouse.dblclick(b.x + 10, b.y + 10);
+    await page.getByLabel('Replacement text').fill('Release');
+    await expect(buttons).toHaveText(['Release', 'Publish']);
+    await recorded(page, () => page.keyboard.press('Enter'));
+    expect(await buttons.allTextContents()).toEqual(['Release', 'Publish']);
+  });
+});
+
+test('the pencil and retarget editors return to the active draft in either order', async ({ page }) => {
+  await review(page, async () => {
+    await comment(page, target(page), 'Original');
+    await openNotes(page);
+    const pencil = notes(page).getByTitle('Edit', { exact: true });
+    const retarget = page.getByTitle('Edit selection and drawings');
+    await pencil.click();
+    const body = page.getByLabel('Note text');
+    await body.fill('Pencil update');
+    await retarget.click();
+    await expect(body).toBeFocused({ timeout: 1000 });
+    await expect(body).toHaveValue('Pencil update');
+    await body.press('Escape');
+    await retarget.click();
+    const field = page.getByLabel('Instruction', { exact: true });
+    await field.fill('Retarget update');
+    await openNotes(page);
+    await pencil.click();
+    await expect(field).toBeFocused();
+    await expect(body).toHaveCount(0);
+    await expect(field).toHaveValue('Retarget update');
+  });
+});
+
+for (const structured of [false, true]) test(`${structured ? 'movement' : 'plain'} pencil revision survives agent completion`, async ({ page }) => {
+  await review(page, async call => {
+    const saved = structured ? await seed(page, { type: 'edit', target: editTarget, targets: [editTarget],
+      changes: [{ target: 0, property: 'translate', before: 'none', after: '1px 0px' }] }) : await comment(page, target(page), 'Original');
+    const submit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
+    await expect(submit).toContainText('1 note');
+    await submit.click();
+    await call('wait_for_batch');
+    await openNotes(page);
+    await notes(page).getByTitle('Edit', { exact: true }).click();
+    if (structured) await page.getByLabel(/Horizontal/).fill('42');
+    else await page.getByLabel('Note text').fill('Second batch');
+    await call('update_note', { id: saved.id, done: true });
+    await call('finish_batch', { message: 'Finished' });
+    await expect(ui(page, '[role=status]')).toHaveText('done: Finished');
+    await expect(submit).toHaveText('Submit batch');
+    await notes(page).getByText('Save changes').click();
+    await expect(submit).toContainText('1 note', { timeout: 3000 });
+    await submit.click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [structured
+      ? { changes: [{ after: '42px 0px' }] } : { body: 'Second batch' }] });
+  });
+});
+
+test('a held nudge waits for release and save before completion reload', async ({ page }) => {
+  await review(page, async call => {
+    await comment(page, target(page), 'First');
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    await call('wait_for_batch');
+    await page.keyboard.press('e');
+    await mouseAt(page, page.getByTestId('agent-delete'));
+    await page.keyboard.down('ArrowRight');
+    await call('finish_batch', { message: 'Finished' });
+    await expect(ui(page, '[role=status]')).toHaveText('done: Finished');
+    await expect(page.getByTestId('agent-delete')).toHaveCSS('translate', '1px', { timeout: 1200 });
+    await Promise.all([page.waitForEvent('load'), page.keyboard.up('ArrowRight')]);
+    await expect(page.getByTestId('agent-delete')).toHaveCSS('translate', '1px');
+  });
+});
+
+test('narrow panel Submit reveals the focused instruction', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    const field = page.getByLabel('Instruction', { exact: true });
+    await field.fill('Still writing');
+    await openNotes(page);
+    await notes(page).getByRole('button', { name: /^Submit/ }).click();
+    await expect(field).toBeFocused();
+    await field.click({ trial: true, timeout: 1200 });
+  });
+});
+
+test('initial mixed colour edit pins and submits only changed targets', async ({ page }) => {
+  await review(page, async call => {
+    await target(page).evaluate(el => el.style.backgroundColor = 'red');
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    const changed = page.getByTestId('agent-delete');
+    await page.keyboard.down('Shift'); await mouseAt(page, changed); await page.keyboard.up('Shift');
+    await recorded(page, () => page.getByLabel('Background').fill('#ff0000'));
+    expect.soft((await ui(page, '.pin').boundingBox())!.x).toBeGreaterThan((await changed.boundingBox())!.x);
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [{
+      target: { testid: 'agent-delete' }, targets: [{ testid: 'agent-delete' }], changes: [{ target: 0, after: '#ff0000' }],
+    }] });
+  });
+});
+
+test('discard warns about a pending reply and clears it only on confirmation', async ({ page }) => {
+  await review(page, async () => {
+    await seed(page, { type: 'edit', target: editTarget, targets: [editTarget],
+      changes: [{ target: 0, property: 'width', before: '100px', after: '120px' }] });
+    await openNotes(page);
+    await notes(page).locator('.reply-box').fill('Still writing');
+    await notes(page).getByTitle('Edit', { exact: true }).click();
+    await page.getByLabel(/Width \(px\)/).fill('100');
+    await notes(page).getByText('Save changes').click();
+    await expect.soft(notes(page)).toContainText('unsent reply', { timeout: 800 });
+    await expect(notes(page).locator('.reply-box')).toHaveValue('Still writing');
+    await notes(page).getByText('Discard edit').click();
+    await expect(notes(page).locator('.card')).toHaveCount(0);
+    expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('Still writing');
+  });
+});
+
+test('deleting the note closes the pencil revision', async ({ page }) => {
+  await review(page, async () => {
+    await comment(page, target(page), 'Delete me');
+    await openNotes(page);
+    await notes(page).getByTitle('Edit', { exact: true }).click();
+    await page.getByLabel('Note text').fill('Unsaved');
+    await notes(page).getByTitle('Delete', { exact: true }).click();
+    await notes(page).getByRole('button', { name: 'Delete?' }).click();
+    await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 0' })).toBeVisible();
+    await expect(notes(page).locator('.card')).toHaveCount(0, { timeout: 1200 });
+  });
+});
+
+test('relative translation summary avoids a fabricated pixel distance', async ({ page }) => {
+  await review(page, async () => {
+    await target(page).evaluate(el => el.style.translate = '50%');
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await openNotes(page);
+    await expect(notes(page).locator('.change-summary')).toHaveText(/Move$/, { timeout: 1000 });
   });
 });
 
