@@ -243,12 +243,19 @@ test('mcp: a cancelled question keeps an answer received between calls', { timeo
   await c.rpc('ping');
   const open = await status();
   assert.equal(open.question, question);
+  void c.call('ask_user', { question });
+  const retry = c.id;
+  await c.rpc('ping');
+  assert.equal((await status()).questionId, open.questionId);
+  c.cancel(retry);
+  await c.rpc('ping');
   await post('answer', { answer: 'Count', questionId: open.questionId });
   const answered = await status();
   assert.equal(answered.state, 'answered');
   assert.equal(answered.question, '', 'the answer form must not remain visible after answering');
   assert.deepEqual((await c.call('ask_user', { question })).structuredContent, { answer: 'Count' });
   assert.equal(c.messages.some(m => m.id === cancelledId), false);
+  assert.equal(c.messages.some(m => m.id === retry), false);
 });
 
 test('mcp: a delayed answer cannot satisfy a later question with the same wording', { timeout: 3_000 }, async t => {

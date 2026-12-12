@@ -276,71 +276,75 @@ export function createStore(opts: StoreOptions) {
   };
 
   function mutate(command: NoteCommand | { kind: 'agent'; id: string; reply?: string; reopen: boolean }) {
-      return serial(async () => {
-        const hit = await findNote('opened' in command ? command.opened.id : command.id);
-        if (!hit) return null;
-        const n = hit.notes[hit.i];
-        if ('opened' in command && command.opened.revision !== revisionOf(n)) throw new RevisionConflict();
-        switch (command.kind) {
-          case 'remove': hit.notes.splice(hit.i, 1); await removeAssets(n); break;
-          case 'setDone': n.done = command.done; break;
-          case 'message': n.messages = [...(n.messages ?? []), withTime(command.message)]; break;
-          case 'reply': n.reply = command.reply; break;
-          case 'agent':
-            if (command.reply !== undefined) n.reply = command.reply;
-            if (command.reopen) n.done = false;
-            break;
-          case 'revise': await revise(n, hit.notes, command.changes); break;
-        }
-        await writeFile(hit.file, hit.notes);
-        await writeIndex();
-        return stored(n, hit.file);
-      });
+    return serial(async () => {
+      const hit = await findNote('opened' in command ? command.opened.id : command.id);
+      if (!hit) return null;
+      const n = hit.notes[hit.i];
+      if ('opened' in command && command.opened.revision !== revisionOf(n)) throw new RevisionConflict();
+      switch (command.kind) {
+        case 'remove': hit.notes.splice(hit.i, 1); await removeAssets(n); break;
+        case 'setDone': n.done = command.done; break;
+        case 'message': appendMessage(n, command.message); break;
+        case 'reply': n.reply = command.reply; break;
+        case 'agent':
+          if (command.reply !== undefined) n.reply = command.reply;
+          if (command.reopen) n.done = false;
+          break;
+        case 'revise': await revise(n, hit.notes, command.changes); break;
+      }
+      await writeFile(hit.file, hit.notes);
+      await writeIndex();
+      return stored(n, hit.file);
+    });
+  }
+
+  function appendMessage(n: Note, message: NoteMessage) {
+    n.messages = [...(Array.isArray(n.messages) ? n.messages : []), withTime(message)];
   }
 
   async function revise(n: Note, notes: Note[], patch: RevisionChanges) {
-        const before = instruction(n);
-        if (patch.afterValues) {
-          if (n.type !== 'edit' || n.changes?.length !== patch.afterValues.length)
-            throw new Error('This edit changed while it was open. Close it and try again.');
-          const changes = revisedChanges(n.changes, patch.afterValues);
-          if (!changes.length) {
-            if (!patch.discardEdit) throw new Error('Confirm discarding the reverted edit.');
-            if (n.reply || n.messages?.length) {
-              n.type = 'comment'; n.done = true; delete n.changes;
-              if (n.screenshot) n.screenshotOriginal = true;
-            } else {
-              notes.splice(notes.indexOf(n), 1);
-              await removeAssets(n);
-            }
-          } else {
-            if (patch.discardEdit) throw new Error('This edit has changes to keep.');
-            const revised = changes.length !== n.changes.length ||
-              changes.some((c, i) => !equivalent(c.property, c.after, n.changes![i].after));
-            n.changes = changes;
-            keepChangedTargets(n);
-            if (revised && !await saveScreenshot(n, patch.screenshotData) && n.screenshot) n.screenshotOriginal = true;
-          }
+    const before = instruction(n);
+    if (patch.afterValues) {
+      if (n.type !== 'edit' || n.changes?.length !== patch.afterValues.length)
+        throw new Error('This edit changed while it was open. Close it and try again.');
+      const changes = revisedChanges(n.changes, patch.afterValues);
+      if (!changes.length) {
+        if (!patch.discardEdit) throw new Error('Confirm discarding the reverted edit.');
+        if (n.reply || n.messages?.length) {
+          n.type = 'comment'; n.done = true; delete n.changes;
+          if (n.screenshot) n.screenshotOriginal = true;
+        } else {
+          notes.splice(notes.indexOf(n), 1);
+          await removeAssets(n);
         }
-        if (typeof patch.body === 'string') n.body = patch.body;
-        if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
-        if (n.type === 'comment') {
-          const original = JSON.stringify(selection(n));
-          if (patch.targets) { n.targets = patch.targets; n.target = patch.targets[0]; delete n.whole; }
-          if (patch.regions) n.regions = patch.regions;
-          if (patch.drawings) n.drawings = patch.drawings;
-          if (patch.scroll) n.scroll = patch.scroll;
-          if (patch.viewport) n.viewport = patch.viewport;
-          if (!await saveScreenshot(n, patch.screenshotData) && n.screenshot && original !== JSON.stringify(selection(n)))
-            n.screenshotOriginal = true;
-        }
-        if (!patch.discardEdit && before !== instruction(n)) {
-          n.done = false;
-          delete n.previewFinished;
-        }
-        if (typeof patch.done === 'boolean') n.done = patch.done;
-        if (patch.reply !== undefined) n.reply = patch.reply;
-        if (patch.message) n.messages = [...(n.messages ?? []), withTime(patch.message)];
+      } else {
+        if (patch.discardEdit) throw new Error('This edit has changes to keep.');
+        const revised = changes.length !== n.changes.length ||
+          changes.some((c, i) => !equivalent(c.property, c.after, n.changes![i].after));
+        n.changes = changes;
+        keepChangedTargets(n);
+        if (revised && !await saveScreenshot(n, patch.screenshotData) && n.screenshot) n.screenshotOriginal = true;
+      }
+    }
+    if (typeof patch.body === 'string') n.body = patch.body;
+    if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
+    if (n.type === 'comment') {
+      const original = JSON.stringify(selection(n));
+      if (patch.targets) { n.targets = patch.targets; n.target = patch.targets[0]; delete n.whole; }
+      if (patch.regions) n.regions = patch.regions;
+      if (patch.drawings) n.drawings = patch.drawings;
+      if (patch.scroll) n.scroll = patch.scroll;
+      if (patch.viewport) n.viewport = patch.viewport;
+      if (!await saveScreenshot(n, patch.screenshotData) && n.screenshot && original !== JSON.stringify(selection(n)))
+        n.screenshotOriginal = true;
+    }
+    if (!patch.discardEdit && before !== instruction(n)) {
+      n.done = false;
+      delete n.previewFinished;
+    }
+    if (typeof patch.done === 'boolean') n.done = patch.done;
+    if (patch.reply !== undefined) n.reply = patch.reply;
+    if (patch.message) appendMessage(n, patch.message);
   }
   return store;
 }
