@@ -254,7 +254,7 @@ function startLoop(ctx: Ctx) {
       const location = where();
       const c: LiveConnection = t.live(location, {
         up,
-        ask: a => c.reply(a.req, answer(a, ctx.errors)),
+        ask: a => c.reply(a.req, answer(a, ctx.errors, ctx.previewTarget)),
       });
       conn = c; sent = JSON.stringify(location);
       return () => { c.close(); if (conn === c) conn = null; };

@@ -274,7 +274,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
       ...(n.changes ?? []).map(c => h('div', { class: 'diff change-summary' },
         (n.targets?.[c.target]?.name || n.targets?.[c.target]?.text) ? `${clip(n.targets[c.target].name || n.targets[c.target].text!, 28)} · ` : null,
         ...summary(c, c.property === 'translate' && here && n.targets?.[c.target]
-          ? ctx.previewTarget(n.targets[c.target]) : undefined))),
+          ? ctx.previewTarget(n.targets[c.target], n.id, c.target) : undefined))),
       n.type === 'text' ? h('div', { class: 'diff', html: `<div class="del">${esc(n.from ?? '')}</div><div class="ins">${esc(n.to ?? '')}</div>` }) : null,
       n.body ? h('div', { class: 'body' }, n.body) : n.type === 'sketch' ? h('div', { class: 'body muted' }, t('seeSketch')) : null,
       n.screenshot ? shot(n.screenshot, n.screenshotOriginal) : null,
@@ -299,7 +299,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom' | 'pane
     const fields = changes?.map(change => {
       const target = n.targets?.[change.target];
       const el = change.property === 'translate' && target && ctx.pageNotes().includes(n)
-        ? ctx.previewTarget(target) : undefined;
+        ? ctx.previewTarget(target, n.id, change.target) : undefined;
       return editValue(form, change, target?.name || clip(target?.text ?? '', 28), el);
     });
     const save = h('button', { class: 'btn', type: 'submit' }, 'Save changes');

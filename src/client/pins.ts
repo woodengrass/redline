@@ -70,7 +70,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
     if (resolvedFor !== ctx.page) { resolved.clear(); resolvedFor = ctx.page; }
     const primary = n.targets?.[0] ?? n.target;
     if (primary && (primary.anchorId || n.type === 'edit' && !n.done && !n.previewFinished))
-      return ctx.previewTarget(primary) ?? null;
+      return ctx.previewTarget(primary, n.id) ?? null;
     const c = resolved.get(n.id);
     if (c && c.target === n.target && (!c.el || c.el.isConnected) && Date.now() - c.at < 1500) return c.el;
     const found = n.target ? resolve(n.target) : null;

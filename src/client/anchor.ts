@@ -84,7 +84,7 @@ function roleOf(el: Element): string | undefined {
   return IMPLICIT_ROLE[el.localName];
 }
 
-function nameOf(el: Element): string | undefined {
+export function nameOf(el: Element): string | undefined {
   const label = el.getAttribute('aria-label');
   if (label) return label;
   const by = el.getAttribute('aria-labelledby');
@@ -386,22 +386,30 @@ export function matchesAnchor(el: Element, target: Target): boolean {
     (!target.id || el.id === target.id);
 }
 
+const matching = (nodes: Iterable<Element>, target: Target) =>
+  [...nodes].filter((el): el is HTMLElement => el instanceof HTMLElement && matchesAnchor(el, target));
+
+function query(selector: string) {
+  try { return document.querySelectorAll(selector); } catch { return []; }
+}
+
+export function uniqueAnchor(target: Target): HTMLElement | undefined {
+  const { testid, id } = target;
+  if (!testid && !id) return;
+  const selector = testid ? TESTID_ATTRS.map(a => `[${a}="${cssEsc(testid)}"]`).join(',') : `#${cssEsc(id!)}`;
+  const matches = matching(query(selector), target);
+  if (matches.length === 1) return matches[0];
+}
+
+export function previewLabel(el: HTMLElement, originalText?: (el: HTMLElement) => string | undefined) {
+  return clip(originalText?.(el) ?? el.innerText ?? el.textContent, 80);
+}
+
 /** Mutation placement requires identity or structural evidence; matching text alone is unsafe. */
 export function resolvePreview(target: Target, knownText: ReadonlySet<string> | undefined,
-  previousSiblings?: WeakSet<Element>, originalText?: (el: HTMLElement) => string | undefined): HTMLElement | undefined {
-  const matching = (nodes: Iterable<Element>) =>
-    [...nodes].filter((el): el is HTMLElement => el instanceof HTMLElement && matchesAnchor(el, target));
-  const query = (selector: string) => {
-    try { return document.querySelectorAll(selector); } catch { return []; }
-  };
-  const { testid, id, selector, xpath, tag, text } = target;
-  if (testid || id) {
-    const strong = matching(query(testid ? TESTID_ATTRS.map(a => `[${a}="${cssEsc(testid)}"]`).join(',') : `#${cssEsc(id!)}`));
-    if (strong.length === 1) return strong[0];
-    if (!strong.length) return;
-  }
-
-  const css = selector ? matching(query(selector)) : [];
+   excluded: (el: HTMLElement) => boolean, originalText?: (el: HTMLElement) => string | undefined): HTMLElement | undefined {
+  const { selector, xpath, tag, text, name } = target;
+  const css = selector ? matching(query(selector), target) : [];
   let path: HTMLElement | undefined;
   if (xpath) {
     try {
@@ -411,14 +419,14 @@ export function resolvePreview(target: Target, knownText: ReadonlySet<string> | 
   }
   if (css.length > 1 || path && css[0] && path !== css[0]) return;
   const el = css[0] ?? path;
-  if (!el || previousSiblings?.has(el)) return;
-  const label = (node: HTMLElement) => clip(originalText?.(node) ?? node.innerText ?? node.textContent, 80);
-  const current = label(el);
+  if (!el || excluded(el) || name && nameOf(el) !== name) return;
+  const current = previewLabel(el, originalText);
   if (current !== (text ?? '') && !knownText?.has(current)) return;
   // A replacement that already shows the new text can distinguish itself from an old-text twin.
   // Two matching siblings with no unique ID cannot establish which item survived a replacement.
-  if (el.parentElement && matching(el.parentElement.children).some(other =>
-    other !== el && other.localName === (tag ?? el.localName) && label(other) === current)) return;
+  if (el.parentElement && matching(el.parentElement.children, target).some(other =>
+    other !== el && other.localName === (tag ?? el.localName) &&
+    (!name || nameOf(other) === name) && previewLabel(other, originalText) === current)) return;
   return el;
 }
 

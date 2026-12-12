@@ -70,3 +70,15 @@ A saved anchor can also change when the server normalizes its source path, and a
 ## L67 — CSS translate is not always a pixel offset (2026-12-12)
 
 `50%` on a 200px box starts at 100px; treating the raw number as a pixel offset makes a 1px right nudge jump 49px left. Resolve the current offset through browser layout, preserve the original CSS in the note, and use the same geometry for movement summaries and revisions. `notes.spec.ts` checks the actual bounding-box displacement for percentage nudges, a panel revision, and `calc()` drags.
+
+## L68 — Positional locators can undo and reapply their own reorder (2026-12-12)
+
+Pre-`anchorId` notes lost their target as soon as the preview moved it, then found it again after restoring order. Bind legacy targets by note and target index. Connected index-key nodes still need label evidence when IDs are absent, and a formerly duplicated ID cannot identify a replacement on its own. Let `note_dom` use that binding too; a text fallback can otherwise find the unedited twin. `preview.spec.ts` counts writes during a legacy reload, sorts a React list, removes a duplicate through SvelteKit HMR and checks which live button MCP returns.
+
+## L69 — Framework reconciliation still owns the text nodes (2026-12-12)
+
+Assigning an element's `textContent` detached React's children; Fast Refresh tried to remove those same nodes and emptied the root. Write the individual text nodes and restore only text the preview still owns. `preview.spec.ts` changes parallel text nodes to a span through Vite and clicks the surviving counter.
+
+## L70 — Transition frames and picker defaults aren't original values (2026-12-12)
+
+Immediate layout probes of `transition: all` can all measure the same position. Disable transitions around probes and preview declaration writes, and compare inline values and priorities to decide whether Undo still owns a declaration. Use the CSS transition's end value for the original swatch. Compare each picker choice against the element's actual colour: the grey stand-in for transparent is a valid replacement. `preview.spec.ts` checks movement, swatch, inline restoration and grey over transparent.

@@ -36,7 +36,7 @@ test('a legacy positional reorder replays once on reload and leaves the page usa
     await page.addInitScript(() => {
       const insertBefore = Node.prototype.insertBefore;
       let count = 0;
-      Node.prototype.insertBefore = function (node, child) {
+      Node.prototype.insertBefore = function (this: Node, node, child) {
         if (node instanceof HTMLButtonElement && this instanceof HTMLElement && this.matches('main > .card:first-child')) {
           ++count;
           if (count > 21) return node;
@@ -187,6 +187,7 @@ test('undo restores the inline style and settled swatch on a transitioning backg
     const original = await button.getAttribute('style');
     await mouseAt(page, button);
     const picker = page.getByLabel('Background', { exact: true });
+    await expect.soft(picker).toHaveValue('#204060', { timeout: 1500 });
     const saved = await recorded(page, () => picker.fill('#ff0000'));
     expect.soft(saved.changes?.[0].before).toBe('rgb(32, 64, 96)');
     await expect(button).toHaveCSS('background-color', 'rgb(255, 0, 0)');

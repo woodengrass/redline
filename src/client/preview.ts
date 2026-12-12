@@ -1,33 +1,82 @@
 import type { EditProperty, Note, Target } from '../shared/types.ts';
 import { equivalent } from '../shared/changes.ts';
-import { canEditReactDom, clip, describe, matchesAnchor, resolvePreview } from './anchor.ts';
+import { canEditReactDom, clip, describe, matchesAnchor, nameOf, resolvePreview, uniqueAnchor } from './anchor.ts';
 import type { Ctx } from './context.ts';
+import { settledStyle, withoutTransitions } from './transition.ts';
 
 export function currentValue(el: HTMLElement, property: EditProperty): string {
   if (property === 'text') return el.textContent ?? '';
   if (property === 'siblingIndex') return String(Array.from(el.parentElement!.children).indexOf(el));
-  return getComputedStyle(el).getPropertyValue(property);
+  return settledStyle(el, property);
 }
 
-// Keep real nodes and inline declarations, including priorities. Undo must restore listeners
-// and framework-owned descendants rather than recreating the element from its HTML excerpt.
-function apply(el: HTMLElement, property: EditProperty, value: string) {
+interface Effect {
+  owns(): boolean;
+  restore(): void;
+  originalText?(): string;
+}
+
+function textNodes(el: HTMLElement): Text[] {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
+  return nodes;
+}
+
+function apply(el: HTMLElement, property: EditProperty, value: string): Effect {
   if (property === 'text') {
-    const nodes = [...el.childNodes];
-    el.textContent = value;
-    return () => el.replaceChildren(...nodes);
+    // A framework may still hold references to every child, including individual text nodes.
+    const nodes = textNodes(el);
+    const inserted = nodes.length ? undefined : document.createTextNode('');
+    if (inserted) { el.append(inserted); nodes.push(inserted); }
+    const edits = new Map(nodes.map((node, i) => [node, { before: node.data, after: i === 0 ? value : '' }]));
+    const ownsText = (node: Text, after: string) => el.contains(node) && node.data === after;
+    for (const [node, { after }] of edits) if (node.data !== after) node.data = after;
+    return {
+      owns() {
+        const live = textNodes(el);
+        return live.length === nodes.length && live.every((node, i) =>
+          node === nodes[i] && node.data === edits.get(node)?.after);
+      },
+      originalText() {
+        return textNodes(el).map(node => {
+          const edit = edits.get(node);
+          return edit && node.data === edit.after ? edit.before : node.data;
+        }).join('');
+      },
+      restore() {
+        for (const [node, { before, after }] of edits) {
+          if (!ownsText(node, after)) continue;
+          if (node === inserted) node.remove();
+          else if (before !== after) node.data = before;
+        }
+      },
+    };
   }
   const previous = el.style.getPropertyValue(property), priority = el.style.getPropertyPriority(property);
-  el.style.setProperty(property, value, 'important');
-  return () => el.style.setProperty(property, previous, priority);
+  withoutTransitions(el, () => el.style.setProperty(property, value, 'important'));
+  const declaration = el.style.getPropertyValue(property);
+  const owns = () => el.style.getPropertyValue(property) === declaration && el.style.getPropertyPriority(property) === 'important';
+  return {
+    owns,
+    restore() {
+      if (owns()) withoutTransitions(el, () => el.style.setProperty(property, previous, priority));
+    },
+  };
 }
 
 export function livePreview(ctx: Ctx) {
-  type Layer = { original: string; wanted: string; observed: string; restore(): void };
+  type Layer = Effect & { wanted: string };
+  type Binding = {
+    el: WeakRef<HTMLElement>;
+    strong: boolean;
+    label: string;
+    siblings: WeakSet<Element>;
+    siblingLabels: Set<string>;
+  };
   const applied = new Map<HTMLElement, Map<EditProperty, Layer>>();
-  const located = new Map<string, HTMLElement>();
-  const siblings = new Map<string, WeakSet<Element>>();
-  const knownText = new Map<string | Target, Set<string>>();
+  const bindings = new Map<string, Binding>();
+  const knownText = new Map<string, Set<string>>();
   const orders = new Map<Element, { original: Element[]; preview: Element[] }>();
   let pending: Note | undefined;
   let queued: Note[] = [];
@@ -39,39 +88,55 @@ export function livePreview(ctx: Ctx) {
     ? document.documentElement
     : document.getElementById('__NEXT_DATA__') && document.getElementById('__next');
   let hydrationCheck: number | undefined;
-  const anchor = (target: Target) => target.anchorId ?? target;
+  const anchor = (target: Target, noteId?: string, index = 0) => target.anchorId ?? (noteId && `${noteId}:${index}`);
   const targetOf = (note: Note, index: number) => note.targets?.[index] ?? (index === 0 ? note.target : undefined);
+  const originalText = (el: HTMLElement) => applied.get(el)?.get('text')?.originalText?.();
+  const label = (el: HTMLElement) => JSON.stringify([clip(originalText(el) ?? el.textContent, 80), nameOf(el)]);
   function syncPage() {
-    if (page !== ctx.page) { located.clear(); siblings.clear(); knownText.clear(); page = ctx.page; }
+    if (page !== ctx.page) { bindings.clear(); knownText.clear(); page = ctx.page; }
   }
-  function bind(id: string, el: HTMLElement) {
-    located.set(id, el);
-    if (!siblings.has(id)) siblings.set(id, new WeakSet());
+  function rememberSiblings(binding: Binding, el: HTMLElement, target: Target) {
     for (const other of el.parentElement?.children ?? []) {
-      if (other !== el) siblings.get(id)!.add(other);
+      if (other === el || binding.siblings.has(other)) continue;
+      binding.siblings.add(other);
+      if (other instanceof HTMLElement && matchesAnchor(other, target)) binding.siblingLabels.add(label(other));
     }
+  }
+  function bind(key: string, el: HTMLElement, target: Target, strong: boolean) {
+    const previous = bindings.get(key);
+    const binding = { el: new WeakRef(el), strong, label: label(el),
+      siblings: previous?.siblings ?? new WeakSet<Element>(), siblingLabels: previous?.siblingLabels ?? new Set<string>() };
+    bindings.set(key, binding);
+    rememberSiblings(binding, el, target);
   }
   function pick(el: HTMLElement, x?: number, y?: number) {
     syncPage();
     const target = describe(el, x, y);
     const textLayer = applied.get(el)?.get('text');
-    if (textLayer) target.text = clip(textLayer.original, 80) || undefined;
+    if (textLayer?.originalText) target.text = clip(textLayer.originalText(), 80) || undefined;
     target.anchorId = crypto.randomUUID();
-    bind(target.anchorId, el);
+    bind(target.anchorId, el, target, uniqueAnchor(target) === el);
     return target;
   }
-  function locate(target?: Target) {
+  function locate(target?: Target, noteId?: string, index = 0) {
     if (!target) return;
     syncPage();
-    const id = target.anchorId;
-    if (id) {
-      const cached = located.get(id);
-      if (cached?.isConnected && matchesAnchor(cached, target)) return cached;
-      located.delete(id);
+    const key = anchor(target, noteId, index);
+    const bound = key ? bindings.get(key) : undefined;
+    const cached = bound?.el.deref();
+    const identified = bound?.strong === false ? undefined : uniqueAnchor(target);
+    if (bound && cached?.isConnected && matchesAnchor(cached, target)) {
+      if (identified === cached) return cached;
+      // A duplicate identifier is never promoted just because its other users disappear.
+      bound.strong = false;
+      if (label(cached) === bound.label) {
+        rememberSiblings(bound, cached, target);
+        return cached;
+      }
     }
-    const found = resolvePreview(target, knownText.get(anchor(target)), id ? siblings.get(id) : undefined,
-      el => applied.get(el)?.get('text')?.original);
-    if (found && id) bind(id, found);
+    const found = identified ?? resolvePreview(target, key ? knownText.get(key) : undefined,
+      el => el === cached || !!bound && (bound.siblings.has(el) || bound.siblingLabels.has(label(el))), originalText);
+    if (found && key) bind(key, found, target, found === identified);
     return found;
   }
   function rememberText(n: Note) {
@@ -79,7 +144,7 @@ export function livePreview(ctx: Ctx) {
       if (change.property !== 'text') continue;
       const target = targetOf(n, change.target);
       if (!target) continue;
-      const key = anchor(target);
+      const key = anchor(target, n.id, change.target)!;
       if (!knownText.has(key)) knownText.set(key, new Set());
       const texts = knownText.get(key)!;
       texts.add(clip(change.before, 80));
@@ -98,14 +163,13 @@ export function livePreview(ctx: Ctx) {
     knownText.clear();
     if (revising) pageNotes.forEach(rememberText);
     notes.forEach(rememberText);
-    for (const [id, el] of located) if (!el.isConnected) located.delete(id);
     let awaitingHydration = false;
     for (const n of notes) {
       if (n.done || n.previewFinished) continue;
       const group = new Map<Element, Map<Element, number>>();
       for (const change of n.changes ?? []) {
         const target = targetOf(n, change.target);
-        const el = locate(target);
+        const el = locate(target, n.id, change.target);
         if (!target || !el) continue;
         if (nextRoot?.contains(el) && !canEditReactDom(el)) {
           awaitingHydration = true;
@@ -146,9 +210,8 @@ export function livePreview(ctx: Ctx) {
     }
     for (const [el, layers] of applied) {
       for (const [property, layer] of layers) {
-        const actual = currentValue(el, property);
-        if (el.isConnected && wanted.get(el)?.get(property) === layer.wanted && actual === layer.observed) continue;
-        if (actual === layer.observed) layer.restore();
+        if (el.isConnected && wanted.get(el)?.get(property) === layer.wanted && layer.owns()) continue;
+        layer.restore();
         layers.delete(property);
       }
       if (!layers.size) applied.delete(el);
@@ -159,8 +222,7 @@ export function livePreview(ctx: Ctx) {
         if (layers.has(property)) continue;
         const original = currentValue(el, property);
         if (equivalent(property, original, value)) continue;
-        const restore = apply(el, property, value);
-        layers.set(property, { original, wanted: value, observed: currentValue(el, property), restore });
+        layers.set(property, { ...apply(el, property, value), wanted: value });
       }
       if (layers.size) applied.set(el, layers);
     }
@@ -178,7 +240,7 @@ export function livePreview(ctx: Ctx) {
       reconcile();
       let visible = false;
       for (const c of n.changes ?? []) {
-        const el = locate(targetOf(n, c.target));
+        const el = locate(targetOf(n, c.target), n.id, c.target);
         if (!el?.isConnected || !equivalent(c.property, currentValue(el, c.property), c.after)) return;
         const r = el.getBoundingClientRect();
         visible ||= r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;

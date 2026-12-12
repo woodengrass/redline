@@ -19,6 +19,8 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Comment, sketch label, reply and held nudge protection; mobile draft focus, app-wide submission, revisions before and after completion, tab conflicts, exclusive note editors across routes, zoom refresh and revised captures | `test/e2e/notes.spec.ts`, `test/unit/format.test.ts` |
 | Browser text on repeated labels, colours, changed-target pins, movement summaries, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts`, `notes.spec.ts` |
 | Preview anchors survive source normalization and revisions; edits follow IDs through recycled React nodes, preserve replacement markup, and move by the requested distance from percentage and `calc()` offsets | `test/e2e/notes.spec.ts` |
+| Positional legacy edits replay once; ambiguous React and SvelteKit replacements suspend, and `note_dom` sees the same element as the preview | `test/e2e/preview.spec.ts` |
+| Text previews preserve framework-owned nodes through Fast Refresh; drag, nudge and colour undo work with CSS transitions; transparent backgrounds can be replaced with the picker's initial grey | `test/e2e/preview.spec.ts` |
 | Native colour picker previews the whole selection; closing saves one edit and screenshot before Submit or leaving Edit, and Escape cancels | `test/e2e/review.spec.ts` |
 | Transparent, translucent and mixed colour swatches | `test/e2e/overlay.spec.ts` |
 | Keyboard repeats preview and save on release; queued gestures retain their own positions in screenshots | `test/e2e/overlay.spec.ts` |
@@ -33,4 +35,4 @@ Saved Markdown notes retain unrecognized anchor fields when rewritten, including
 
 Strict application CSP can prevent a same-origin overlay script from running. Absolute HMR URLs explicitly hard-coded in a dev server's config may connect directly to that server. Only local, trusted HTTPS upstream certificates are supported. DOM captures can miss video, cross-origin tiles and WebGL; use tab capture where available. Chromium is the tested browser.
 
-Direct edits replay against DOM locators, not component state. A pick stays bound to its live element while its recorded identifiers match. When that element is replaced, an ambiguous locator suspends the preview; indistinguishable items may require re-selection. Drawings are anchored to document coordinates, so a responsive layout change may move content relative to them. See [review gestures](USAGE.md).
+Direct edits replay against DOM locators. Legacy and current previews keep their page-local binding while the live element still has evidence of the same identity. Ambiguous replacements suspend the preview; indistinguishable items may require re-selection. Drawings are anchored to document coordinates, so a responsive layout change may move content relative to them. See [review gestures](USAGE.md).

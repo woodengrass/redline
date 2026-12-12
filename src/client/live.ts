@@ -30,10 +30,11 @@ export function outline(el: Element): Record<string, unknown> {
 }
 
 /** The answer to an MCP tool's ask: the console errors this page saw, or the DOM around a note's target now. */
-export function answer(a: { kind: string; target?: Target }, errors: () => string[]): unknown {
+export function answer(a: { kind: string; target?: Target; editId?: string }, errors: () => string[],
+  previewTarget: (target: Target, noteId?: string) => HTMLElement | undefined): unknown {
   if (a.kind === 'console') return { errors: errors(), url: location.href };
   if (a.kind === 'dom' && a.target) {
-    const el = resolve(a.target);
+    const el = a.target.anchorId || a.editId ? previewTarget(a.target, a.editId) : resolve(a.target);
     return el ? outline(el) : { missing: true, url: location.href };
   }
   return undefined;

@@ -1,4 +1,5 @@
 import { translation } from '../shared/changes.ts';
+import { withoutTransitions } from './transition.ts';
 
 type Offset = [number, number];
 const difference = ([x, y]: Offset, [left, top]: Offset): Offset => [x - left, y - top];
@@ -10,15 +11,20 @@ function measure<T>(el: HTMLElement, read: (position: (value: string) => Offset)
   const properties = getComputedStyle(el).display === 'inline' ? ['display', 'translate'] : ['translate'];
   const original = properties.map(property => [property, style.getPropertyValue(property), style.getPropertyPriority(property)] as const);
   const hadStyle = el.hasAttribute('style');
-  if (properties.includes('display')) style.setProperty('display', 'inline-block', 'important');
   try {
-    return read(value => {
-      style.setProperty('translate', value, 'important');
-      const { x, y } = el.getBoundingClientRect();
-      return [x, y];
+    return withoutTransitions(el, () => {
+      if (properties.includes('display')) style.setProperty('display', 'inline-block', 'important');
+      try {
+        return read(value => {
+          style.setProperty('translate', value, 'important');
+          const { x, y } = el.getBoundingClientRect();
+          return [x, y];
+        });
+      } finally {
+        for (const [property, value, priority] of original) style.setProperty(property, value, priority);
+      }
     });
   } finally {
-    for (const [property, value, priority] of original) style.setProperty(property, value, priority);
     if (!hadStyle && !style.length) el.removeAttribute('style');
   }
 }

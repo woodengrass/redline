@@ -22,7 +22,7 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 | Double-click a selected element, type, Enter | Replace its text. Escape cancels the replacement. |
 | Drag a selected element; arrow keys; Shift+arrow | Move the selection; nudge 1 px or 10 px. Hold to repeat and release to save the whole movement as one edit. |
 | Drag the corner square | Resize the selection. |
-| **Text colour**, **Background** | Swatches reflect the live preview, including changes made in Notes. Adjust the picker to preview a new colour on all selected elements; close it to save one edit, including when submitting or leaving Edit. Escape cancels without leaving Edit mode, and opening and closing without adjusting saves nothing. |
+| **Text colour**, **Background** | Swatches reflect the live preview, including changes made in Notes. Adjust the picker to preview a new colour on all selected elements; close it to save one edit, including when submitting or leaving Edit. Escape cancels without leaving Edit mode, and opening and closing without adjusting saves nothing. Grey stands in for transparent and mixed selections; you can still choose grey as the replacement. |
 | Delete | Remove selected elements. |
 | **Reorder**, drag to a sibling | Move selected siblings together before/after the drop target. |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y on the canvas | Undo or redo a live edit; ordinary typing keeps the field's native undo. |
@@ -33,7 +33,7 @@ Retargeting shows **Update note** and **Cancel**. Either brings back your previo
 
 Revisions saved while the agent works stay open for the next batch, even if the agent finishes first. Its reply stays on the note. If the instruction changes in another tab while you're editing, Redline refreshes the preview and keeps your draft open. Copy any draft text you want to reuse before closing and reopening the editor. Discarding a reverted edit without a saved discussion removes the note and its unsent reply. Live edits include only changed elements and pin the first one, including after revisions. Notes says **Move** without a pixel distance for relative units.
 
-**Show on page** scrolls to an element or marked region. Use the screenshot thumbnail to enlarge it; **Escape** returns to the thumbnail. Unsent replies stay with their notes across filters, panel close, refresh and failed sends. Pending items reload from markdown; an unfinished selection and its instruction stay in this tab. Closing the toolbar leaves pins and pending previews on the page. If a component disappears, its preview waits until the locator can be resolved again.
+**Show on page** scrolls to an element or marked region. Use the screenshot thumbnail to enlarge it; **Escape** returns to the thumbnail. Unsent replies stay with their notes across filters, panel close, refresh and failed sends. Pending items reload from markdown; an unfinished selection and its instruction stay in this tab. Closing the toolbar leaves pins and pending previews on the page. If a component disappears or the page no longer makes clear which item was picked, its preview waits until the target can be identified again. `note_dom` uses the same binding for the active edit.
 
 ## MCP tools
 

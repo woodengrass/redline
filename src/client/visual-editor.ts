@@ -17,7 +17,7 @@ interface Selection {
 }
 type SavedSelection = Selection & { suspended?: Selection };
 interface ColourAdjustment {
-  input: HTMLInputElement; initial: string; note: Note; before: Change[]; cancelled: boolean;
+  input: HTMLInputElement; note: Note; before: Change[]; cancelled: boolean;
 }
 const empty = (): Selection => ({ targets: [], regions: [], drawings: [], body: '', anchor: [10, 10] });
 const point = (e: MouseEvent): Point => [e.clientX + scrollX, e.clientY + scrollY];
@@ -347,10 +347,8 @@ export function visualEditor(ctx: Ctx) {
   const pickerOpen = (input: HTMLInputElement) => supportsOpen && input.matches(':open');
   function colourChanges(adjustment: ColourAdjustment) {
     const after = adjustment.input.value;
-    if (adjustment.cancelled || after === adjustment.initial) return [];
-    const style = document.createElement('span').style;
-    style.color = after;
-    return adjustment.before.filter(c => c.before !== style.color).map(c => ({ ...c, after }));
+    if (adjustment.cancelled) return [];
+    return adjustment.before.filter(c => !equivalent(c.property, c.before, after)).map(c => ({ ...c, after }));
   }
   function clearColour() {
     if (!colour) return;
@@ -387,7 +385,7 @@ export function visualEditor(ctx: Ctx) {
   function updateColour(input: HTMLInputElement, name: string, property: 'color' | 'background-color', changed: boolean) {
     if (!active || saving || !input.isConnected || colour && colour.input !== input) return;
     colour ??= {
-      input, initial: input.defaultValue || '#000000', note: note('edit', name),
+      input, note: note('edit', name),
       before: changes(property, () => ''), cancelled: false,
     };
     preview.pending({ ...colour.note, changes: colourChanges(colour) });

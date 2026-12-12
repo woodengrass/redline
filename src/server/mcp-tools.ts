@@ -54,12 +54,14 @@ export function liveTools(o: { url: string; live: LiveHub; notes: () => Promise<
           const id = String(args.id ?? '');
           const n = (await o.notes()).find(x => x.id === id);
           if (!n) throw new ToolError(`no note with id ${id}`);
-          if (!n.target) return text(`Note ${id} has no element (a page note).`);
-          const tabs = await o.live.ask({ kind: 'dom', target: n.target }, (x: LivePage) => x.page === n.page);
+          const target = n.targets?.[0] ?? n.target;
+          if (!target) return text(`Note ${id} has no element (a page note).`);
+          const editId = n.type === 'edit' && !n.done && !n.previewFinished ? id : undefined;
+          const tabs = await o.live.ask({ kind: 'dom', target, editId }, (x: LivePage) => x.page === n.page);
           if (!tabs.length) return text(`No open tab shows the note's page (${n.page}). ${o.live.pages().length ? `Open tabs: ${o.live.pages().map(x => x.path).join(', ')}.` : NO_TAB}`);
           const t = tabs.find(x => !(x.data as { missing?: boolean })?.missing) ?? tabs[0];
           const d = t.data as Record<string, unknown>;
-          if (d?.missing) return text(`The note's element isn't on ${t.page.path} now (selector ${n.target.selector ?? '?'}). It may have moved, been renamed, or the page needs another state.`);
+          if (d?.missing) return text(`The note's element isn't on ${t.page.path} now (selector ${target.selector ?? '?'}). It may have moved, been renamed, or the page needs another state.`);
           return text(`${t.page.path} (${t.page.title || 'untitled'}), note ${id}:\n${JSON.stringify(d, null, 1)}`);
         }
       }

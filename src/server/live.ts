@@ -9,7 +9,7 @@ import type { Target } from '../shared/types.ts';
 
 export interface LivePage { id: string; page: string; path: string; title: string; since: number }
 interface Conn extends LivePage { res: ServerResponse }
-export type LiveAsk = { kind: 'console' } | { kind: 'dom'; target: Target };
+export type LiveAsk = { kind: 'console' } | { kind: 'dom'; target: Target; editId?: string };
 
 export function liveHub() {
   const conns = new Map<string, Conn>();
