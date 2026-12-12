@@ -7,6 +7,7 @@ import { movementFrom } from './geometry.ts';
 import { currentValue, livePreview } from './preview.ts';
 import { bboxOf, shapeSvg } from './sketch.ts';
 import type { Selection } from './draft-store.ts';
+import { currentPageUrl } from './work.ts';
 
 type Tool = 'Select' | 'Marquee' | 'Point' | 'Region' | 'Arrow' | 'Line' | 'Pen' | 'Label' | 'Reorder';
 type Point = [number, number];
@@ -75,7 +76,7 @@ export function visualEditor(ctx: Ctx) {
   let nudge: { note: Note; movement: Movement[]; dx: number; dy: number; held: Set<string> } | undefined;
   const nudgeQueue: { note: Note; screenshot: Promise<string | undefined> }[] = [];
   let flushing: Promise<boolean> | undefined;
-  let pageUrl = location.href;
+  let pageUrl = currentPageUrl().href;
   const { draftStore } = ctx;
   const persist = () => draftStore.saveSelection(page, { ...selection, suspended, url: pageUrl });
   const { bindings } = preview;
@@ -673,7 +674,7 @@ export function visualEditor(ctx: Ctx) {
     }
     active = open; layer.hidden = !active;
     if (page !== ctx.page) {
-      redo = []; page = ctx.page; pageUrl = location.href;
+      redo = []; page = ctx.page; pageUrl = currentPageUrl().href;
       const { suspended: previous, url: _url, ...current } = draftStore.selections.get(page) ?? { ...empty(), url: pageUrl, suspended: undefined };
       selection = current;
       suspended = previous;

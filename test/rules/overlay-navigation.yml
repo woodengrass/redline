@@ -15,5 +15,5 @@ invalid:
 valid:
   - work.navigate(url, true)
   - work.reload(revision)
-  - const url = pageUrl().href
+  - const url = currentPageUrl().href
   - const keyboardFields = ['code', 'location', 'repeat']

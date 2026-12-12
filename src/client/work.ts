@@ -2,6 +2,10 @@ import type { StoredNote } from '../shared/types.ts';
 import type { DraftStore } from './draft-store.ts';
 import type { Ctx } from './context.ts';
 
+export function currentPageUrl(): URL {
+  return new URL(location.href);
+}
+
 type Editor = Pick<StoredNote, 'app' | 'id'>;
 type Work = { reveal(): void } & (
   | { kind: 'comment'; stash(): boolean }

@@ -95,3 +95,12 @@ export function draftStore(ns: string, app: string) {
   };
 }
 export type DraftStore = ReturnType<typeof draftStore>;
+
+/** Per-viewer settings under `<namespace>:` (localStorage). */
+export function storage(ns: string) {
+  return {
+    get: (k: string, d: string) => { try { return localStorage.getItem(`${ns}:${k}`) ?? d; } catch { return d; } },
+    set: (k: string, v: string) => { try { localStorage.setItem(`${ns}:${k}`, v); } catch { /* private mode */ } },
+  };
+}
+export type Store = ReturnType<typeof storage>;

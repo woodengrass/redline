@@ -6,7 +6,11 @@ files: ["**/src/**/*.ts"]
 ignores: ["**/src/client/disclosure.ts"]
 rule:
   any:
-    - kind: property_identifier
-      regex: ^(showPopover|hidePopover|togglePopover|popover|popoverTargetElement)$
+    - any:
+        - kind: identifier
+        - kind: property_identifier
+        - kind: shorthand_property_identifier
+        - kind: shorthand_property_identifier_pattern
+      regex: '(?i)^(showPopover|hidePopover|togglePopover|popover(?:target(?:element|action)?)?)$'
     - kind: string_fragment
-      regex: '(:popover-open|^popover$|^popoverTargetElement$|^(show|hide|toggle)Popover$)'
+      regex: '(?i):popover-open|\[\s*popover(?:target(?:action)?)?(?:\s|\]|[~|^$*]?=)|^(?:showPopover|hidePopover|togglePopover|popover(?:target(?:element|action)?)?)$'

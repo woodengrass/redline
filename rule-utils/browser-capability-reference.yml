@@ -1,0 +1,21 @@
+id: browser-capability-reference
+language: TypeScript
+rule:
+  any:
+    - kind: identifier
+    - kind: property_identifier
+    - kind: shorthand_property_identifier
+    - kind: shorthand_property_identifier_pattern
+    - all:
+        - any:
+            - kind: string
+            - kind: template_string
+        - any:
+            - inside:
+                kind: subscript_expression
+                field: index
+            - inside:
+                kind: pair_pattern
+                field: key
+            - inside:
+                kind: computed_property_name

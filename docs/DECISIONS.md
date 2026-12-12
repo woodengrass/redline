@@ -119,7 +119,7 @@ One tab-local `work` owner decides each draft kind’s policy for both Submit bu
 
 Use typed commands with the observed note and revision. Parse browser requests into the same union and check inside the store queue. Keep discussion separate and retain D92 for MCP completion. Answers carry the question ID, including across retries.
 
-TypeScript checks the policy matrix and command identities. Browser globals can bypass those types, so `npm run check` runs local ast-grep rules and their examples for tab storage, Redline HTTP and overlay navigation. Unrelated requests remain available.
+TypeScript checks the policy matrix and command identities. `npm run check` also runs ast-grep and its rule tests. In overlay source, `draft-store.ts` owns browser storage, `transport.ts` owns browser HTTP APIs even when the URL is indirect, and `work.ts` owns `Location`; readers use its detached `currentPageUrl()` snapshot. The rules reserve capability names in identifiers, dotted members, and literal bracket and destructuring keys. They do not resolve bindings or follow values through parameters, imports, computed keys or reflection. Other mechanisms such as browser-driven links and resource loads are outside these checks.
 
 ## D94 — Resolve and render the same preview snapshot (2026-12-12)
 Source: user
@@ -128,4 +128,4 @@ Only page bindings resolve locator evidence. Carry the note ID and target index 
 
 Normalize changed targets at both store entry points. Capture a requested preview stack, distinguishing a fresh image from a retained or unavailable one. A downloaded version is not an applied view version. Keep completion visible independently of the next waiter.
 
-Use multiline instruction fields and compare picker choices against each target’s original colour, never a mixed or transparent stand-in. Native Popover access belongs to `disclosure()`; ast-grep enforces that boundary.
+Use multiline instruction fields and compare picker choices against each target’s original colour, never a mixed or transparent stand-in. Native Popover access belongs to `disclosure.ts`; ast-grep checks method and property names (including destructuring), literal attribute names and selectors. It cannot trace methods supplied under different names, dynamically computed strings, or attributes in raw HTML.

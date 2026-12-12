@@ -3,7 +3,7 @@ import type { Note, StoredNote } from '../shared/types.ts';
 import { pageKey } from '../shared/page.ts';
 import { launcherPlace, launcherVars } from '../shared/place.ts';
 import { screenshot as builtInShot, stopTabCapture } from './capture.ts';
-import { h, inFrame, Life, storage } from './dom.ts';
+import { h, inFrame, Life } from './dom.ts';
 import { captureErrors } from './errors.ts';
 import { shieldApp } from './shield.ts';
 import { CSS } from './styles.ts';
@@ -24,8 +24,8 @@ import { sketchPart } from './sketch-tools.ts';
 import { dragPart } from './drag.ts';
 import { installInput } from './input.ts';
 import { visualEditor } from './visual-editor.ts';
-import { draftStore } from './draft-store.ts';
-import { createWork } from './work.ts';
+import { draftStore, storage } from './draft-store.ts';
+import { createWork, currentPageUrl } from './work.ts';
 
 const DEFAULTS: OverlayConfig = { hotkey: 'alt+shift+r', launcher: true, draggable: true, dir: '.redline' };
 
@@ -39,7 +39,7 @@ export async function mount() {
 
   const { host, shadow, ui } = createHost(life);
   const errors = captureErrors().list;
-  const keyNow = () => pageKey(location, config.pageKey);
+  const keyNow = () => pageKey(currentPageUrl(), config.pageKey);
   const shield = shieldApp(host, life, shadow);
   const store = storage(ns);
   life.add(stopTabCapture);
@@ -244,23 +244,26 @@ function startLoop(ctx: Ctx) {
   };
   const t = ctx.transport;
   let conn: LiveConnection | null = null, sent = '';
-  const where = (): LiveQuery => ({ page: ctx.page, path: location.pathname + location.search, title: document.title });
+  const where = (): LiveQuery => {
+    const { pathname, search } = currentPageUrl();
+    return { page: ctx.page, path: pathname + search, title: document.title };
+  };
   const feed = ctx.config.live && !inFrame() ? gatedFeed({
     open(up) {
-      const location = where();
-      const c: LiveConnection = t.live(location, {
+      const query = where();
+      const c: LiveConnection = t.live(query, {
         up,
         ask: a => c.reply(a.req, answer(a, ctx.errors, ctx.bindings)),
       });
-      conn = c; sent = JSON.stringify(location);
+      conn = c; sent = JSON.stringify(query);
       return () => { c.close(); if (conn === c) conn = null; };
     },
     resumed: () => void ctx.poll(), stall,
   }) : null;
   function publishLocation() {
     if (!conn) return;
-    const location = where(), next = JSON.stringify(location);
-    if (next !== sent) { sent = next; conn.moved(location); }
+    const query = where(), next = JSON.stringify(query);
+    if (next !== sent) { sent = next; conn.moved(query); }
   }
   function routeChanged() {
     if (ctx.checkPage()) ctx.renderAll();
