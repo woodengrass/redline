@@ -135,3 +135,9 @@ Normalize changed targets at both store entry points. Capture a requested previe
 Use multiline instruction fields and compare picker choices against each target’s original colour, never a mixed or transparent stand-in. Native Popover access belongs to `disclosure.ts`; ast-grep checks method and property names (including destructuring), literal attribute names and selectors. It cannot trace methods supplied under different names, dynamically computed strings, or attributes in raw HTML.
 
 Pin placement hit-tests candidate positions near visible anchors. Ordinary page scroll frames reuse the edit target snapshot and translate the sampled layout while anchors move together and pins still fit. Page reconciliation invalidates the edit target snapshot; layout refreshes resample nearby controls, including fixed controls after scrolling settles. Sampling can miss small or narrowly intersecting hit areas; when no clear slot is found, keep the pin or cluster reachable at its fallback position.
+
+## D95 — Serialize shared-store writes across local processes (2026-12-12)
+
+Publish a nonempty lock directory and its unique PID-bearing owner in one rename. A process reaps only a confirmed dead owner, never an old but live lock. Removing an empty lock cannot remove a successor's nonempty lock. Stage page, index and asset writes under the owner on the same filesystem and rename each complete file into place. No separate service or runtime dependency.
+
+Keep the in-process queue, but don't take the filesystem lock on polls or MCP reads. Each read sees complete files; the snapshot hashes the bytes and metadata of the same open file. A page and the generated index can briefly be at different versions. Hand edits and proxies on other hosts aren't participants in the lock.

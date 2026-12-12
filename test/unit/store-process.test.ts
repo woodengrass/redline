@@ -35,8 +35,41 @@ test('store: concurrent processes retain every acknowledged note on a shared pag
     return ids as string[];
   });
   for (const child of children) child.send('start');
-  const acknowledged = (await Promise.all(replies)).flat();
+  const reading = (async () => {
+    // A separate process can rewrite the page while this store polls it.
+    for (let i = 0; i < 15; i++) {
+      const snapshot = await store.snapshot();
+      assert.equal(snapshot?.notes.find(n => n.id === 'seed')?.body, seed.body);
+    }
+  })();
+  const [written] = await Promise.all([Promise.all(replies), reading]);
+  const acknowledged = written.flat();
   assert.equal(acknowledged.length, 40);
   assert.deepEqual((await store.list()).map(n => n.id).sort(), ['seed', ...acknowledged].sort());
   assert.match(await readFile(path.join(store.base, 'INDEX.md'), 'utf8'), /\*\*41 open notes\*\*/);
+});
+
+test('store: another writer can save after the lock holder crashes', { timeout: 8_000 }, async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'redline-crash-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = createStore({ root });
+  const holder = `
+    import { createStoreLock } from ${JSON.stringify(new URL('../../src/server/store-lock.ts', import.meta.url).href)};
+    await createStoreLock(process.argv[1]).run(() => new Promise(resolve => {
+      process.once('message', resolve);
+      process.send('locked');
+    }));
+  `;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', holder, store.base], {
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+  });
+  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill(); });
+  const [locked] = await once(child, 'message');
+  assert.equal(locked, 'locked');
+  const exited = once(child, 'exit');
+  child.kill('SIGKILL');
+  await exited;
+  const note = { id: 'aftercrash', type: 'comment', page: '/', url: 'http://localhost/', body: 'Recovered' } as const;
+  await store.create({ note });
+  assert.deepEqual((await store.list()).map(n => n.id), [note.id]);
 });

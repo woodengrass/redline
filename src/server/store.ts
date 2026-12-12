@@ -1,13 +1,14 @@
 // File store for notes: <root>/<dir>/pages/<slug>.md, <dir>/assets/<id>.{png,svg},
 // <dir>/INDEX.md. Every mutation re-reads the page file, applies the change and
-// writes it back, so edits an agent made in between are kept. Mutations are
-// queued with reads so a client can't see a partly rewritten page.
+// writes it back, so edits an agent made in between are kept. Mutations share
+// a process lock and replace files atomically.
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import type { Note, NewNoteRequest, NoteCommand, NoteMessage, RevisionChanges, StoredNote } from '../shared/types.ts';
 import { pageFile, parsePage, serializeIndex, serializePage } from './format.ts';
+import { createStoreLock } from './store-lock.ts';
 import { captureResult, reviseValues } from '../shared/changes.ts';
 
 export interface StoreOptions {
@@ -116,6 +117,7 @@ export function createStore(opts: StoreOptions) {
   const base = path.resolve(opts.root, dirRel);
   const pagesDir = path.join(base, 'pages');
   const assetsDir = path.join(base, 'assets');
+  const lock = createStoreLock(base);
   let queue: Promise<unknown> = Promise.resolve();
 
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -123,6 +125,7 @@ export function createStore(opts: StoreOptions) {
     queue = run.catch(() => undefined);
     return run;
   };
+  const write = <T>(fn: () => Promise<T>): Promise<T> => serial(() => lock.run(fn));
 
   async function pageFiles(): Promise<string[]> {
     try {
@@ -140,9 +143,15 @@ export function createStore(opts: StoreOptions) {
     ...n, revision: revisionOf(n), file: `${dirRel}/pages/${file}`,
   });
 
-  async function lastModified(file: string) {
-    try { return (await fs.stat(path.join(pagesDir, file))).mtimeMs; }
+  async function versionedPage(file: string) {
+    let handle;
+    try { handle = await fs.open(path.join(pagesDir, file), 'r'); }
     catch (error) { if (!notFound(error)) throw error; return null; }
+    try {
+      // Pair the ETag with the inode we read, even if another process replaces it.
+      const { ino, mtimeMs } = await handle.stat();
+      return [file, await handle.readFile('utf8'), ino, mtimeMs] as const;
+    } finally { await handle.close(); }
   }
 
   async function writeFile(file: string, notes: Note[]) {
@@ -150,7 +159,7 @@ export function createStore(opts: StoreOptions) {
     if (!notes.length) { await fs.rm(full, { force: true }); return; }
     const first = notes[0];
     await fs.mkdir(pagesDir, { recursive: true });
-    await fs.writeFile(full, serializePage(first.page, first.url, notes));
+    await lock.write(full, serializePage(first.page, first.url, notes));
   }
 
   async function writeIndex() {
@@ -160,8 +169,7 @@ export function createStore(opts: StoreOptions) {
       if (!notes.length) continue;
       rows.push({ page: notes[0].page, app: notes[0].app, file: `pages/${file}`, open: notes.filter(n => !n.done).length, done: notes.filter(n => n.done).length });
     }
-    await fs.mkdir(base, { recursive: true });
-    await fs.writeFile(path.join(base, 'INDEX.md'), serializeIndex(rows));
+    await lock.write(path.join(base, 'INDEX.md'), serializeIndex(rows));
   }
 
   async function findNote(id: string, first?: { file: string; notes: PageNote[] }): Promise<{ file: string; notes: PageNote[]; i: number } | null> {
@@ -204,7 +212,7 @@ export function createStore(opts: StoreOptions) {
       return;
     }
     await fs.mkdir(assetsDir, { recursive: true });
-    await fs.writeFile(path.join(assetsDir, `${n.id}.png`), Buffer.from(result.data.slice(22), 'base64'));
+    await lock.write(path.join(assetsDir, `${n.id}.png`), Buffer.from(result.data.slice(22), 'base64'));
     n.screenshot = `../assets/${n.id}.png`;
     delete n.screenshotOriginal;
   }
@@ -218,7 +226,8 @@ export function createStore(opts: StoreOptions) {
         const pages = [];
         for (const file of await pageFiles()) {
           // Asset URLs use this version too, even if a replacement capture leaves the markdown identical.
-          pages.push([file, await readMarkdown(file), await lastModified(file)] as const);
+          const page = await versionedPage(file);
+          if (page) pages.push(page);
         }
         const version = crypto.createHash('sha256').update(JSON.stringify(pages)).digest('hex');
         if (ifNoneMatch === `"${version}"`) return null;
@@ -238,7 +247,7 @@ export function createStore(opts: StoreOptions) {
 
     finishPreviews(submitted: StoredNote[]) {
       const edits = new Map(submitted.filter(n => n.type === 'edit').map(n => [n.id, n]));
-      return serial(async () => {
+      return write(async () => {
         for (const file of new Set([...edits.values()].map(n => pageFile(n.page, n.app)))) {
           const notes = await readFile(file);
           let changed = false;
@@ -253,7 +262,7 @@ export function createStore(opts: StoreOptions) {
     },
 
     create(req: NewNoteRequest): Promise<StoredNote> {
-      return serial(async () => {
+      return write(async () => {
         const suppliedId = validId(req.note.id) ? req.note.id : undefined;
         const note: PageNote = { ...req.note, id: suppliedId ?? newId(), at: stamp(),
           body: req.note.body ?? '', reply: '', done: false };
@@ -276,7 +285,7 @@ export function createStore(opts: StoreOptions) {
         await saveScreenshot(note, req.screenshot);
         if (svg !== undefined) {
           await fs.mkdir(assetsDir, { recursive: true });
-          await fs.writeFile(path.join(assetsDir, `${note.id}.svg`), svg);
+          await lock.write(path.join(assetsDir, `${note.id}.svg`), svg);
           note.sketch = `../assets/${note.id}.svg`;
         }
         notes.push(note);
@@ -287,7 +296,7 @@ export function createStore(opts: StoreOptions) {
     },
 
     complete(id: string, revision: string, reply?: string, delivered?: () => StoredNote[] | undefined) {
-      return serial(async () => {
+      return write(async () => {
         const hit = await findNote(id);
         if (!hit) return null;
         const n = hit.notes[hit.i], batch = delivered?.();
@@ -321,7 +330,7 @@ export function createStore(opts: StoreOptions) {
   };
 
   function mutate(command: NoteCommand | { kind: 'agent'; id: string; reply?: string; reopen: boolean }) {
-    return serial(async () => {
+    return write(async () => {
       const hit = await findNote('opened' in command ? command.opened.id : command.id);
       if (!hit) return null;
       const n = hit.notes[hit.i];

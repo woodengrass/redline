@@ -16,6 +16,7 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Redirects, cookie headers, compressed pages and streaming SSE | `test/unit/proxy.test.ts` |
 | Markdown round-trip, replies, note tools and attached screenshots | `test/unit/format.test.ts`, `mcp.test.ts` |
 | Retrying a note create returns the existing note and keeps discussion; a reused ID with different content conflicts | `test/unit/mcp.test.ts`; redo through Chrome 159 and a stdio MCP proxy |
+| Local MCP processes sharing one note store keep every acknowledged write. A new writer recovers a dead holder's lock, and polls read complete pages during writes. | `test/unit/store-process.test.ts`; two stdio MCP proxies on one project |
 | Compound selection and individual part removal, marquee, points/regions, label/pen/arrow/line, draft-preserving retargeting, instruction validation/focus, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
 | Comment, sketch label, reply and held nudge protection; mobile draft focus, app-wide draft checks and submission, multiline retargeting, revisions before and after completion, tab conflicts, exclusive note editors across routes, zoom refresh and revised captures | `test/e2e/notes.spec.ts`, `test/unit/format.test.ts` |
 | Draft and gesture transitions through both submits, reload, SPA navigation, Open page, mode switch and close; held two-tab commands and answers, including repeated prompts | `test/e2e/notes.spec.ts`, `test/unit/mcp.test.ts` |

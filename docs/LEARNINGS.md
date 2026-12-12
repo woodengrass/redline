@@ -134,3 +134,7 @@ On scroll, unambiguous pin positions can translate with their anchors. Run previ
 ## L80 — A failed redo response can hide a committed note (2026-12-12)
 
 Retry with the same prepared request, including its capture. Check the ID across pages before writing assets. The saved creation fingerprint stays stable across discussion and instruction edits, independent of the revision token. `mcp.test.ts` covers identical replay and conflicts in content, page or capture.
+
+## L81 — Separate MCP processes can acknowledge writes that overwrite one another (2026-12-12)
+
+The JavaScript queue only orders work within one process. Keep the read, mutation and index rebuild inside the shared lock (D95). A separate `stat(path)` can describe a replacement rather than the bytes just read; use the same file handle for both. `store-process.test.ts` races writers on one page, polls while they write and kills a lock holder to exercise recovery.
