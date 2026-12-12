@@ -134,3 +134,7 @@ On scroll, unambiguous pin positions can translate with their anchors. Run previ
 ## A sketch is in progress before its first shape is committed (2026-12-12)
 
 The live stroke is drawn from pointerdown but enters the shape list only at release. The work owner protects the held gesture and, after release, the resulting sketch. `notes.spec.ts` finishes a batch mid-drag, checks the saved SVG path, and observes the deferred reload.
+
+## An answer-triggered refresh can overtake a status poll (2026-12-12)
+
+Tie a repaint to its refresh sequence before changing the question or answer field. Checking only the question ID can turn an older response into an apparent new question. `notes.spec.ts` holds the old response and the poll after it so a later repaint cannot hide the loss.

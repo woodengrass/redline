@@ -121,6 +121,8 @@ The first held sketch stroke is live work before a shape exists. Completion wait
 
 Use typed commands with the observed note and revision. Parse browser requests into the same union and check inside the store queue. Keep discussion separate and retain D92 for MCP completion. Answers carry the question ID, including across retries.
 
+Apply review refreshes in request sequence. A refresh for the same question preserves the answer field; a newly identified question starts with a blank field.
+
 TypeScript checks the policy matrix and command identities. `npm run check` also runs ast-grep and its rule tests. In overlay source, `draft-store.ts` owns browser storage, `transport.ts` owns browser HTTP APIs even when the URL is indirect, and `work.ts` owns `Location`; readers use its detached `currentPageUrl()` snapshot. The rules reserve capability names in identifiers, dotted members, and literal bracket and destructuring keys. They do not resolve bindings or follow values through parameters, imports, computed keys or reflection. Other mechanisms such as browser-driven links and resource loads are outside these checks.
 
 ## D94 — Resolve and render the same preview snapshot (2026-12-12)
