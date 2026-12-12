@@ -84,6 +84,7 @@ export const sketchPart: Part<'startSketch' | 'endSketch' | 'renderTools' | 'ske
 
   function endSketch(keep: boolean) {
     const d = ctx.draft;
+    if (keep && d?.sketch?.drawing) return;
     tools?.remove(); tools = null;
     if (!d?.sketch) return;
     if (!keep || !d.sketch.shapes.length) {

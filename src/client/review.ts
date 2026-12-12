@@ -42,7 +42,7 @@ export const reviewPart: Part<'review'> = ctx => {
   let questionId: string | undefined;
   const form = h('form', { class: 'review-question', style: 'display:none', onsubmit: (event: Event) => {
     event.preventDefault();
-    if (questionId) void post(ctx.transport.review.answer(questionId, input.value));
+    if (questionId && form.style.display !== 'none') void post(ctx.transport.review.answer(questionId, input.value));
   } }, question, input, h('button', { type: 'submit' }, 'Send answer'));
   ctx.ui.append(form);
   async function submit() {
@@ -55,22 +55,27 @@ export const reviewPart: Part<'review'> = ctx => {
       ctx.toast((e as Error).message, true);
     }
   }
+  let requestedStatus = 0, appliedStatus = 0;
   async function refresh() {
-    try {
-      const data = await ctx.transport.review.status();
-      setStatus([data.state, data.message].filter(Boolean).join(': '));
-      setSubmitState(true, data.queued || ['asking', 'answered', 'working', 'finishing'].includes(data.state));
-      form.style.display = data.question ? '' : 'none';
-      if (questionId !== data.questionId) {
-        questionId = data.questionId;
-        question.textContent = data.question;
-        input.value = '';
-      }
-      ctx.work.reload(data.revision);
-    } catch {
+    const request = ++requestedStatus;
+    const data = await ctx.transport.review.status().catch(() => undefined);
+    // A refresh after a submit or answer can finish before the outstanding poll.
+    if (request < appliedStatus || ctx.life.ended) return;
+    appliedStatus = request;
+    if (!data) {
       setStatus('not connected');
       setSubmitState(false);
+      return;
     }
+    setStatus([data.state, data.message].filter(Boolean).join(': '));
+    setSubmitState(true, data.queued || ['asking', 'answered', 'working', 'finishing'].includes(data.state));
+    form.style.display = data.question ? '' : 'none';
+    if (data.questionId && questionId !== data.questionId) {
+      questionId = data.questionId;
+      question.textContent = data.question;
+      input.value = '';
+    }
+    ctx.work.reload(data.revision);
   }
   const poll = async () => { await refresh(); if (!ctx.life.ended) setTimeout(poll, 800); };
   void poll();

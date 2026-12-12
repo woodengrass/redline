@@ -20,13 +20,15 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
   ctx.work.track(() => {
     const d = ctx.draft, field = popLayer.querySelector('textarea');
     const label = d?.sketch?.unsavedLabel;
-    if (!d || !(label || field?.value.trim() || d.sketch?.shapes.length || d.to !== undefined ||
+    const drawing = d?.sketch?.drawing;
+    if (!d || !(drawing || label || field?.value.trim() || d.sketch?.shapes.length || d.to !== undefined ||
       d.editor && d.editor.innerText.trim() !== d.from)) return [];
     const reveal = () => {
       if (ctx.panelState().width >= innerWidth - 240) ctx.togglePanel(false);
       (label ?? field ?? d.editor ?? ctx.ui.querySelector<HTMLElement>('.tools .done'))?.focus();
     };
-    return d.type === 'comment' ? [{ kind: 'comment', reveal, stash: stashDraft }] : [{ kind: d.type, reveal }];
+    return d.type === 'comment' ? [{ kind: 'comment', reveal, stash: stashDraft }]
+      : [{ kind: drawing ? 'sketchGesture' : d.type, reveal }];
   });
 
   // Completion can reload immediately for comments, including their active selection.

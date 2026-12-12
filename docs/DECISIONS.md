@@ -117,7 +117,11 @@ Source: user
 
 One tab-local `work` owner decides each draft kind’s policy for both Submit buttons, completion reload, SPA navigation, Open page, mode switch and close. Live editors provide a reveal action. A route change that already happened cannot be refused; keep the originating page with the draft. `draftStore` owns session state, including selections keyed by app and page and editor ownership by app and note.
 
+The first held sketch stroke is live work before a shape exists. Completion waits while the reviewer draws, then waits for the resulting sketch to be saved or cancelled.
+
 Use typed commands with the observed note and revision. Parse browser requests into the same union and check inside the store queue. Keep discussion separate and retain D92 for MCP completion. Answers carry the question ID, including across retries.
+
+Apply review refreshes in request sequence. A refresh for the same question preserves the answer field; a newly identified question starts with a blank field.
 
 TypeScript checks the policy matrix and command identities. `npm run check` also runs ast-grep and its rule tests. In overlay source, `draft-store.ts` owns browser storage, `transport.ts` owns browser HTTP APIs even when the URL is indirect, and `work.ts` owns `Location`; readers use its detached `currentPageUrl()` snapshot. The rules reserve capability names in identifiers, dotted members, and literal bracket and destructuring keys. They do not resolve bindings or follow values through parameters, imports, computed keys or reflection. Other mechanisms such as browser-driven links and resource loads are outside these checks.
 
@@ -126,7 +130,9 @@ Source: user
 
 Only page bindings resolve locator evidence for previews, pins, outlines and live queries, including SVG targets; direct mutation remains HTML-only. Carry the note ID and target index even for live queries; use D91’s pick identity when present. For legacy targets, key bound identity by note and locator evidence so compaction can change the target index without changing its binding. This supersedes D91’s use of the index as the legacy identity.
 
-Text, inline declarations and sibling order each restore only what they still own. Plan visible text replacements per text node, with descendants claiming shared nodes first. Leave SVG and hidden descendants alone; use pre-preview text for binding labels, including referenced names, while a preview still owns those writes. An unchanged stack makes no further app DOM writes. Movement, revision fields and summaries share transition-free layout probes.
+Text, inline declarations and sibling order each restore only what they still own. Plan visible text replacements per text node, with descendants claiming shared nodes first. Leave SVG and hidden descendants alone; use pre-preview text for binding labels, including referenced names, while a preview still owns those writes. An unchanged stack makes no further app DOM writes. Movement, resize, revision fields and summaries share transition-free layout probes. Resize converts the drag into CSS dimension changes using the movement projection.
+
+Sibling order tracks the position of moved targets relative to surviving siblings. Added siblings do not take ownership away from a preview. Undo returns the moved elements to surviving original neighbors without moving app-added siblings.
 
 Read-only comments use `b7c6270`’s saved locators and lookup inside page bindings. On-page saves describe the element at save time using its displayed text. Pins and outlines share main’s 1.5-second per-page locator cache; `note_dom` resolves the saved locator on each request. Comments never bind to a picked or resolved node or add fallback matching. Strict edit resolution still governs DOM mutations.
 
