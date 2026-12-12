@@ -38,11 +38,21 @@ function layout(anchors: Anchor[], size: number): Marker[] {
   if (!anchors.length) return [];
   const pitch = size + 2 * GAP;
   const nearby = (a: Point, b: Point) => Math.abs(a.x - b.x) < pitch && Math.abs(a.y - b.y) < pitch;
-  const controls = Array.from(document.querySelectorAll(CONTROLS)).flatMap(el => Array.from(el.getClientRects()));
   const clear = (p: Point, rect: DOMRect) =>
     p.x + size <= rect.left || p.x >= rect.right || p.y + size <= rect.top || p.y >= rect.bottom;
+  const hits = new Map<string, boolean>();
+  const offsets = [0.5, size / 2, size - 0.5];
+  function coversControl({ x, y }: Point) {
+    const key = `${x},${y}`;
+    const cached = hits.get(key);
+    if (cached !== undefined) return cached;
+    const hit = offsets.some(dx => offsets.some(dy =>
+      document.elementsFromPoint(x + dx, y + dy).some(el => el.closest(CONTROLS))));
+    hits.set(key, hit);
+    return hit;
+  }
   const fits = (p: Point, rects: DOMRect[]) => p.x >= EDGE && p.x + size <= innerWidth - EDGE &&
-    p.y >= EDGE && p.y + size <= innerHeight - EDGE && rects.every(r => clear(p, r)) && controls.every(r => clear(p, r));
+    p.y >= EDGE && p.y + size <= innerHeight - EDGE && rects.every(r => clear(p, r)) && !coversControl(p);
   const candidates = ({ points }: Anchor) => points.flatMap(p =>
     [0, 1, -1, 2, -2].map(offset => ({ x: p.x + offset * pitch, y: p.y })));
   const groups: { point: Point; items: Anchor[] }[] = [];

@@ -79,7 +79,7 @@ A saved anchor can also change when the server normalizes its source path, and a
 
 ## L68 — Positional locators can undo and reapply their own reorder (2026-12-12)
 
-Pre-`anchorId` notes lost their target as soon as the preview moved it, then found it again after restoring order. Bind legacy targets by note and target index. Connected index-key nodes still need label evidence when IDs are absent, and a formerly duplicated ID cannot identify a replacement on its own even after reload. Let `note_dom` use that binding too; a text fallback can otherwise find the unedited twin. `preview.spec.ts` counts writes during a legacy reload, sorts a React list, removes a duplicate through SvelteKit HMR and reload, and checks which live button MCP returns.
+Pre-`anchorId` notes lost their target as soon as the preview moved it, then found it again after restoring order. Bind legacy targets by note and locator evidence: reverting the first part can assign its old index to the second. Connected index-key nodes still need label evidence when IDs are absent, and a formerly duplicated ID cannot identify a replacement on its own even after reload. Let `note_dom` use that binding too; a text fallback can otherwise find the unedited twin. `preview.spec.ts` counts writes during a legacy reload, compacts a raw two-target note, sorts a React list, removes a duplicate through SvelteKit HMR and reload, and checks which live button MCP returns.
 
 ## L69 — Framework reconciliation still owns the text nodes (2026-12-12)
 
@@ -104,3 +104,11 @@ Closing with an arrow held started a save, then the busy flag stopped Close itse
 ## L74 — Replaying old notes and deferred controls needs a second observation (2026-12-12)
 
 Posting through today’s create endpoint normalizes targets before the browser sees them. Seed the old page file directly, then check the rewrite after undo. `preview.spec.ts` also triggers two reconciliations outside the observed app subtree so the trigger cannot count as a preview write. A native picker can close without input or blur: `notes.spec.ts` holds the changed poll and observes a 304 before dismissal, so another download cannot mask a skipped render.
+
+## L75 — A preview can invalidate another text effect or its own name (2026-12-12)
+
+Two element-level text effects can both restore and rewrite the same child node. Resolve names from text the app still owns, with preview-owned text projected back to its original value. Give descendant edits first claim on individual visible text nodes and apply the resulting plan once. `preview.spec.ts` bounds writes during edits and reload, triggers two more reconciliations and checks SVG titles and hidden labels stay intact.
+
+## L76 — A single pin used to measure every control (2026-12-12)
+
+Hit-test the candidate positions around visible pins instead of reading every control’s client rectangles on every scroll frame. `accessibility.spec.ts` keeps the entire adjacent Delete hit area clear at 320 px and counts zero button `getClientRects` calls across 24 frames with 1,200 offscreen buttons (previously 28,944).

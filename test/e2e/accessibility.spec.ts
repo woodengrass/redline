@@ -44,7 +44,7 @@ test('at 320px progress remains visible and Notes and Close remain reachable', a
   });
 });
 
-test('at 320px a Save draft pin leaves the adjacent Delete control clear', async ({ page }) => {
+test('at 320px a Save draft pin leaves Delete clear without measuring offscreen controls', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 780 });
   await withClient(async client => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
@@ -57,6 +57,31 @@ test('at 320px a Save draft pin leaves the adjacent Delete control clear', async
     expect(marker!.x < control!.x + control!.width && control!.x < marker!.x + marker!.width &&
       marker!.y < control!.y + control!.height && control!.y < marker!.y + marker!.height,
     'The pin must leave the entire Delete hit area clear').toBe(false);
+    const calls = await page.evaluate(async () => {
+      const offscreen = document.createElement('section');
+      offscreen.style.cssText = 'position:absolute;top:2000px';
+      offscreen.append(...Array.from({ length: 1200 }, () => document.createElement('button')));
+      document.body.append(offscreen);
+      const getClientRects = Element.prototype.getClientRects;
+      let total = 0, outside = 0;
+      Element.prototype.getClientRects = function () {
+        if (this.matches('button')) {
+          total++;
+          if (this.parentElement === offscreen) outside++;
+        }
+        return getClientRects.call(this);
+      };
+      try {
+        for (let i = 0; i < 24; i++) {
+          window.dispatchEvent(new Event('scroll'));
+          await new Promise(requestAnimationFrame);
+        }
+        return { total, outside };
+      } finally {
+        Element.prototype.getClientRects = getClientRects;
+      }
+    });
+    expect(calls, '24 pin layouts with 1,200 offscreen buttons').toEqual({ total: 0, outside: 0 });
     await pin.click();
     await expect(ui(page, '.card.focus')).toContainText('Rename Save draft');
   });
