@@ -236,7 +236,7 @@ test('a comment on the second identical Publish button keeps its position across
     }
     await expectIndex('after save', 1);
     await picked.evaluate(el => { el.parentElement!.prepend(el); });
-    await expectIndex('the connected pick moved ahead of its twin', 0);
+    await expectIndex('the locator still selects the second slot after the nodes swap', 1);
     await page.reload();
     await expectIndex('after reload with the original order', 1);
   });
@@ -273,16 +273,17 @@ test('a comment follows the remaining Publish button when HMR removes its twin',
 async function expectPinOn(page: Page, target: Locator) {
   const pin = ui(page, '.pin');
   await expect(pin).toHaveText('1');
-  await pin.hover();
   const outline = ui(page, '.hl');
-  await expect(outline).toBeVisible();
-  const box = (await target.boundingBox())!;
-  const highlight = (await outline.boundingBox())!;
-  expect(highlight.x + 2).toBeCloseTo(box.x, 0);
-  expect(highlight.y + 2).toBeCloseTo(box.y, 0);
+  await expect.poll(async () => {
+    await page.mouse.move(0, 0);
+    await pin.hover();
+    const box = (await target.boundingBox())!;
+    const highlight = await outline.boundingBox();
+    return highlight && [Math.round(highlight.x + 2 - box.x), Math.round(highlight.y + 2 - box.y)];
+  }, { message: `pin outline should point at ${target}` }).toEqual([0, 0]);
 }
 
-for (const keys of ['index', 'stable']) {
+for (const keys of ['index', 'stable', 'index-with-parent-ids']) {
   test(`a comment follows Alice when a React list with ${keys} keys reverses${keys === 'stable' ? ' and reloads' : ''}`, async ({ page }) => {
     await withClient(async client => {
       const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.react.url } });
@@ -291,15 +292,22 @@ for (const keys of ['index', 'stable']) {
       await ui(page, '.launcher').click();
       const contacts = page.getByRole('region', { name: 'Contacts' });
       const list = contacts.getByRole('list');
-      const alice = list.getByRole('button', { name: 'Message Alice' });
+      const identical = keys === 'index-with-parent-ids';
+      const alice = identical ? list.locator('#alice button') : list.getByRole('button', { name: 'Message Alice' });
       await alice.scrollIntoViewIfNeeded();
       const first = (await alice.elementHandle())!;
       const note = await comment(page, alice, 'Clarify how to contact Alice');
       await expect(ui(page, '.pin')).toHaveCount(1);
       await page.keyboard.press('Alt+Shift+KeyR');
       await contacts.getByRole('button', { name: 'Reverse contacts' }).click();
-      await expect(list.getByRole('button')).toHaveText(['Message Clara', 'Message Bob', 'Message Alice']);
-      expect(await first.textContent()).toBe(keys === 'index' ? 'Message Clara' : 'Message Alice');
+      if (identical) {
+        await expect(list.locator('li').first()).toHaveAttribute('id', 'clara');
+        expect(await first.evaluate(el => el.parentElement!.id)).toBe('clara');
+        await expect(list.getByRole('button')).toHaveText(['Message', 'Message', 'Message']);
+      } else {
+        await expect(list.getByRole('button')).toHaveText(['Message Clara', 'Message Bob', 'Message Alice']);
+        expect(await first.textContent()).toBe(keys === 'index' ? 'Message Clara' : 'Message Alice');
+      }
       if (keys === 'stable') {
         await Promise.all([
           page.waitForResponse(response => new URL(response.url()).pathname === '/__redline/live' && response.ok()),
@@ -307,7 +315,7 @@ for (const keys of ['index', 'stable']) {
         ]);
       }
       const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
-      expect(dom.content).toMatchObject([{ text: expect.stringContaining('"text": "Message Alice"') }]);
+      expect.soft(dom.content).toMatchObject([{ text: expect.stringContaining(identical ? '"li#alice"' : '"text": "Message Alice"') }]);
       await expectPinOn(page, alice);
     });
   });
@@ -370,6 +378,72 @@ test('a renamed button does not override the saved label now shown by its siblin
     await expectPinOn(page, buttons.last());
   });
 });
+
+test('comment pins and note_dom follow the note page on SPA navigation away and back', async ({ page }) => {
+  await textFixture(page, '<button id="contact">Message Alice</button>');
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await page.goto((opened.structuredContent as { url: string }).url);
+    await ui(page, '.launcher').click();
+    const button = page.locator('#contact');
+    const note = await comment(page, button, 'Clarify how to contact Alice');
+    await expectPinOn(page, button);
+    await page.evaluate(() => {
+      history.pushState({}, '', '/other');
+      document.querySelector('#contact')!.textContent = 'Message Clara';
+    });
+    await expect(ui(page, '.pin')).toHaveCount(0);
+    const noteDom = () => client.callTool({ name: 'note_dom', arguments: { id: note.id } }).then(dom => dom.content);
+    await expect.poll(noteDom).toMatchObject([{ text: expect.stringContaining("No open tab shows the note's page (/)") }]);
+    await page.evaluate(() => {
+      document.querySelector('#contact')!.outerHTML = '<button id="contact">Message Alice</button>';
+      history.back();
+    });
+    await expectPinOn(page, button);
+    await expect.poll(noteDom).toMatchObject([{ text: expect.stringContaining('"text": "Message Alice"') }]);
+  });
+});
+
+for (const reuse of ['detached row', 'connected button']) {
+  test(`the comment stays on Alice when a ${reuse} is reused for Clara`, async ({ page }) => {
+    await textFixture(page, '<div id="alice"><button>Message</button></div><div id="clara"></div>');
+    await withClient(async client => {
+      const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+      await page.goto((opened.structuredContent as { url: string }).url);
+      await ui(page, '.launcher').click();
+      const alice = page.locator('#alice button');
+      const original = (await alice.elementHandle())!;
+      const note = await comment(page, alice, 'Clarify how to contact Alice');
+      await expectPinOn(page, alice);
+      const noteDom = () => client.callTool({ name: 'note_dom', arguments: { id: note.id } }).then(dom => dom.content);
+      const aliceDom = [{ text: expect.stringContaining('"div#alice"') }];
+      await original.evaluate((button, reuse) => {
+        const row = button.parentElement!;
+        row.replaceWith(row.cloneNode(true));
+        if (reuse === 'connected button') {
+          document.querySelector('#clara')!.append(button);
+          button.textContent = 'Invite';
+        }
+      }, reuse);
+      expect(await original.evaluate(button => button.isConnected)).toBe(reuse === 'connected button');
+      await expectPinOn(page, alice);
+      expect(await noteDom()).toMatchObject(aliceDom);
+      await original.evaluate((button, reuse) => {
+        const clara = document.querySelector('#clara')!;
+        if (reuse === 'detached row') {
+          const row = button.parentElement!;
+          row.id = 'clara';
+          clara.replaceWith(row);
+        } else {
+          button.textContent = 'Message';
+        }
+      }, reuse);
+      await expect(page.locator('#clara button')).toHaveText('Message');
+      expect.soft(await noteDom()).toMatchObject(aliceDom);
+      await expectPinOn(page, alice);
+    });
+  });
+}
 
 test('a legacy positional reorder replays once on reload and leaves the page usable', async ({ page }) => {
   await withClient(async (client, dir) => {

@@ -15,7 +15,8 @@ export function App() {
   const [reversed, setReversed] = useState(false);
   const [contactsReversed, setContactsReversed] = useState(() => sessionStorage.getItem('contacts-reversed') === 'true');
   const contacts = contactsReversed ? ['Clara', 'Bob', 'Alice'] : ['Alice', 'Bob', 'Clara'];
-  const stableKeys = new URLSearchParams(location.search).get('keys') === 'stable';
+  const keys = new URLSearchParams(location.search).get('keys');
+  const identical = keys === 'index-with-parent-ids';
   return (
     <main>
       <h1>React fixture</h1>
@@ -38,7 +39,10 @@ export function App() {
           setContactsReversed(!contactsReversed);
         }}>Reverse contacts</button>
         <ul>
-          {contacts.map((contact, index) => <li key={stableKeys ? contact : index}><button>Message {contact}</button></li>)}
+          {contacts.map((contact, index) =>
+            <li key={keys === 'stable' ? contact : index} id={identical ? contact.toLowerCase() : undefined}>
+              <button>{identical ? 'Message' : `Message ${contact}`}</button>
+            </li>)}
         </ul>
       </section>
     </main>
