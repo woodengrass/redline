@@ -18,7 +18,7 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 | Choose **Point**, **Region**, **Arrow**, **Line**, **Pen** or **Label** | Click or drag on the page. Type a label and press Enter. Drawings and regions join the current selection. |
 | Type in **Instruction**, Enter or **Save** | One note for the entire selection. Save needs an instruction. Use the selection count menu to remove individual parts by name. Escape returns to the canvas without clearing your selection or instruction. |
 | Double-click a selected element, type, Enter | Replace its text. Escape cancels the replacement. |
-| Drag a selected element; arrow keys; Shift+arrow | Move the selection; nudge 1 px or 10 px. |
+| Drag a selected element; arrow keys; Shift+arrow | Move the selection; nudge 1 px or 10 px. Hold to repeat and release to save the whole movement as one edit. |
 | Drag the corner square | Resize the selection. |
 | **Text colour**, **Background** | Swatches indicate transparent, partially opaque and mixed colours. Adjust the picker to preview a new colour on all selected elements; close it to save one edit. Escape cancels without leaving Edit mode, and opening and closing without adjusting saves nothing. |
 | Delete | Remove selected elements. |

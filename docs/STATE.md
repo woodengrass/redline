@@ -17,6 +17,7 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Browser text, colours, move/nudge, resize, delete, undo/redo; HMR and full reload; mixed batch and preview retirement | `test/e2e/review.spec.ts` |
 | Native colour picker previews the whole selection; closing saves one edit and one screenshot, and cancelling saves nothing | `test/e2e/review.spec.ts` |
 | Transparent, translucent and mixed colour swatches | `test/e2e/overlay.spec.ts` |
+| Keyboard repeats preview immediately, save on release and remain separate from later gestures during a save | `test/e2e/overlay.spec.ts` |
 | Pending Next.js edits replay after React hydration | Delayed React hydration in `test/e2e/review.spec.ts`; Chrome 158 on a Next.js 16 dev site |
 | Closed overlays skip outline observation and fast refresh on pages without pins; SPA navigation and HMR still update pins and pending previews | `test/e2e/review.spec.ts` |
 | DOM screenshots load the renderer on demand and preserve inline SVG backgrounds without requesting their internal fragments; tab capture skips that renderer | `test/e2e/capture.spec.ts` |

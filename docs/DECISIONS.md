@@ -69,3 +69,7 @@ Keep the browser's native picker. Preview intermediate values without saving. Us
 ## D85 — Retargeting suspends the unfinished selection (2026-12-12)
 
 Keep one new-note draft in the tab while editing a saved note. **Update note** and **Cancel** return to that draft. Switching directly between saved notes asks before discarding the current edit.
+
+## D86 — Releasing the arrow keys commits a movement gesture (2026-12-12)
+
+Preview each repeated keydown. Save one movement when the held arrows are released, with later gestures queued separately so screenshot capture and saving cannot drop input.

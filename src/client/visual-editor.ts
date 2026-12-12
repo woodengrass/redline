@@ -7,6 +7,7 @@ import { shapeSvg } from './sketch.ts';
 
 type Tool = 'Select' | 'Marquee' | 'Point' | 'Region' | 'Arrow' | 'Line' | 'Pen' | 'Label' | 'Reorder';
 type Point = [number, number];
+const arrows: Partial<Record<string, Point>> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 interface Selection {
   targets: Target[]; regions: Rect[]; drawings: Drawing[]; body: string; anchor: Point; id?: string;
 }
@@ -51,6 +52,9 @@ export function visualEditor(ctx: Ctx) {
   let colourFrame = 0;
   let colourSample: CanvasRenderingContext2D | null | undefined;
   let redo: Note[] = [];
+  let nudge: { note: Note; before: Change[]; dx: number; dy: number; held: Set<string> } | undefined;
+  const nudgeQueue: Note[] = [];
+  let flushing = false;
   const key = () => `redline:selection:${ctx.app}:${ctx.page}`;
   const persist = () => sessionStorage.setItem(key(), JSON.stringify({ ...selection, suspended }));
   const nodes = () => selection.targets.map(t => resolve(t) as HTMLElement | null);
@@ -216,19 +220,27 @@ export function visualEditor(ctx: Ctx) {
   function disableColours(disabled: boolean) {
     for (const input of controls.querySelectorAll('input')) input.disabled = disabled;
   }
-  async function save(n: Note) {
-    if (saving) return false;
+  function startSave() {
     saving = true; ctx.busy = true; layer.setAttribute('aria-busy', 'true');
     syncSaveButton();
     disableColours(true);
+  }
+  function endSave() {
+    saving = false; ctx.busy = false; layer.removeAttribute('aria-busy');
+    if (active) render();
+    void flushNudges();
+  }
+  async function save(n: Note, queued = false) {
+    if (saving) return false;
+    startSave();
     try {
-      if (n.changes) preview.pending(n);
+      if (n.changes && !queued) preview.pending(n);
       await ctx.transport.create({ note: n, screenshot: await ctx.shoot({ crop: false,
         sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined }) });
       await ctx.poll(true);
       return true;
     } catch (e) { ctx.toast((e as Error).message, true); return false; }
-    finally { preview.pending(); saving = false; ctx.busy = false; layer.removeAttribute('aria-busy'); if (active) render(); }
+    finally { if (!queued) preview.pending(); endSave(); }
   }
   async function saveAnnotation() {
     if (colour || saving) return;
@@ -241,12 +253,12 @@ export function visualEditor(ctx: Ctx) {
     const { body, targets, regions, drawings, viewport, scroll } = n;
     let ok = false;
     if (selection.id) {
-      saving = true; ctx.busy = true; syncSaveButton();
+      startSave();
       try {
         const screenshotData = await ctx.shoot({ crop: false, sketch: outlines.querySelector('svg') });
         ok = await ctx.updateNote(selection.id, { body, targets, regions, drawings, viewport, scroll, screenshotData });
       } catch (e) { ctx.toast((e as Error).message, true); }
-      finally { saving = false; ctx.busy = false; syncSaveButton(); }
+      finally { endSave(); }
     } else ok = await save(n);
     instruction.readOnly = false;
     if (ok && draft === selection && draftPage === ctx.page) { reset(); if (active) surface.focus(); }
@@ -319,12 +331,52 @@ export function visualEditor(ctx: Ctx) {
     if (await save(n)) redo = [];
     surface.focus();
   }
-  function movement(dx: number, dy: number) {
-    return changes('translate', (_, before) => {
-      const [x, y] = before.split(' ').map(parseFloat);
-      return `${(x || 0) + dx}px ${(y || 0) + dy}px`;
-    });
+  function translated(before: string, dx: number, dy: number) {
+    const [x, y] = before.split(' ').map(parseFloat);
+    return `${(x || 0) + dx}px ${(y || 0) + dy}px`;
   }
+  function showNudges() {
+    preview.queue(nudge ? [...nudgeQueue, nudge.note] : [...nudgeQueue]);
+    if (active) { draw(); place(); }
+  }
+  function stepNudge(e: KeyboardEvent, [x, y]: Point) {
+    if (colour || drag || textInput) return;
+    if (!nudge) {
+      const before = changes('translate', () => '');
+      if (!before.length) return;
+      nudge = { note: note('edit', 'Move'), before, dx: 0, dy: 0, held: new Set() };
+    }
+    const step = e.shiftKey ? 10 : 1;
+    nudge.held.add(e.key);
+    nudge.dx += x * step; nudge.dy += y * step;
+    const { dx, dy, before } = nudge;
+    nudge.note.changes = dx || dy ? before.map(c => ({ ...c, after: translated(c.before, dx, dy) })) : [];
+    showNudges();
+  }
+  function finishNudge() {
+    if (!nudge) return;
+    if (nudge.note.changes?.length) nudgeQueue.push(nudge.note);
+    nudge = undefined;
+    showNudges();
+    void flushNudges();
+  }
+  async function flushNudges() {
+    if (saving || flushing || !nudgeQueue.length) return;
+    flushing = true;
+    try {
+      while (nudgeQueue.length && !ctx.life.ended) {
+        if (await save(nudgeQueue[0], true)) redo = [];
+        nudgeQueue.shift();
+        showNudges();
+      }
+    } finally { flushing = false; }
+  }
+  // The shield stops the app from seeing keyup; observe it at the same boundary.
+  ctx.life.on(window, 'keyup', event => {
+    if (nudge?.held.delete((event as KeyboardEvent).key) && !nudge.held.size) finishNudge();
+  }, true);
+  ctx.life.on(window, 'blur', finishNudge);
+  surface.onblur = finishNudge;
   async function history(forward: boolean) {
     if (colour || saving) return;
     if (forward) {
@@ -333,14 +385,14 @@ export function visualEditor(ctx: Ctx) {
     } else {
       const n = ctx.pageNotes().reverse().find(n => n.type === 'edit' && !n.done && !n.previewFinished);
       if (n) {
-        saving = true; disableColours(true);
+        startSave();
         try {
           if (await ctx.removeNote(n.id)) {
             redo.push(n);
             render();
           }
         }
-        finally { saving = false; disableColours(false); }
+        finally { endSave(); }
       }
     }
   }
@@ -370,6 +422,7 @@ export function visualEditor(ctx: Ctx) {
     layer.append(field); field.focus(); field.select();
   }
   function begin(e: PointerEvent, tool: Tool | 'Resize') {
+    finishNudge();
     if (colour || saving || e.button !== 0) return;
     e.preventDefault(); surface.focus();
     const hit = hitAt(e.clientX, e.clientY), additive = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -385,10 +438,7 @@ export function visualEditor(ctx: Ctx) {
   }
   function dragChanges(dx: number, dy: number) {
     return baseline.map(c => {
-      if (c.property === 'translate') {
-        const [x, y] = c.before.split(' ').map(parseFloat);
-        return { ...c, after: `${(x || 0) + dx}px ${(y || 0) + dy}px` };
-      }
+      if (c.property === 'translate') return { ...c, after: translated(c.before, dx, dy) };
       const width = c.property === 'width';
       const pixels = parseFloat(c.before);
       const base = Number.isFinite(pixels) ? pixels : sizes[c.target]?.[width ? 'width' : 'height'] ?? 0;
@@ -464,17 +514,14 @@ export function visualEditor(ctx: Ctx) {
   surface.onkeydown = e => {
     if ((e.metaKey || e.ctrlKey) && ['z', 'y'].includes(e.key.toLowerCase())) void history(e.shiftKey || e.key.toLowerCase() === 'y');
     else if (e.key === 'Delete' || e.key === 'Backspace') void edit('Delete', changes('display', () => 'none'));
-    else if (e.key.startsWith('Arrow')) {
-      const step = e.shiftKey ? 10 : 1;
-      void edit('Move', movement((Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft')) * step,
-        (Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp')) * step));
-    } else if (e.key === 'Enter') instruction.focus();
+    else if (arrows[e.key]) stepNudge(e, arrows[e.key]!);
+    else if (e.key === 'Enter') instruction.focus();
     else return;
     e.preventDefault();
   };
   function syncEditor() {
     const open = ctx.state.open && ctx.state.mode === 'edit';
-    if (open !== active || page !== ctx.page) clearColour();
+    if (open !== active || page !== ctx.page) { clearColour(); finishNudge(); }
     preview.reconcile();
     if (open === active && page === ctx.page) return;
     active = open; layer.hidden = !active;

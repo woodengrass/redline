@@ -36,3 +36,7 @@ Pin targets can disappear and reappear on HMR, so geometry refresh depends on no
 
 ## L56 — Saving a colour change could dismiss the native picker and save again (2026-12-12)
 An intermediate `change` saved and rebuilt the input while Chrome still showed `:open`; removing it emitted another `change`. Chrome can also consume Escape on keydown and return only keyup to the page. Keep the input mounted while previewing and settle once after close, discarding a cancelled or unchanged choice. **Guard:** `review.spec.ts` sends intermediate `input` and `change` events through an open native picker, checks focus and both targets, then verifies one save, screenshot and undo; a second case checks the original colour and Escape.
+
+## L57 — Screenshot-backed saves consumed keyboard repeats (2026-12-12)
+
+Keydown began a save as soon as it moved the selection, and the save lock discarded later keydowns. Preview each repeat, use keyup at the shield's window boundary, and keep unposted gestures in the preview until the serial save reaches them. `overlay.spec.ts` holds the first POST and checks the second gesture is visible and both screenshots are recorded.
