@@ -202,6 +202,7 @@ test('a comment follows a heading through preview, source adoption and reload', 
       await expect.soft(ui(page, '.pin'), phase).toHaveText(['1', '2'], { timeout: 1500 });
       const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
       expect.soft(dom.content, phase).toMatchObject([{ text: expect.stringContaining('"text": "Recent events"') }]);
+      await expectPinOn(page, previewed, 2);
     }
     await expectComment('after save');
     await page.reload();
@@ -233,6 +234,7 @@ test('a comment on the second identical Publish button keeps its position across
       await expect.soft(ui(page, '.pin'), phase).toHaveCount(1, { timeout: 1500 });
       const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
       expect.soft(dom.content, phase).toMatchObject([{ text: expect.stringContaining(`"index": ${index}`) }]);
+      await expectPinOn(page, buttons.nth(index));
     }
     await expectIndex('after save', 1);
     await picked.evaluate(el => { el.parentElement!.prepend(el); });
@@ -262,6 +264,7 @@ test('a comment follows the remaining Publish button when HMR removes its twin',
         await expect.soft(ui(page, '.pin'), phase).toHaveText('1', { timeout: 1500 });
         const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
         expect.soft(dom.content, phase).toMatchObject([{ text: expect.stringContaining('"index": 0') }]);
+        await expectPinOn(page, buttons.first());
         if (phase === 'after HMR') await page.reload();
       }
     } finally {
@@ -270,9 +273,9 @@ test('a comment follows the remaining Publish button when HMR removes its twin',
   });
 });
 
-async function expectPinOn(page: Page, target: Locator) {
-  const pin = ui(page, '.pin');
-  await expect(pin).toHaveText('1');
+async function expectPinOn(page: Page, target: Locator, number = 1) {
+  const pin = ui(page, '.pin').filter({ hasText: new RegExp(`^${number}$`) });
+  await expect(pin).toBeVisible();
   const outline = ui(page, '.hl');
   await expect.poll(async () => {
     await page.mouse.move(0, 0);
@@ -308,15 +311,19 @@ for (const keys of ['index', 'stable', 'index-with-parent-ids']) {
         await expect(list.getByRole('button')).toHaveText(['Message Clara', 'Message Bob', 'Message Alice']);
         expect(await first.textContent()).toBe(keys === 'index' ? 'Message Clara' : 'Message Alice');
       }
+      async function expectAlice() {
+        const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
+        expect.soft(dom.content).toMatchObject([{ text: expect.stringContaining(identical ? '"li#alice"' : '"text": "Message Alice"') }]);
+        await expectPinOn(page, alice);
+      }
+      await expectAlice();
       if (keys === 'stable') {
         await Promise.all([
           page.waitForResponse(response => new URL(response.url()).pathname === '/__redline/live' && response.ok()),
           page.reload(),
         ]);
+        await expectAlice();
       }
-      const dom = await client.callTool({ name: 'note_dom', arguments: { id: note.id } });
-      expect.soft(dom.content).toMatchObject([{ text: expect.stringContaining(identical ? '"li#alice"' : '"text": "Message Alice"') }]);
-      await expectPinOn(page, alice);
     });
   });
 }
