@@ -35,7 +35,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
     if (d.type !== 'comment' || !field) return false;
     const snapshot: CommentSnapshot = {
       draft: { x: d.x, y: d.y, pos: d.pos, whole: d.whole, origin: d.origin },
-      target: d.el ? describe(d.el, d.x, d.y) : d.target,
+      target: d.target,
       body: field.value,
       screenshot: popLayer.querySelector<Pop>('.pop')?._shot?.checked ?? true,
       selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
@@ -56,6 +56,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
   }
 
   function openDraft(d: Draft) {
+    if (d.type === 'comment' && d.el && !d.target) d.target = describe(d.el, d.x, d.y);
     ctx.draft = d;
     renderPop();
     ctx.renderBar();
@@ -85,7 +86,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
   }
 
   function retarget(d: Draft, target: Element | null) {
-    d.el = target; d.target = undefined; d.whole = !target;
+    d.el = target; d.target = target ? describe(target, d.x, d.y) : undefined; d.whole = !target;
     const pop = popLayer.querySelector('.pop')!;
     pop.querySelector('header')!.replaceWith(popHeader(d, targetLabel(d)));
     highlight(d);
@@ -97,7 +98,10 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
     return h('header', draggable ? { class: 'grab', title: t('popDragTitle'), onpointerdown: (e: PointerEvent) => grab(e, d) } : {},
       h('span', { class: 'what', title: what }, (d.type === 'text' ? '✎ ' : d.type === 'sketch' ? '' : '💬 ') + what),
       d.type === 'comment' && d.el && d.el.parentElement && d.el.parentElement !== document.body
-        ? h('button', { title: t('parentTitle'), onclick: () => retarget(d, d.el!.parentElement) }, t('parent')) : null,
+        ? h('button', { title: t('parentTitle'), onclick: () => {
+          if (onOrigin(d) && d.el?.isConnected && d.el.parentElement) retarget(d, d.el.parentElement);
+          else ctx.toast(t('notFoundOnPage'), true);
+        } }, t('parent')) : null,
       d.type === 'comment' && !d.whole ? h('button', { title: t('pageTitle'), onclick: () => retarget(d, null) }, t('page')) : null,
     );
   }
@@ -218,11 +222,16 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
   return { openDraft, cancelDraft, renderPop, placePop, restoreDraft };
 };
 
+function onOrigin(d: Draft) {
+  return d.origin.url === location.href;
+}
+
 /** The POST body: the note with its target, page context, screenshot and sketch. */
 async function buildRequest(ctx: Ctx, d: Draft, body: string, wantShot: boolean) {
-  if (wantShot && ctx.store.get('tabcapture', '0') === '1' && !tabCaptureActive() && !inFrame()) await startTabCapture();
+  const canCapture = () => d.type !== 'comment' || onOrigin(d) && (!d.target || !!d.el?.isConnected);
+  if (wantShot && canCapture() && ctx.store.get('tabcapture', '0') === '1' && !tabCaptureActive() && !inFrame()) await startTabCapture();
   const el = d.whole ? null : d.el ?? null;
-  const target = el ? describe(el, d.x, d.y) : d.target;
+  const target = d.type === 'comment' || !el ? d.target : describe(el, d.x, d.y);
   if (target && d.type === 'sketch' && d.sketch) {
     // pin at the sketch's top-right corner, relative to the anchor element
     const b = bboxOf(d.sketch.shapes)!, r = el!.getBoundingClientRect();
@@ -230,10 +239,12 @@ async function buildRequest(ctx: Ctx, d: Draft, body: string, wantShot: boolean)
     target.fy = +((b[1] - r.y) / (r.height || 1)).toFixed(3);
   }
   if (target && d.type === 'text') { target.fx = 1; target.fy = 0; }
-  const vr = el?.getBoundingClientRect();
-  const png = wantShot
-    ? await ctx.shoot({ box: vr && d.type !== 'sketch' ? [vr.x, vr.y, vr.width, vr.height] : undefined, sketch: d.sketch?.snapshot(), crop: d.type !== 'sketch' })
-    : undefined;
+  let png: string | undefined;
+  if (wantShot && canCapture()) {
+    const vr = el?.getBoundingClientRect();
+    png = await ctx.shoot({ box: vr && d.type !== 'sketch' ? [vr.x, vr.y, vr.width, vr.height] : undefined, sketch: d.sketch?.snapshot(), crop: d.type !== 'sketch' });
+    if (!canCapture()) png = undefined;
+  }
   const errors = ctx.errors();
   return {
     note: {

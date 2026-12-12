@@ -1,5 +1,6 @@
 import type { Change, Drawing, EditProperty, Note, Rect, StoredNote } from '../shared/types.ts';
 import { equivalent } from '../shared/changes.ts';
+import { pageKey } from '../shared/page.ts';
 import { labelFor } from './anchor.ts';
 import type { Ctx } from './context.ts';
 import { deferredView, h, instructionField } from './dom.ts';
@@ -19,7 +20,13 @@ function colourAdjustment(originalValues: Change[]) {
   return (after: string) => originalValues.filter(c => !equivalent(c.property, c.before, after)).map(c => ({ ...c, after }));
 }
 interface ColourAdjustment {
-  input: HTMLInputElement; note: Note; changes: ReturnType<typeof colourAdjustment>; cancelled: boolean;
+  input: HTMLInputElement;
+  note: Note;
+  changes: ReturnType<typeof colourAdjustment>;
+  native: boolean;
+  pointerAccepted: boolean;
+  closed: boolean;
+  cancelled: boolean;
 }
 const empty = (): Selection => ({ targets: [], regions: [], drawings: [], body: '', anchor: [10, 10] });
 const point = (e: MouseEvent): Point => [e.clientX + scrollX, e.clientY + scrollY];
@@ -77,7 +84,8 @@ export function visualEditor(ctx: Ctx) {
   let flushing: Promise<boolean> | undefined;
   let pageUrl = location.href;
   const { draftStore } = ctx;
-  const persist = () => draftStore.saveSelection(page, { ...selection, suspended, url: pageUrl });
+  const currentPageUrl = () => pageKey(location, ctx.config.pageKey) === page ? location.href : pageUrl;
+  const persist = () => draftStore.saveSelection(page, { ...selection, suspended, url: currentPageUrl() });
   const { bindings } = preview;
   const nodes = () => selection.targets.map((target, index) =>
     bindings.resolve(bindings.reference(target, selection.id ?? 'selection', index)) ?? null);
@@ -305,7 +313,7 @@ export function visualEditor(ctx: Ctx) {
   picker.onchange = () => surface.focus();
 
   function note(type: Note['type'], body: string): Note {
-    return { type, id: crypto.randomUUID().replaceAll('-', '').slice(0, 20), page, url: pageUrl,
+    return { type, id: crypto.randomUUID().replaceAll('-', '').slice(0, 20), page, url: currentPageUrl(),
       at: '', title: document.title, body, reply: '', done: false,
       viewport: [innerWidth, innerHeight, devicePixelRatio], scroll: [scrollX, scrollY], errors: ctx.errors().slice(-5),
       target: selection.targets[0], targets: [...selection.targets] };
@@ -375,8 +383,12 @@ export function visualEditor(ctx: Ctx) {
     });
   }
   const pickerOpen = (input: HTMLInputElement) => supportsOpen && input.matches(':open');
-  function colourChanges(adjustment: ColourAdjustment) {
-    return adjustment.cancelled ? [] : adjustment.changes(adjustment.input.value);
+  function colourChanges(adjustment: ColourAdjustment, acceptInitial = false) {
+    const { input, native, cancelled } = adjustment;
+    // Escape can reset the native picker to its starting swatch while it is
+    // still open. That swatch can be a stand-in for mixed or transparent values.
+    return cancelled || native && !acceptInitial && input.value === input.defaultValue
+      ? [] : adjustment.changes(input.value);
   }
   function clearColour() {
     if (!colour) return;
@@ -384,12 +396,12 @@ export function visualEditor(ctx: Ctx) {
     cancelAnimationFrame(colourFrame); colourFrame = 0;
     preview.pending();
   }
-  function finishColour() {
+  function finishColour(accept: boolean, acceptInitial = false) {
     if (!colour) return colourSave;
     const adjustment = colour;
-    adjustment.input.blur();
-    const differences = colourChanges(adjustment);
+    const differences = accept ? colourChanges(adjustment, acceptInitial) : [];
     colour = undefined;
+    adjustment.input.blur();
     cancelAnimationFrame(colourFrame); colourFrame = 0;
     if (differences.length) {
       colourSave = commitEdit({ ...adjustment.note, changes: differences })
@@ -400,6 +412,9 @@ export function visualEditor(ctx: Ctx) {
     }
     return colourSave;
   }
+  function flushColour() {
+    return finishColour(!colour?.native || colour.pointerAccepted || pickerOpen(colour.input));
+  }
   function watchColour() {
     if (colourFrame) return;
     // The browser may dispatch its final change as part of closing the picker.
@@ -407,29 +422,57 @@ export function visualEditor(ctx: Ctx) {
       colourFrame = 0;
       if (!colour) { refreshEditor(); return; }
       if (pickerOpen(colour.input)) { watchColour(); return; }
-      void finishColour();
+      if (!colour.native || colour.pointerAccepted || colour.cancelled) {
+        void finishColour(true);
+        return;
+      }
+      // A close alone has no intent: Chromium can close on Escape keydown,
+      // then give the page its keyup after this frame has already run.
+      colour.closed = true;
+      preview.pending();
     });
   }
   function updateColour(input: HTMLInputElement, name: string, property: 'color' | 'background-color', changed: boolean) {
     if (!active || saving || !input.isConnected || colour && colour.input !== input) return;
+    const open = pickerOpen(input);
     colour ??= {
       input, note: note('edit', name),
-      changes: colourAdjustment(changes(property, () => '')), cancelled: false,
+      changes: colourAdjustment(changes(property, () => '')),
+      native: open, pointerAccepted: false, closed: false, cancelled: false,
     };
+    colour.native ||= open;
+    if (open && input.value !== input.defaultValue) colour.cancelled = false;
     preview.pending({ ...colour.note, changes: colourChanges(colour) });
-    if (changed || pickerOpen(input)) watchColour();
+    if (changed || open) watchColour();
   }
-  function cancelColourOnEscape(event: Event) {
+  ctx.life.on(window, 'pointerdown', e => {
+    if (!colour?.native) return;
+    if (colour.closed) void finishColour(false);
+    else if (!e.composedPath().includes(colour.input)) {
+      colour.pointerAccepted = true;
+      watchColour();
+    }
+  }, true);
+  ctx.life.on(window, 'keydown', event => {
     const e = event as KeyboardEvent;
-    if (e.key !== 'Escape' || !colour) return;
-    // Chromium can consume Escape on keydown and return only the keyup to the page.
-    // If Escape restored the native value and left the picker open, it can still be adjusted.
-    if (e.type === 'keydown' || !pickerOpen(colour.input)) colour.cancelled = true;
-    watchColour();
+    if (!colour) return;
+    if (e.key !== 'Escape') {
+      if (colour.closed) void finishColour(false);
+      return;
+    }
+    colour.cancelled = true;
+    preview.pending();
+    if (!pickerOpen(colour.input)) void finishColour(false);
     e.stopImmediatePropagation();
-  }
-  ctx.life.on(window, 'keydown', cancelColourOnEscape, true);
-  ctx.life.on(window, 'keyup', cancelColourOnEscape, true);
+  }, true);
+  ctx.life.on(window, 'keyup', event => {
+    const e = event as KeyboardEvent;
+    if (!colour || pickerOpen(colour.input)) return;
+    if (e.key === 'Escape') void finishColour(false);
+    else if (e.key === 'Enter' && colour.native) void finishColour(true, true);
+    else return;
+    e.stopImmediatePropagation();
+  }, true);
   ctx.life.add(clearColour);
   function edit(body: string, differences: Change[]) {
     differences = differences.filter(c => !equivalent(c.property, c.before, c.after));
@@ -691,7 +734,7 @@ export function visualEditor(ctx: Ctx) {
     if (ctx.state.panel) ctx.togglePanel(false);
     (colour?.input ?? textInput ?? (nudge || drag ? surface : instruction)).focus();
   }
-  ctx.work.track(() => colour || colourSave ? [{ kind: 'colour', reveal, flush: finishColour }] : []);
+  ctx.work.track(() => colour || colourSave ? [{ kind: 'colour', reveal, flush: flushColour }] : []);
   ctx.work.track(() => nudge || nudgeQueue.length ? [{ kind: 'nudge', reveal, flush: finishNudge }] : []);
   ctx.work.track(() => drag ? [{ kind: 'drag', reveal }] : []);
   ctx.work.track(() => textInput ? [{ kind: 'inline', reveal }] : []);
