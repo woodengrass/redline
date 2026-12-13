@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -154,3 +154,7 @@ Adding the raw pointer delta to the CSS size made a 30px drag grow a 1.5× scale
 ## L85 — A new app sibling is not a new baseline for Undo (2026-12-12)
 
 Comparing the whole child list invalidated an order preview when the app appended an unrelated sibling. Keep the original neighbors for targets that still have their previewed position relative to surviving siblings, and move only edit targets. A target can also end up at its original index after two reorders while crossing other siblings. Use relative order both to detect preview ownership and to decide what to restore. `preview.spec.ts` checks both Undo steps in a stack, and separately appends a fourth sibling and checks that replay stays quiet before Undo.
+
+## L86 — MCP can deliver a batch before Playwright reports its Submit request (2026-12-13)
+
+The batch proves the server received Submit, but the browser request event arrives through a separate channel. In the adjusted-colour test, wait for the specific Submit POST as well as the batch before asserting the exact save-then-submit request order.
