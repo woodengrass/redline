@@ -452,6 +452,71 @@ for (const reuse of ['detached row', 'connected button']) {
   });
 }
 
+test('each undo restores the sibling order before that edit', async ({ page }) => {
+  await textFixture(page, '<div id="order"><button id="first">First</button><button id="second">Second</button><button id="third">Third</button></div>');
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await openEdit(page, (opened.structuredContent as { url: string }).url);
+    const siblings = page.locator('#order button');
+    const first = page.locator('#first'), second = page.locator('#second'), third = page.locator('#third');
+    await expect(siblings).toHaveText(['First', 'Second', 'Third']);
+    await mouseAt(page, second);
+    await page.getByLabel('Selection tool').selectOption('Reorder');
+    const center = async (button: Locator) => {
+      const { x, y, width, height } = (await button.boundingBox())!;
+      return [x + width / 2, y + height / 2];
+    };
+    await recorded(page, async () => gesture(page, await center(second), await center(third)));
+    await expect(siblings).toHaveText(['First', 'Third', 'Second']);
+    await ui(page, '.edit-workspace').getByRole('button', { name: 'Clear', exact: true }).click();
+    await mouseAt(page, first);
+    await page.getByLabel('Selection tool').selectOption('Reorder');
+    await recorded(page, async () => gesture(page, await center(first), await center(second)));
+    await expect(siblings).toHaveText(['Third', 'Second', 'First']);
+    await ui(page, '.edit-surface').focus();
+    await page.keyboard.press('Control+z');
+    await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 1' })).toBeVisible();
+    await expect.soft(siblings).toHaveText(['First', 'Third', 'Second'], { timeout: 1500 });
+    await page.keyboard.press('Control+z');
+    await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 0' })).toBeVisible();
+    await expect(siblings).toHaveText(['First', 'Second', 'Third'], { timeout: 1500 });
+  });
+});
+
+test('undo restores the moved sibling without moving the app’s newly added sibling', async ({ page }) => {
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await openEdit(page, (opened.structuredContent as { url: string }).url);
+    const list = page.locator('.card').first();
+    await list.evaluate(el => {
+      el.innerHTML = '<button id="first">First</button><button id="second">Second</button><button id="third">Third</button>';
+    });
+    const first = page.locator('#first'), third = page.locator('#third');
+    const siblings = list.locator('button');
+    await mouseAt(page, first);
+    await page.getByLabel('Selection tool').selectOption('Reorder');
+    const center = async (button: Locator) => {
+      const { x, y, width, height } = (await button.boundingBox())!;
+      return [x + width / 2, y + height / 2];
+    };
+    const from = await center(first), to = await center(third);
+    const saved = await recorded(page, () => gesture(page, from, to));
+    expect(saved.changes).toEqual([{ target: 0, property: 'siblingIndex', before: '0', after: '2' }]);
+    await expect(siblings).toHaveText(['Second', 'Third', 'First']);
+    await list.evaluate(el => {
+      const button = document.createElement('button');
+      button.textContent = 'Fourth';
+      el.append(button);
+    });
+    await expect(siblings).toHaveText(['Second', 'Third', 'First', 'Fourth']);
+    await expectStableReplay(page);
+    await ui(page, '.edit-surface').focus();
+    await page.keyboard.press('Control+z');
+    await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 0' })).toBeVisible();
+    await expect(siblings).toHaveText(['First', 'Second', 'Third', 'Fourth'], { timeout: 1500 });
+  });
+});
+
 test('a legacy positional reorder replays once on reload and leaves the page usable', async ({ page }) => {
   await withClient(async (client, dir) => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
@@ -621,6 +686,29 @@ for (const scale of [1, 2]) for (const transition of ['none', 'all 2s']) {
     });
   });
 }
+
+test('resize under a scaled ancestor follows the pointer and stores CSS dimensions', async ({ page }) => {
+  await withClient(async client => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    await openEdit(page, (opened.structuredContent as { url: string }).url);
+    const button = page.getByTestId('agent-save');
+    await button.evaluate(el => {
+      el.parentElement!.style.cssText = 'transform:scale(1.5);transform-origin:top left';
+      el.style.cssText = 'width:280px;height:40px';
+    });
+    await mouseAt(page, button);
+    const old = (await button.boundingBox())!;
+    const { x, y, width, height } = (await page.getByTitle('Drag to resize').boundingBox())!;
+    const left = x + width / 2, top = y + height / 2;
+    const saved = await recorded(page, () => gesture(page, [left, top], [left + 30, top + 15]));
+    const resized = (await button.boundingBox())!;
+    expect([resized.width - old.width, resized.height - old.height]).toEqual([30, 15]);
+    expect(saved.changes).toEqual([
+      { target: 0, property: 'width', before: '280px', after: '300px' },
+      { target: 0, property: 'height', before: '40px', after: '50px' },
+    ]);
+  });
+});
 
 test('a React index-key sort without IDs suspends an ambiguous movement', async ({ page }) => {
   await withClient(async client => {

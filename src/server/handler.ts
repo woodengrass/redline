@@ -1,6 +1,6 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { parseCommand, RevisionConflict, type Store } from './store.ts';
+import { NoteIdConflict, parseCommand, RevisionConflict, type Store } from './store.ts';
 import { json, readBody } from './http.ts';
 import { appOf, normaliseSource } from './root.ts';
 import { liveHub } from './live.ts';
@@ -66,7 +66,11 @@ export async function openReview(address: string, root: string, cwd: string, sto
             normaliseTargets([data.note.target, ...(data.note.targets ?? [])]);
             await mkdir(store.base, { recursive: true });
             await writeFile(path.join(store.base, '.gitignore'), '*\n', { flag: 'wx' }).catch(e => { if (e.code !== 'EEXIST') throw e; });
-            return json(res, 201, await store.create(data));
+            try { return json(res, 201, await store.create(data)); }
+            catch (error) {
+              if (error instanceof NoteIdConflict) return json(res, 409, { error: error.message });
+              throw error;
+            }
           }
           case '/submit':
             review.assertCanSubmit();

@@ -117,7 +117,11 @@ Source: user
 
 One tab-local `work` owner decides each draft kind’s policy for both Submit buttons, completion reload, SPA navigation, Open page, mode switch and close. Live editors provide a reveal action. A route change that already happened cannot be refused; keep the originating page with the draft. `draftStore` owns session state, including selections keyed by app and page and editor ownership by app and note.
 
+The first held sketch stroke is live work before a shape exists. Completion waits while the reviewer draws, then waits for the resulting sketch to be saved or cancelled.
+
 Use typed commands with the observed note and revision. Parse browser requests into the same union and check inside the store queue. Keep discussion separate and retain D92 for MCP completion. Answers carry the question ID, including across retries.
+
+Apply review refreshes in request sequence. A refresh for the same question preserves the answer field; a newly identified question starts with a blank field.
 
 TypeScript checks the policy matrix and command identities. `npm run check` also runs ast-grep and its rule tests. In overlay source, `draft-store.ts` owns browser storage, `transport.ts` owns browser HTTP APIs even when the URL is indirect, and `work.ts` owns `Location`; readers use its detached `currentPageUrl()` snapshot. The rules reserve capability names in identifiers, dotted members, and literal bracket and destructuring keys. They do not resolve bindings or follow values through parameters, imports, computed keys or reflection. Other mechanisms such as browser-driven links and resource loads are outside these checks.
 
@@ -126,7 +130,9 @@ Source: user
 
 Only page bindings resolve locator evidence for previews, pins, outlines and live queries, including SVG targets; direct mutation remains HTML-only. Carry the note ID and target index even for live queries; use D91’s pick identity when present. For legacy targets, key bound identity by note and locator evidence so compaction can change the target index without changing its binding. This supersedes D91’s use of the index as the legacy identity.
 
-Text, inline declarations and sibling order each restore only what they still own. Plan visible text replacements per text node, with descendants claiming shared nodes first. Leave SVG and hidden descendants alone; use pre-preview text for binding labels, including referenced names, while a preview still owns those writes. An unchanged stack makes no further app DOM writes. Movement, revision fields and summaries share transition-free layout probes.
+Text, inline declarations and sibling order each restore only what they still own. Plan visible text replacements per text node, with descendants claiming shared nodes first. Leave SVG and hidden descendants alone; use pre-preview text for binding labels, including referenced names, while a preview still owns those writes. An unchanged stack makes no further app DOM writes. Movement, resize, revision fields and summaries share transition-free layout probes. Resize converts the drag into CSS dimension changes using the movement projection.
+
+Sibling order tracks the position of moved targets relative to surviving siblings, both to establish ownership and to detect targets that need restoring. Added siblings do not take ownership away from a preview. Undo returns the moved elements to surviving original neighbors and replays the remaining edits without moving app-added siblings.
 
 Read-only comments use `b7c6270`’s saved locators and lookup inside page bindings. On-page saves describe the element at save time using its displayed text. Pins and outlines share main’s 1.5-second per-page locator cache; `note_dom` resolves the saved locator on each request. Comments never bind to a picked or resolved node or add fallback matching. Strict edit resolution still governs DOM mutations.
 
@@ -135,3 +141,11 @@ Normalize changed targets at both store entry points. Capture a requested previe
 Use multiline instruction fields and compare picker choices against each target’s original colour, never a mixed or transparent stand-in. Native Popover access belongs to `disclosure.ts`; ast-grep checks method and property names (including destructuring), literal attribute names and selectors. It cannot trace methods supplied under different names, dynamically computed strings, or attributes in raw HTML.
 
 Pin placement hit-tests candidate positions near visible anchors. Ordinary page scroll frames reuse the edit target snapshot and translate the sampled layout while anchors move together and pins still fit. Page reconciliation invalidates the edit target snapshot; layout refreshes resample nearby controls, including fixed controls after scrolling settles. Sampling can miss small or narrowly intersecting hit areas; when no clear slot is found, keep the pin or cluster reachable at its fallback position.
+
+## D95 — Serialize shared-store writes across local processes (2026-12-12)
+
+Publish a nonempty lock directory and its unique PID-bearing owner in one rename. A process reaps only a confirmed dead owner; after acquiring the lock it also removes candidates of dead waiters. Removing an empty lock cannot remove a successor's nonempty lock. Stage page, index and asset writes under the owner on the same filesystem, preserve the destination's existing permission bits and rename each complete file into place. No separate service or runtime dependency.
+
+Keep the in-process queue, but don't take the filesystem lock on polls or MCP reads. Each read sees complete files; the snapshot hashes the bytes and metadata of the same open file. A page and the generated index can be at different versions after an interrupted write. An identical create retry regenerates the index under the same lock. Hand edits and proxies on other hosts aren't participants in the lock.
+
+The UUID distinguishes lock paths, not process lifetimes. A recycled live PID prevents cleanup; no process-start identity is checked. A later acquisition can reap a stale candidate once the PID is absent; a stale holder with a live PID can make an acquisition time out. Windows behavior for directory-lock and file-replacement renames is unverified; there is no Windows-specific fallback.

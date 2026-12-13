@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -130,3 +130,31 @@ Three additions to main’s (`b7c6270`) comment resolution failed:
 ## L79 — A scroll frame need not rebind targets or hit-test their neighbors (2026-12-12)
 
 On scroll, unambiguous pin positions can translate with their anchors. Run preview reconciliation before building the edit-pin snapshot so the first scroll frame can reuse it too; comment pins use main’s short locator cache. `pins.spec.ts` counts hit tests and locator queries during real scrolling over dense sibling and offscreen controls; `accessibility.spec.ts` still checks that sampled placement keeps Delete clear at 320px.
+
+## L80 — A failed redo response can hide a committed note (2026-12-12)
+
+Retry with the same prepared request, including its capture. Check the ID across pages before writing assets. The saved creation fingerprint stays stable across discussion and instruction edits, independent of the revision token. `mcp.test.ts` covers identical replay and conflicts in content, page or capture. `store-process.test.ts` interrupts the index replacement and checks that an identical retry rebuilds it without duplicating the committed note.
+
+## L81 — Separate MCP processes can acknowledge writes that overwrite one another (2026-12-12)
+
+The JavaScript queue only orders work within one process. Keep the read, mutation and index rebuild inside the shared lock (D95). A separate `stat(path)` can describe a replacement rather than the bytes just read; use the same file handle for both. Replacing a file publishes the staged inode and its mode, so copy the destination's permission bits before rename. A killed waiter cannot remove its own candidate; the next lock holder can reap it after confirming its PID is gone. `store-process.test.ts` races writers, polls during writes, checks the replacement mode and kills both a holder and a waiter.
+
+## L82 — A sketch is in progress before its first shape is committed (2026-12-12)
+
+The live stroke is drawn from pointerdown but enters the shape list only at release. The work owner protects the held gesture and, after release, the resulting sketch. `notes.spec.ts` finishes a batch mid-drag, checks the saved SVG path, and observes the deferred reload.
+
+## L83 — An answer-triggered refresh can overtake a status poll (2026-12-12)
+
+Tie a repaint to its refresh sequence before changing the question or answer field. Checking only the question ID can turn an older response into an apparent new question. `notes.spec.ts` holds the old response and the poll after it so a later repaint cannot hide the loss.
+
+## L84 — Screen pixels are not CSS dimensions under a scaled ancestor (2026-12-12)
+
+Adding the raw pointer delta to the CSS size made a 30px drag grow a 1.5× scaled selection by 45px. Use the same measured projection for resize and movement. `preview.spec.ts` checks both the visible bounds and the recorded width and height.
+
+## L85 — A new app sibling is not a new baseline for Undo (2026-12-12)
+
+Comparing the whole child list invalidated an order preview when the app appended an unrelated sibling. Keep the original neighbors for targets that still have their previewed position relative to surviving siblings, and move only edit targets. A target can also end up at its original index after two reorders while crossing other siblings. Use relative order both to detect preview ownership and to decide what to restore. `preview.spec.ts` checks both Undo steps in a stack, and separately appends a fourth sibling and checks that replay stays quiet before Undo.
+
+## L86 — MCP can deliver a batch before Playwright reports its Submit request (2026-12-13)
+
+The batch proves the server received Submit, but the browser request event arrives through a separate channel. In the adjusted-colour test, wait for the specific Submit POST as well as the batch before asserting the exact save-then-submit request order.

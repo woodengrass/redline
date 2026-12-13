@@ -426,16 +426,20 @@ for (const action of ['Submit', 'Edit'] as const) {
       await expect(picker).toBeFocused();
       await chooseColour(picker, '#11ffaa', 'input');
       await expect(heading).toHaveCSS('background-color', 'rgb(17, 255, 170)');
-      const requests: string[] = [];
-      page.on('request', r => {
-        const path = new URL(r.url()).pathname;
-        if (r.method() === 'POST' && ['/__redline/notes', '/__redline/submit'].includes(path)) requests.push(path);
-      });
       const button = ui(page, '.bar').getByRole('button', { name: new RegExp(`^${action}`) });
       if (action === 'Submit') {
-        const waiting = call('wait_for_batch');
-        await button.click();
-        expect((await waiting).structuredContent).toMatchObject({ notes: [
+        const requests: string[] = [];
+        page.on('request', r => {
+          const path = new URL(r.url()).pathname;
+          if (r.method() === 'POST' && ['/__redline/notes', '/__redline/submit'].includes(path)) requests.push(path);
+        });
+        // MCP can deliver the batch before Playwright reports the browser's Submit request.
+        const [batch] = await Promise.all([
+          call('wait_for_batch'),
+          page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname === '/__redline/submit'),
+          button.click(),
+        ]);
+        expect(batch.structuredContent).toMatchObject({ notes: [
           { body: 'Text colour' }, { body: 'Background', changes: [{ after: '#11ffaa' }] },
         ] });
         expect(requests).toEqual(['/__redline/notes', '/__redline/submit']);

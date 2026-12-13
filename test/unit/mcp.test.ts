@@ -111,7 +111,9 @@ async function liveReview(t: TestContext) {
     const response = await fetch(new URL(`/__redline/${route}`, url), {
       method: 'POST', headers: { 'x-redline': '1', 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
-    assert.equal(response.status, expected, await response.text());
+    const text = await response.text();
+    assert.equal(response.status, expected, text);
+    return JSON.parse(text) as Note;
   }
   const status = async () => (await fetch(new URL('/__redline/review', url))).json();
   const batch = async () => {
@@ -128,6 +130,31 @@ async function liveReview(t: TestContext) {
   };
   return { c, root, note, post, status, batch, revise, store };
 }
+
+test('note creation: retrying an acknowledged POST returns the existing note without duplicating it', async t => {
+  const { c, post, store } = await liveReview(t);
+  const request = { note: { id: 'redone', type: 'edit', page: '/', url: 'http://localhost/',
+    body: 'Replace text', targets: [{ id: 'title' }],
+    changes: [{ target: 0, property: 'text', before: 'Old', after: 'New' }] }, screenshot: PNG };
+  const first = await post('notes', request, 201);
+  await c.call('update_note', { id: 'redone', reply: 'I found the heading.' });
+
+  const retried = await post('notes', request, 201);
+  const edits = (await store.list()).filter(n => n.id === 'redone');
+  assert.equal(edits.length, 1, 'a lost response must not duplicate the note ID');
+  assert.deepEqual(retried, { ...first, reply: 'I found the heading.' });
+});
+
+test('note creation: a reused ID with different content conflicts across pages', async t => {
+  const { post, store } = await liveReview(t);
+  const note = { id: 'reused', type: 'comment', page: '/', url: 'http://localhost/', body: 'Original' };
+  await post('notes', { note, screenshot: PNG }, 201);
+  await post('notes', { note: { ...note, page: '/other', url: 'http://localhost/other' }, screenshot: PNG }, 409);
+  await post('notes', { note: { ...note, body: 'Different' }, screenshot: PNG }, 409);
+  await post('notes', { note, screenshot: 'data:image/png;base64,YQ==' }, 409);
+  assert.deepEqual((await store.list()).filter(n => n.id === note.id).map(n => n.body), ['Original']);
+  assert.equal((await store.asset('reused.png'))?.data.toString('base64'), PNG.slice(22));
+});
 
 for (const scenario of ['after finish', 'after restart', 'after the next batch']) {
   test(`mcp: delayed completion ${scenario} leaves the revision open`, { timeout: 4_000 }, async t => {

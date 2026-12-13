@@ -1,10 +1,10 @@
-import type { Change, Drawing, EditProperty, Note, Rect, StoredNote } from '../shared/types.ts';
+import type { Change, Drawing, EditProperty, NewNoteRequest, Note, Rect, StoredNote } from '../shared/types.ts';
 import { equivalent } from '../shared/changes.ts';
 import { pageKey } from '../shared/page.ts';
 import { labelFor } from './anchor.ts';
 import type { Ctx } from './context.ts';
 import { deferredView, h, instructionField } from './dom.ts';
-import { movementFrom } from './geometry.ts';
+import { movementFrom, resizeFrom } from './geometry.ts';
 import { currentValue, livePreview } from './preview.ts';
 import { bboxOf, shapeSvg } from './sketch.ts';
 import type { Selection } from './draft-store.ts';
@@ -12,7 +12,7 @@ import { currentPageUrl } from './work.ts';
 
 type Tool = 'Select' | 'Marquee' | 'Point' | 'Region' | 'Arrow' | 'Line' | 'Pen' | 'Label' | 'Reorder';
 type Point = [number, number];
-type Movement = { change: Change; after(dx: number, dy: number): string };
+type GeometryChange = { change: Change; after(dx: number, dy: number): string };
 const arrows: Partial<Record<string, Point>> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 type PickerState = { kind: 'actual'; hex?: string; status?: string; value?: string } |
   { kind: 'mixed'; status: 'Mixed' } | { kind: 'transparent'; status: 'Transparent' };
@@ -28,6 +28,10 @@ interface ColourAdjustment {
   pointerAccepted: boolean;
   closed: boolean;
   cancelled: boolean;
+}
+interface RedoEntry {
+  note: Note;
+  request?: NewNoteRequest;
 }
 const empty = (): Selection => ({ targets: [], regions: [], drawings: [], body: '', anchor: [10, 10] });
 const point = (e: MouseEvent): Point => [e.clientX + scrollX, e.clientY + scrollY];
@@ -70,17 +74,15 @@ export function visualEditor(ctx: Ctx) {
   let bounds: DOMRect[] = [];
   let drag: { start: Point; end: Point; tool: Tool | 'Move' | 'Resize'; hit: HTMLElement | null; points: Point[]; additive: boolean } | undefined;
   let dragNote: Note | undefined;
-  let baseline: Change[] = [];
-  let dragMovement: Movement[] = [];
-  let sizes: (DOMRect | undefined)[] = [];
+  let dragBaseline: GeometryChange[] = [];
   let textInput: HTMLInputElement | undefined;
   const supportsOpen = CSS.supports('selector(input:open)');
   let colour: ColourAdjustment | undefined;
   let colourSave: Promise<boolean> | undefined;
   let colourFrame = 0;
   let colourSample: CanvasRenderingContext2D | null | undefined;
-  let redo: Note[] = [];
-  let nudge: { note: Note; movement: Movement[]; dx: number; dy: number; held: Set<string> } | undefined;
+  let redo: RedoEntry[] = [];
+  let nudge: { note: Note; movement: GeometryChange[]; dx: number; dy: number; held: Set<string> } | undefined;
   const nudgeQueue: { note: Note; screenshot: Promise<string | undefined> }[] = [];
   let flushing: Promise<boolean> | undefined;
   let pageUrl = currentPageUrl().href;
@@ -337,14 +339,20 @@ export function visualEditor(ctx: Ctx) {
     if (active) render();
     void flushNudges();
   }
-  async function save(n: Note, queuedScreenshot?: Promise<string | undefined>) {
+  async function save(n: Note, queuedScreenshot?: Promise<string | undefined>, redoEntry?: RedoEntry) {
     if (saving) return false;
     startSave();
     try {
-      if (n.changes && !queuedScreenshot) preview.pending(n);
-      const screenshot = queuedScreenshot ? await queuedScreenshot : (await preview.captureAt({ kind: 'current',
-        sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined })).data;
-      await ctx.transport.create({ note: n, screenshot });
+      let request = redoEntry?.request;
+      if (!request) {
+        if (n.changes && !queuedScreenshot) preview.pending(n);
+        const screenshot = queuedScreenshot ? await queuedScreenshot : (await preview.captureAt({ kind: 'current',
+          sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined })).data;
+        request = { note: redoEntry?.note ?? n, screenshot };
+        // The POST may have committed even if its response (or the following poll) fails.
+        if (redoEntry) redoEntry.request = request;
+      }
+      await ctx.transport.create(request);
       await ctx.poll(true);
       return true;
     } catch (e) { ctx.toast((e as Error).message, true); return false; }
@@ -491,7 +499,7 @@ export function visualEditor(ctx: Ctx) {
     if (active) surface.focus();
     return saved;
   }
-  function moveBaseline(previous?: Note): Movement[] {
+  function moveBaseline(previous?: Note): GeometryChange[] {
     return nodes().flatMap((el, target) => {
       if (!el) return [];
       // Capture may still show an earlier position. Use the latest queued gesture as the baseline.
@@ -502,8 +510,12 @@ export function visualEditor(ctx: Ctx) {
       return after ? [{ change: { target, property: 'translate', before, after: before }, after }] : [];
     });
   }
-  function moveChanges(movement: Movement[], dx: number, dy: number) {
-    return movement.map(({ change, after }) => ({ ...change, after: after(dx, dy) }));
+  function resizeBaseline(): GeometryChange[] {
+    return nodes().flatMap((el, target) => el ? resizeFrom(el).map(({ property, before, after }) =>
+      ({ change: { target, property, before, after: before }, after })) : []);
+  }
+  function geometryChanges(baseline: GeometryChange[], dx: number, dy: number) {
+    return baseline.map(({ change, after }) => ({ ...change, after: after(dx, dy) }));
   }
   function showNudges() {
     const notes = nudgeQueue.map(entry => entry.note);
@@ -522,7 +534,7 @@ export function visualEditor(ctx: Ctx) {
     nudge.held.add(e.key);
     nudge.dx += x * step; nudge.dy += y * step;
     const { dx, dy, movement } = nudge;
-    nudge.note.changes = dx || dy ? moveChanges(movement, dx, dy) : [];
+    nudge.note.changes = dx || dy ? geometryChanges(movement, dx, dy) : [];
     showNudges();
   }
   function finishNudge() {
@@ -565,15 +577,16 @@ export function visualEditor(ctx: Ctx) {
   async function history(forward: boolean) {
     if (colour || saving) return;
     if (forward) {
-      const n = redo.at(-1);
-      if (n && await save(n)) redo.pop();
+      const entry = redo.at(-1);
+      if (entry && await save(entry.note, undefined, entry)) redo.pop();
     } else {
       const n = ctx.pageNotes().reverse().find(n => n.type === 'edit' && !n.done && !n.previewFinished);
       if (n) {
         startSave();
         try {
           if (await ctx.notes.remove(n)) {
-            redo.push(n);
+            const { file, revision, screenshot, screenshotOriginal, sketch, ...note } = n;
+            redo.push({ note });
             render();
           }
         }
@@ -616,21 +629,9 @@ export function visualEditor(ctx: Ctx) {
       tool: tool === 'Select' && hit && nodes().some(el => el?.contains(hit)) && !additive ? 'Move' : tool };
     if (drag.tool === 'Resize' || drag.tool === 'Move') {
       dragNote = note('edit', drag.tool);
-      dragMovement = drag.tool === 'Move' ? moveBaseline() : [];
-      baseline = drag.tool === 'Move' ? [] :
-        [...changes('width', () => ''), ...changes('height', () => '')];
-      sizes = nodes().map(el => el?.getBoundingClientRect());
+      dragBaseline = drag.tool === 'Move' ? moveBaseline() : resizeBaseline();
     }
     surface.setPointerCapture(e.pointerId);
-  }
-  function dragChanges(dx: number, dy: number) {
-    if (drag?.tool === 'Move') return moveChanges(dragMovement, dx, dy);
-    return baseline.map(c => {
-      const width = c.property === 'width';
-      const pixels = parseFloat(c.before);
-      const base = Number.isFinite(pixels) ? pixels : sizes[c.target]?.[width ? 'width' : 'height'] ?? 0;
-      return { ...c, after: `${Math.max(1, base + (width ? dx : dy))}px` };
-    });
   }
   surface.onpointerdown = e => begin(e, picker.value as Tool);
   function drawing(): Drawing {
@@ -646,7 +647,7 @@ export function visualEditor(ctx: Ctx) {
     drag.end = point(e);
     drag.points.push(drag.end);
     if (dragNote) {
-      preview.pending({ ...dragNote, changes: dragChanges(drag.end[0] - drag.start[0], drag.end[1] - drag.start[1]) });
+      preview.pending({ ...dragNote, changes: geometryChanges(dragBaseline, drag.end[0] - drag.start[0], drag.end[1] - drag.start[1]) });
       draw(); place();
     } else if (['Pen', 'Arrow', 'Line'].includes(drag.tool)) draw(drawing());
     else draw(rectangle(drag.start, drag.end));
@@ -659,7 +660,7 @@ export function visualEditor(ctx: Ctx) {
     const dx = end[0] - start[0], dy = end[1] - start[1], moved = Math.hypot(dx, dy) > 4;
     const rect = rectangle(start, end);
     if (dragNote) { dragNote = undefined; preview.pending(); }
-    if (tool === 'Resize' || tool === 'Move' && moved) void edit(tool, dragChanges(dx, dy));
+    if (tool === 'Resize' || tool === 'Move' && moved) void edit(tool, geometryChanges(dragBaseline, dx, dy));
     else if (tool === 'Reorder') {
       let dest = hitAt(e.clientX, e.clientY);
       const selected = new Set(nodes());

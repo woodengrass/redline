@@ -101,6 +101,28 @@ export function movementFrom(el: HTMLElement, value: string) {
   };
 }
 
+export function resizeFrom(el: HTMLElement) {
+  const geometry = projection(el, settledStyle(el, 'translate'));
+  if (!geometry) return [];
+  const dimensions = ['width', 'height'] as const;
+  const size = () => dimensions.map(property => settledStyle(el, property));
+  const original = size();
+  // Inline elements report auto until measured as inline-block, as in their preview.
+  const used = original.every(value => value.endsWith('px')) ? original : measureStable(el, size);
+  return dimensions.flatMap((property, axis) => {
+    const value = used?.[axis];
+    if (!value?.endsWith('px')) return [];
+    const before = original[axis], pixels = parseFloat(value);
+    return [{
+      property, before,
+      after(dx: number, dy: number) {
+        const change = geometry.local(dx, dy)[axis];
+        return change ? `${rounded(Math.max(1, pixels + change))}px` : before;
+      },
+    }];
+  });
+}
+
 export function movementPixels(value: string, el?: HTMLElement) {
   return pixels(value) ?? (el && projection(el, value)?.start.map(rounded));
 }
