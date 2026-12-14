@@ -178,3 +178,11 @@ Lines 6 and 7 have client rectangles inside Actions even though Logs stops paint
 After drag, resize and three nudges the first Move could say 65px while the last still forced 18px. Combine by bound element and property when saving, not just in the panel or at submission. `notes.spec.ts` checks the revised live position, per-gesture undo/redo after reload, target compaction, batch values and the next edit after Submit. A gesture can start before Submit’s status refresh; without reserving those IDs the server correctly rejected a colour adjustment with 409.
 
 `preview.spec.ts` moves Second, First, then Second again. Editing the first index in isolation let First’s later move win. Save the final group and keep the prior instructions for Undo. The separate app-append case still checks ownership of moved siblings.
+
+## L91 — The canvas receives events for many different targets (2026-12-15)
+
+A row’s text is much narrower than its block. Measure a text range and hit-test there, still skipping covered rows. Reuse viewport boxes during a marquee. The canvas also intercepts wheel events, so resolve the scrolling ancestor below it. Filtering a mixed selection by the drop parent silently moved just one group; validate the whole group first. `notes.spec.ts` covers the word box, gap preview, nested scrolling and mixed selection.
+
+Double-click previously used the first pick for the field and all picks for changes. A blank click appended a point. A small move preview fell below the release threshold. The canvas gesture cases check the actual text preview and batch, deselection and final position. They also check arrow-only labels and compare rounded resize output to fractional MCP values.
+
+The taller menu over a wide heading covered Delete. Control-click then lost focus and the app saw Control keyup. Prefer a free side beside wide picks when the menu cannot fit above. `overlay.spec.ts` checks both the compound targets and app event isolation.

@@ -19,16 +19,16 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 
 | Gesture | Result |
 |---|---|
-| Hover, click | See bounds, select the element. Shift/Ctrl/Cmd-click toggles one target. |
-| Drag from outside the selection, or choose **Marquee** and drag | Select fully enclosed visible components. A card includes its contents as one target. Hold Shift to add more. |
+| Hover, click | See a name and bounds. Click to select, **Select parent** to widen the pick. Shift/Ctrl/Cmd-click toggles one target. Click blank space to deselect elements. Only **Point** adds a point. |
+| Drag on blank space, or choose **Marquee** and drag | Box the visible words or controls. Watch the outlines and item count. A fully enclosed card counts once. Release to return to Select. Hold Shift while dragging to add more. If nothing matches, choose **Use as region** to keep the box. |
 | Choose **Point**, **Region**, **Arrow**, **Line**, **Pen** or **Label** | Click or drag on the page. Type a label and press Enter. Drawings and regions join the current selection. |
 | Type in **Instruction**, Enter or **Save** | One note for the entire selection. Shift+Enter inserts a line break. Save needs an instruction and a selected part. Removing the last part keeps your instruction visible; select a new part or choose **Clear**. |
-| Double-click a selected element, type, Enter | Replace its text. Escape cancels the replacement. |
-| Drag a selected element; arrow keys; Shift+arrow | Move the selection; nudge 1 px or 10 px. Hold to repeat and release to save the whole movement as one edit. |
-| Drag the corner square | Resize the selection by the dragged screen distance, including under a scaled parent. |
+| Double-click an element, type, Enter | Replace only that element’s text. To replace several, select them and choose **Replace text on … items**. Escape cancels. |
+| Drag the selection or its top grip; arrow keys; Shift+arrow | Move the selection; nudge 1 px or 10 px. Hold to repeat and release to save the whole movement as one edit. With nothing selected you can also drag a card by its background. |
+| Drag the corner square or focus it and press arrows | Resize all selected items by the same screen distance. Arrows resize by 1 px, Shift+arrow by 10 px. The readout shows the first item’s visible width × height. Notes rounds visible sizes; the agent receives precise values. |
 | **Text colour**, **Background** | Swatches reflect the live preview, including changes made in Notes. Adjust the picker to preview a new colour on all selected elements. Press Enter, click outside, submit or leave Edit to save one edit. Escape restores the original colours without leaving Edit mode. Chrome may need a second Escape to close the picker after it resets. Opening and closing without adjusting saves nothing. To use the initial grey on a transparent or mixed selection, adjust away from grey, choose it again and press Enter. |
 | Delete or Backspace | Remove the last mark in an annotation. Outside a draft, remove selected elements. |
-| **Reorder**, drag to a sibling | Move selected siblings together before/after the drop target. Each Undo restores the order before that edit without moving siblings added by the app. |
+| **Reorder**, drag to another item or a gap | Watch the insertion line and before/after label. Hold near a list edge to scroll, or use the wheel over the list. Use **Move earlier**, **Move later** or arrows for one place at a time. Select items in the same group. Undo restores the prior order without moving siblings added by the app. |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y on the canvas | Undo or redo marks while annotating, or live edits otherwise. **Undo** names the next action. Typing keeps the field's native undo. |
 
 Choosing a drawing tool, drawing a mark, typing an instruction or retargeting starts annotation mode. Here you can change the selection and marks without editing the page. Undoing every mark keeps earlier page edits safe. Save or clear the draft to resume live edits. If you only chose a tool, choose **Select** again.
