@@ -57,8 +57,8 @@ export async function mouseAt(page: Page, target: Locator, click = true) {
 }
 
 export function waitForSave(page: Page): Promise<SavedNote> {
-  return page.waitForResponse(r => r.url().endsWith('/__redline/notes') && r.request().method() === 'POST')
-    .then(r => r.json());
+  return page.waitForResponse(r => /\/__redline\/(notes|edits)$/.test(r.url()) && r.request().method() === 'POST')
+    .then(async r => r.url().endsWith('/edits') ? (await r.json())[0] : r.json());
 }
 
 export async function gesture(page: Page, from: number[], to: number[]) {

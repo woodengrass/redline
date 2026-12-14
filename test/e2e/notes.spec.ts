@@ -134,9 +134,9 @@ test('move, resize and nudges undo by gesture and deliver one revisable movement
     await page.reload();
     await expect(card).toHaveCSS('translate', '18px 18px');
     await ui(page, '.edit-surface').focus();
-    for (const value of ['18px 8px', '17px 8px', '16px 8px', '17px 8px', '18px 8px', '18px 18px'].entries()) {
-      await page.keyboard.press(value[0] < 3 ? 'Control+z' : 'Control+Shift+z');
-      await expect(card).toHaveCSS('translate', value[1]);
+    for (const [i, value] of ['18px 8px', '17px 8px', '16px 8px', '17px 8px', '18px 8px', '18px 18px'].entries()) {
+      await page.keyboard.press(i < 3 ? 'Control+z' : 'Control+Shift+z');
+      await expect(card).toHaveCSS('translate', value);
       await expect(workspace).not.toHaveAttribute('aria-busy', 'true');
     }
     await openNotes(page);
@@ -1225,17 +1225,23 @@ test('the Edit swatch follows a Notes colour revision and can select the old col
     await expect(picker).toHaveValue('#0000ff', { timeout: 1500 });
     await notes(page).getByTitle(/^Close panel/).click();
     const again = await recorded(page, () => picker.fill('#ff0000'));
-    expect(again.changes).toEqual([{ target: 0, property: 'background-color', before: 'rgb(0, 0, 255)', after: '#ff0000' }]);
+    expect(again.id).toBe(red.id);
+    expect(again.changes).toEqual([{ target: 0, property: 'background-color', before: 'rgb(255, 255, 255)', after: '#ff0000' }]);
+    await ui(page, '.edit-surface').press('Control+z');
+    await expect(target(page)).toHaveCSS('background-color', 'rgb(0, 0, 255)');
   });
 });
 
-test('a later overlapping edit cannot be mistaken for an earlier revision screenshot', async ({ page }) => {
-  await review(page, async () => {
+test('an overlapping edit after Submit cannot be mistaken for the submitted edit’s revision screenshot', async ({ page }) => {
+  await review(page, async call => {
     await page.keyboard.press('e');
     await mouseAt(page, target(page));
     const picker = page.getByLabel('Background');
     const red = await recorded(page, () => picker.fill('#ff0000'));
-    await recorded(page, () => picker.fill('#00ff00'));
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    const green = await recorded(page, () => picker.fill('#00ff00'));
+    expect(green.id).not.toBe(red.id);
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [{ id: red.id, revision: red.revision }] });
     const bounds = (await target(page).boundingBox())!;
     await openNotes(page);
     const card = notes(page).locator(`[data-id="${red.id}"]`);
@@ -1254,6 +1260,33 @@ test('a later overlapping edit cannot be mistaken for an earlier revision screen
     }, [bounds.x + 8, bounds.y + 6].map(Math.round));
     expect(pixel).toEqual(original ? [255, 0, 0, 255] : [0, 0, 255, 255]);
     await expect(target(page)).toHaveCSS('background-color', 'rgb(0, 255, 0)');
+  });
+});
+
+test('re-picking part of a group revises its own value and undo restores a compacted target', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('e');
+    const a = target(page), b = page.getByTestId('agent-delete');
+    await mouseAt(page, a);
+    await page.keyboard.down('Shift'); await mouseAt(page, b); await page.keyboard.up('Shift');
+    const group = await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await ui(page, '.edit-menu').getByText('Clear').click();
+    await mouseAt(page, a);
+    await page.keyboard.press('ArrowLeft');
+    const idle = () => expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+    await idle();
+    await expect(a).toHaveCSS('translate', 'none');
+    await expect(b).toHaveCSS('translate', '1px');
+    await page.keyboard.press('Control+z');
+    await idle();
+    await expect(a).toHaveCSS('translate', '1px');
+    await page.keyboard.press('ArrowRight');
+    await idle();
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [{
+      id: group.id, targets: [{ testid: 'agent-save' }, { testid: 'agent-delete' }],
+      changes: [{ target: 0, before: 'none', after: '2px 0px' }, { target: 1, before: 'none', after: '1px 0px' }],
+    }] });
   });
 });
 

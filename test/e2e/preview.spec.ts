@@ -629,7 +629,7 @@ test('replacement keeps pin, outline and note_dom together until the picked ID d
   });
 });
 
-test('nudge and drag each record one edit on a transitioning button', async ({ page }) => {
+test('nudge and drag combine into one edit on a transitioning button', async ({ page }) => {
   await withClient(async client => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
     await openEdit(page, (opened.structuredContent as { url: string }).url);
@@ -641,9 +641,9 @@ test('nudge and drag each record one edit on a transitioning button', async ({ p
     await expect(button).toHaveCSS('translate', '1px', { timeout: 1500 });
     await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 1' })).toBeVisible();
     const move = await recorded(page, () => gesture(page, [x + 25, y + 12], [x + 65, y + 12]));
-    expect(move.changes).toEqual([{ target: 0, property: 'translate', before: '1px', after: '41px 0px' }]);
+    expect(move.changes).toEqual([{ target: 0, property: 'translate', before: 'none', after: '41px 0px' }]);
     expect((await button.boundingBox())!.x - x).toBeCloseTo(41);
-    await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 2' })).toBeVisible();
+    await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 1' })).toBeVisible();
   });
 });
 

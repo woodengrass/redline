@@ -288,7 +288,8 @@ test('React live edits survive refresh and reload, reach one batch and give way 
     expect(move.changes).toEqual([{ target: 0, property: 'translate', before: 'none', after: '20px 5px' }]);
     await expect(heading).toHaveCSS('translate', '20px 5px');
     const nudge = await recorded(page, () => page.keyboard.press('ArrowDown'));
-    expect(nudge.changes).toEqual([{ target: 0, property: 'translate', before: '20px 5px', after: '20px 6px' }]);
+    expect(nudge.id).toBe(move.id);
+    expect(nudge.changes).toEqual([{ target: 0, property: 'translate', before: 'none', after: '20px 6px' }]);
     await expect(heading).toHaveCSS('translate', '20px 6px');
     const handle = (await page.getByTitle('Drag to resize').boundingBox())!;
     const old = (await heading.boundingBox())!;
@@ -339,7 +340,7 @@ test('React live edits survive refresh and reload, reach one batch and give way 
       const annotation = await recorded(page, () => instruction.press('Enter'));
       await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
       const batch = (await waiting).structuredContent as { id: string; notes: typeof text[] };
-      expect(batch.notes.map(n => [n.id, n.changes])).toEqual([background, colour, move, nudge, resize, text, reorder, deletion, annotation].map(n => [n.id, n.changes]));
+      expect(batch.notes.map(n => [n.id, n.changes])).toEqual([background, colour, nudge, resize, text, reorder, deletion, annotation].map(n => [n.id, n.changes]));
       expect(batch.notes.at(-1)).toMatchObject({ body: 'Align with this point', regions: [[760, 300, 0, 0]] });
       expect(text.changes).toEqual([{ target: 0, property: 'text', before: 'Static heading', after: 'Preview' }]);
       expect(reorder.changes).toEqual([{ target: 0, property: 'siblingIndex', before: '0', after: '2' }]);

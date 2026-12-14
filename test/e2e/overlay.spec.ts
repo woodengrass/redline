@@ -110,8 +110,7 @@ test('held arrows preview each repeat and a second gesture survives an in-flight
   } finally { release(); }
   const notes = async () => (await (await page.request.get(f.url + '/__redline/notes')).json()).notes;
   await expect.poll(notes).toMatchObject([
-    { changes: [{ before: 'none', after: '3px 0px' }], screenshot: expect.any(String) },
-    { changes: [{ before: '3px', after: '3px 10px' }], screenshot: expect.any(String) },
+    { changes: [{ before: 'none', after: '3px 10px' }], screenshot: expect.any(String) },
   ]);
 });
 
@@ -126,13 +125,13 @@ test('each queued nudge captures its own position while the first note POST is h
   });
   await page.keyboard.press('e');
   await mouseAt(page, marker);
-  const isSave = (r: { method(): string; url(): string }) => r.method() === 'POST' && r.url().endsWith('/__redline/notes');
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   const saves: { note: { changes: { after: string }[] }; screenshot: string }[] = [];
-  await page.route('**/__redline/notes', async route => {
-    if (isSave(route.request())) {
-      saves.push(route.request().postDataJSON());
+  await page.route('**/__redline/{notes,edits}', async route => {
+    if (route.request().method() === 'POST') {
+      const { note, after, screenshot } = route.request().postDataJSON();
+      saves.push({ note: note ?? after[0], screenshot });
       if (saves.length === 1) await held;
     }
     await route.continue();
