@@ -93,10 +93,11 @@ test('instruction-only revision keeps individual nudge undo steps', async ({ pag
     await recorded(page, () => page.keyboard.press('ArrowRight'));
     await recorded(page, () => page.keyboard.press('ArrowRight'));
     await rewrite(page, move.id, 'Keep the gap');
-    await ui(page, '.edit-surface').press('Meta+z');
+    await recorded(page, () => ui(page, '.edit-surface').press('Meta+z'));
     await expect(target(page)).toHaveCSS('translate', '2px', { timeout: 1500 });
-    await page.keyboard.press('Meta+z');
+    const earlier = await recorded(page, () => page.keyboard.press('Meta+z'));
     await expect(target(page)).toHaveCSS('translate', '1px');
+    expect(earlier.body).toBe('Keep the gap');
   });
 });
 
