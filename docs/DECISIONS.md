@@ -172,6 +172,7 @@ Check positive, enclosed HTML boxes in document order. Require CSS visibility an
 `editHistory` owns live edit creation and adjustment. A gesture updates the pending change for the same pick or proven live element and property, even across unrelated edits. Keep the original before, latest after and note identity. Drop reverted changes, compact targets and preserve discussion. When moving a sibling again, use the preview’s relative order to express the resulting group together; individually overwriting a position earlier in the stack can produce the wrong order.
 
 Keep reversible instructions by app and page in the tab, outside Markdown and MCP. Include pencil value changes. Check saved revisions before replay; when history is unavailable, undo a saved edit as one step. D86 still captures each queued position; the latest image belongs to the combined note.
+Keep sibling moves in order instead of collapsing a group with a custom instruction. A caption-only revision relinks matching history snapshots without adding a gesture. A discussed revert leaves a completed comment in history; Undo checks its revision and restores the edit in place.
 
 The overlay sends all affected edits in one page update. The store checks observed revisions under the write lock and rejects changes to queued, active, finished or done edits. The submitting tab reserves the submitted IDs from the click through the status refresh. Subsequent gestures start another instruction; explicit pencil revisions still use D92. Types exclude live edits from ordinary draft creation. Ast-grep reserves `createEdit` and `updateEdits` for transport and the history owner.
 
@@ -179,7 +180,7 @@ The overlay sends all affected edits in one page update. The store checks observ
 
 Extend D98: accept enclosed text ranges in exposed rows and controls. Keep viewport boxes for one drag, invalidating on scroll. Use the same candidate calculation for outlines and release. A marquee returns to Select; an empty box becomes a region only on request. Only Point adds a point. Blank Select clears element picks without discarding annotation history.
 
-Commit even small nonzero move previews. Double-click narrows to the hit element before creating the text preview; replacing several targets requires the explicit action. Resize uses the held-arrow queue when the handle has focus. Round the visible size for display only.
+Commit even small nonzero move previews. Double-click narrows to the hit element before creating the text preview; replacing several targets requires the explicit action. Click or tab to focus the resize handle for held arrows; a drag returns focus to the canvas. Round the visible size for display only.
 
 Reorder requires one parent for the entire selection. Show the insertion edge and destination label without mutating app order during drag. Use the same sibling insertion for gaps, direct drops, arrows and earlier/later actions. Preserve direct drops past a sibling in the direction of travel.
 
@@ -195,4 +196,4 @@ Save structured drawings with optional ink colour `c` alongside sketch assets. R
 
 ## D103 — Keep the selection visible during colour adjustment (2026-12-15)
 
-Extend D87 to reserve room from the actual input anchors, preferring a free side. The browser controls the final popup position. Keep D84 for the full picker. Offer up to three direct choices per property from the last two accepted colours in this tab for this app and a bounded sample of page text and background colours. A shortcut commits through D99 without opening the picker.
+Extend D87 to reserve both vertical and horizontal alignments from the actual input anchors, preferring a free side. The browser controls the final popup position. When space runs out, sample the first potentially obscured target’s text and colours while adjusting. Keep D84 for the full picker. Offer up to three direct choices per property from the last two accepted colours in this tab for this app and a bounded sample of page text and background colours. A shortcut commits through D99 without opening the picker.

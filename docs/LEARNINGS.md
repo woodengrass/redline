@@ -177,13 +177,13 @@ Lines 6 and 7 have client rectangles inside Actions even though Logs stops paint
 
 After drag, resize and three nudges the first Move could say 65px while the last still forced 18px. Combine by bound element and property when saving, not just in the panel or at submission. `notes.spec.ts` checks the revised live position, per-gesture undo/redo after reload, target compaction, batch values and the next edit after Submit. A gesture can start before Submit’s status refresh; without reserving those IDs the server correctly rejected a colour adjustment with 409.
 
-`preview.spec.ts` moves Second, First, then Second again. Editing the first index in isolation let First’s later move win. Save the final group and keep the prior instructions for Undo. The separate app-append case still checks ownership of moved siblings.
+`preview.spec.ts` moves Second, First, then Second again. Editing the first index in isolation let First’s later move win. Save the final group and keep the prior instructions for Undo. The separate app-append case still checks ownership of moved siblings. `notes.spec.ts` checks the exception: combining into the first note lost a sibling’s revised instruction. It also checks that caption changes and completed discussion comments don’t invalidate the latest gesture and send Undo to an older edit.
 
 ## L91 — The canvas receives events for many different targets (2026-12-15)
 
 A row’s text is much narrower than its block. Measure a text range and hit-test there, still skipping covered rows. Reuse viewport boxes during a marquee. The canvas also intercepts wheel events, so resolve the scrolling ancestor below it. Filtering a mixed selection by the drop parent silently moved just one group; validate the whole group first. `notes.spec.ts` covers the word box, gap preview, nested scrolling and mixed selection.
 
-Double-click previously used the first pick for the field and all picks for changes. A blank click appended a point. A small move preview fell below the release threshold. The canvas gesture cases check the actual text preview and batch, deselection and final position. They also check arrow-only labels and compare rounded resize output to fractional MCP values.
+Double-click previously used the first pick for the field and all picks for changes. A blank click appended a point. A small move preview fell below the release threshold. The canvas gesture cases check the actual text preview and batch, deselection and final position. They also check arrow-only labels and compare rounded resize output to fractional MCP values. Pointer capture sends the handle release to the canvas: `notes.spec.ts` clicks before resizing rather than assuming keyboard focus.
 
 The taller menu over a wide heading covered Delete. Control-click then lost focus and the app saw Control keyup. Prefer a free side beside wide picks when the menu cannot fit above. `overlay.spec.ts` checks both the compound targets and app event isolation.
 
@@ -194,6 +194,7 @@ Place the canvas before pins. Pointer capture keeps a drag crossing one on the c
 ## L93 — A drawing is work before it has a caption (2026-12-15)
 
 Checking only instruction text let Submit deliver other notes while leaving the arrow behind. Check marks too, both in the active editor and in saved selections. The old sketch shortcut filter rejected Meta before Undo and its viewport paths stayed fixed during page scroll. `notes.spec.ts` checks the blocked batch, Meta undo/redo, wheel displacement after Space, revised SVG and delivered coordinates for new and legacy sketches.
+Sketch replaces the active selection even on the same route. Deduplicate saved drafts by live editor ownership, not location. `notes.spec.ts` submits from Notes over Sketch and checks both suspended ink and revised text through delivery.
 
 ## L94 — A fitting menu can hide the work (2026-12-15)
-Explicit newlines missed soft wraps. Chrome’s picker opened below the input and obscured the button even though the menu cleared it. `overlay.spec.ts` checks actual textarea overflow, both popup anchors at 1150 and 390 px and one-click colour saves. Measure the mounted controls; rebuilding an open picker breaks L56.
+Explicit newlines missed soft wraps. `overlay.spec.ts` checks actual textarea overflow, both popup anchors at 1150 and 390 px and one-click colour saves. Chrome 159 opened a 234 × 252 panel above the phone button and heading, and left of the input’s right edge over Delete. `notes.spec.ts` checks both flips and a viewport-sized target’s live sample. Measure the mounted controls; rebuilding an open picker breaks L56.
