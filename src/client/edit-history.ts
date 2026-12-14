@@ -137,7 +137,8 @@ export function editHistory(ctx: Ctx, preview: ReturnType<typeof livePreview>) {
     for (let i = stack.length - 1; i >= 0; i--) {
       const step = stack[i];
       const from = forward ? step.before : step.after, to = forward ? step.after : step.before;
-      if (from.every(n => current.get(n.id)?.revision === n.revision) &&
+      if (from.every(n => n.type === 'comment' ? notes.some(other =>
+        other.id === n.id && other.done && other.revision === n.revision) : current.get(n.id)?.revision === n.revision) &&
           to.every(n => from.some(other => other.id === n.id) || !notes.some(other => other.id === n.id)))
         return { step, index: i };
     }
@@ -153,7 +154,7 @@ export function editHistory(ctx: Ctx, preview: ReturnType<typeof livePreview>) {
     const { step, index } = action, page = ctx.page;
     const from = forward ? step.before : step.after, to = forward ? step.after : step.before;
     const screenshot = to.length && !retries.has(to[0]) ? (await preview.captureAt({ kind: 'history', from, to })).data : undefined;
-    const saved = await write(from, to, screenshot, true);
+    const saved = await write(from, to.filter(n => n.type === 'edit'), screenshot, true);
     // Undo/redo keeps the current caption, including on earlier positions.
     for (const note of saved) {
       const previous = to.find(n => n.id === note.id);

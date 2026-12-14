@@ -323,8 +323,15 @@ export function createStore(opts: StoreOptions) {
         const touched = new Map<string, Note>();
         for (const { id, revision } of before) {
           const n = notes.find(n => n.id === id);
-          if (!n || n.type !== 'edit' || n.done || n.previewFinished || revision !== revisionOf(n) ||
+          if (!n || n.previewFinished || revision !== revisionOf(n) ||
               submitted().includes(id) || touched.has(id)) throw new RevisionConflict();
+          if (n.type !== 'edit' || n.done) {
+            // Undo can revive the exact discussion left by discardEdit, not
+            // reopen a completed edit or retarget a completed conversation.
+            const restore = after.find(edit => edit.id === id);
+            if (n.type !== 'comment' || !n.done || !(n.reply || n.messages?.length) || !restore ||
+                revisionOf({ ...restore, type: 'comment', changes: undefined }) !== revision) throw new RevisionConflict();
+          }
           touched.set(id, n);
         }
         const next = new Map<string, Note>();
@@ -337,12 +344,15 @@ export function createStore(opts: StoreOptions) {
             n = { id, type: 'edit', body, url, title, page, app: app || undefined, at: stamp(), done: false, reply: '' };
             notes.push(n);
           }
-          Object.assign(n, { changes, targets, viewport, scroll });
+          Object.assign(n, { type: 'edit', done: false, changes, targets, viewport, scroll });
           normalizeEdit(n);
           next.set(id, n);
         }
         for (const n of next.values()) await saveScreenshot(n, screenshot, true);
-        for (const [id, n] of touched) if (!next.has(id)) await discardEdit(n, notes);
+        for (const [id, n] of touched) if (!next.has(id)) {
+          await discardEdit(n, notes);
+          if (n.type === 'comment') next.set(id, n);
+        }
         await writeFile(file, notes);
         await writeIndex();
         return [...next.values()].map(n => stored(n, file));
