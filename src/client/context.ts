@@ -108,6 +108,7 @@ export interface UiParts {
   /** The gate or a toast next to a moved toolbar; the stylesheet's place otherwise. */
   placeNearBar(node: HTMLElement): void;
   /* pins.ts */
+  previewMarks(note?: Note): void;
   renderPins(mode?: 'refresh' | 'scroll' | 'layout'): boolean;
   targetOf(n: Note): Element | null;
   /* panel.ts */

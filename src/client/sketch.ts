@@ -3,6 +3,12 @@
 // also records scroll + viewport so the drawing can be placed on the page.
 
 import type { Drawing } from '../shared/types.ts';
+import type { Mark } from './marks.ts';
+export function shape(mark: Mark): Shape {
+  if (!Array.isArray(mark)) return mark;
+  const [x1, y1, w, h] = mark;
+  return { t: 'rect', x1, y1, x2: x1 + Math.max(4, w), y2: y1 + Math.max(4, h) };
+}
 export type Shape = Drawing & { c?: string };
 
 export type Tool = 'rect' | 'arrow' | 'pen' | 'text';

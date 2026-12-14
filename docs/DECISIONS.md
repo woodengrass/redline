@@ -182,3 +182,7 @@ Extend D98: accept enclosed text ranges in exposed rows and controls. Keep viewp
 Commit even small nonzero move previews. Double-click narrows to the hit element before creating the text preview; replacing several targets requires the explicit action. Resize uses the held-arrow queue when the handle has focus. Round the visible size for display only.
 
 Reorder requires one parent for the entire selection. Show the insertion edge and destination label without mutating app order during drag. Use the same sibling insertion for gaps, direct drops, arrows and earlier/later actions. Preserve direct drops past a sibling in the direction of travel.
+
+## D101 — Select the ink, replace one mark (2026-12-15)
+
+Use document-space mark bounds when there is no element to pin. Render the complete note on hover and keep the selected preview while Notes is open. Hit-test strokes and labels on click, leaving the canvas in charge of drags. Redraw replaces the mark in place as one D97 step; no vector handles.

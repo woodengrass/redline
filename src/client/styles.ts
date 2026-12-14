@@ -22,7 +22,9 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .edit-surface, .edit-outlines { position:fixed; inset:0; }
 .edit-surface { pointer-events:auto; touch-action:none; cursor:crosshair; outline:none; }
 .edit-outlines, .edit-outlines svg { width:100%; height:100%; pointer-events:none; fill:none; }
-.edit-outlines svg { stroke-linejoin:round; stroke-linecap:round; }
+.edit-outlines svg, .note-marks { stroke-linejoin:round; stroke-linecap:round; }
+.note-marks { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; fill:none; }
+.selected-mark { filter:drop-shadow(0 0 4px var(--ink)); }
 .gesture-feedback { position:fixed; background:var(--bg); color:var(--fg); border-radius:5px; padding:4px 8px; z-index:1; }
 button.gesture-feedback { pointer-events:auto; }
 .insertion-line { position:fixed; background:var(--ink-on-white); box-shadow:0 0 0 1px white; }

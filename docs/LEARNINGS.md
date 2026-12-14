@@ -186,3 +186,7 @@ A row’s text is much narrower than its block. Measure a text range and hit-tes
 Double-click previously used the first pick for the field and all picks for changes. A blank click appended a point. A small move preview fell below the release threshold. The canvas gesture cases check the actual text preview and batch, deselection and final position. They also check arrow-only labels and compare rounded resize output to fractional MCP values.
 
 The taller menu over a wide heading covered Delete. Control-click then lost focus and the app saw Control keyup. Prefer a free side beside wide picks when the menu cannot fit above. `overlay.spec.ts` checks both the compound targets and app event isolation.
+
+## L92 — A visible pin can still be under the canvas (2026-12-15)
+
+Place the canvas before pins. Pointer capture keeps a drag crossing one on the canvas. The previous target-only filter discarded even a complete region and arrow. `notes.spec.ts` opens that pin in Edit, checks both paths, replaces the arrow, undoes and redoes it and checks the delivered batch.

@@ -9,6 +9,7 @@ import { startTabCapture, stopTabCapture } from './capture.ts';
 import { deferredView, esc, h, inFrame, instructionField } from './dom.ts';
 import { movementDistance, movementPixels, sizeSummary, translateTo } from './geometry.ts';
 import { markName } from './marks.ts';
+import { markBounds } from './pins.ts';
 import type { Ctx, Part } from './context.ts';
 import type { StoredNote } from '../shared/types.ts';
 
@@ -109,7 +110,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
   })));
 
   function togglePanel(v = !state.panel) {
-    if (!v) closeZoom();
+    if (!v) { closeZoom(); ctx.focusId = null; }
     state.panel = v; if (v) state.open = true; ctx.persist(); ctx.renderAll();
   }
 
@@ -125,12 +126,14 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       return;
     }
     const target = ctx.targetOf(n);
-    const region = !target && n.regions?.[0];
+    const region = markBounds(n);
     if (region) {
+      ctx.focusId = n.id;
+      ctx.previewMarks(n);
       const [x, y, width, height] = region;
       window.scrollTo({ left: Math.max(0, x - (innerWidth - width) / 2), top: Math.max(0, y - (innerHeight - height) / 2), behavior: 'instant' });
       ctx.hideHl();
-      Object.assign(el.hl.style, { display: '', left: `${x - scrollX}px`, top: `${y - scrollY}px`,
+      if (n.regions?.length === 1 && !n.drawings?.length) Object.assign(el.hl.style, { display: '', left: `${x - scrollX}px`, top: `${y - scrollY}px`,
         width: `${Math.max(8, width)}px`, height: `${Math.max(8, height)}px` });
       el.hl.className = 'hl';
       clearTimeout(highlightTimer);
@@ -196,7 +199,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       h('span', { class: 'loc', title: tg?.selector ?? '' }, `${TYPE_ICON[n.type]}  ${loc}`),
       h('span', { class: 'acts' },
         here && n.type === 'comment' ? action('Edit selection and drawings', '⌖', () => ctx.editSelection(n)) : null,
-        !here || !n.done && ((!n.whole && tg) || n.regions?.length)
+        !here || !n.done && ((!n.whole && tg) || n.regions?.length || n.drawings?.length)
           ? action(here ? t('showOnPage') : t('openPage'), here ? '◎' : '↗', () => goTo(n, here)) : null,
         action(n.done ? t('reopen') : t('markDone'), n.done ? '↺' : '✓', () => {
           void ctx.notes.setDone(n, !n.done);
@@ -272,7 +275,14 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
     );
     if (editor?.saving) for (const button of c.querySelectorAll<HTMLButtonElement>('.acts button')) button.disabled = true;
     c.addEventListener('mouseenter', () => { const target = here && !n.done ? ctx.targetOf(n) : null; if (target && !ctx.draft) ctx.showHl(target, null); });
-    c.addEventListener('mouseleave', () => { if (!ctx.draft) ctx.hideHl(); });
+    c.addEventListener('mouseenter', () => { if (here) ctx.previewMarks(n); });
+    c.addEventListener('mouseleave', () => { ctx.previewMarks(); if (!ctx.draft) ctx.hideHl(); });
+    c.addEventListener('click', e => {
+      if (!here || n.done || (e.target as Element).closest('button,input,textarea')) return;
+      ctx.focusId = n.id;
+      panel.querySelector('.card.focus')?.classList.remove('focus');
+      c.classList.add('focus'); ctx.previewMarks(n);
+    });
     return c;
   }
 
