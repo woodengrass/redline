@@ -38,7 +38,7 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Transparent, translucent and mixed colour swatches | `test/e2e/overlay.spec.ts` |
 | Keyboard repeats preview and save on release; queued gestures retain their own positions in screenshots | `test/e2e/overlay.spec.ts` |
 | Pending adjustments merge by bound element and property, including across resize, re-picks and multi-selection. Undo steps through gestures and pencil values after reload. Repeated sibling moves preserve stacked Undo. Queued and delivered edits stay separate from new gestures. | `test/e2e/notes.spec.ts`, `overlay.spec.ts`, `preview.spec.ts`, `review.spec.ts` |
-| Draggable contextual tool menu stays in view and leaves the larger resize hit target reachable | `test/e2e/overlay.spec.ts` |
+| Draggable menu leaves the resize handle reachable, fits wrapped instructions and reserves room for native colour controls on desktop and at 390 px. Page and recent swatches save directly through edit history. | `test/e2e/overlay.spec.ts` |
 | Pending Next.js edits replay after React hydration | Delayed React hydration in `test/e2e/review.spec.ts`; Chrome 158 on a Next.js 16 dev site |
 | Closed overlays skip outline observation and fast refresh on pages without pins; SPA navigation and HMR still update pins and pending previews | `test/e2e/review.spec.ts` |
 | DOM screenshots load the renderer on demand and preserve inline SVG backgrounds without requesting their internal fragments; tab capture skips that renderer | `test/e2e/capture.spec.ts` |

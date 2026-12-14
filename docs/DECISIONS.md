@@ -192,3 +192,7 @@ Use document-space mark bounds when there is no element to pin. Render the compl
 Keep S as the quick sketch entry with Done, optional capture and a containing-element hint. Use Edit’s document coordinates, palette, gestures and D97 history for both. Retain D93’s live protection through the sketch caption. In either mode a drawing is enough to save without prose, but Submit blocks on unsaved ink, including on another route. Bare element picks still need instructions.
 
 Save structured drawings with optional ink colour `c` alongside sketch assets. Reopen them in the selection editor and regenerate the SVG on revision. Read older Redline SVG ink paths and labels with the saved scroll offset; materialize those marks in Markdown only on revision. Never inject an asset as live markup.
+
+## D103 — Keep the selection visible during colour adjustment (2026-12-15)
+
+Extend D87 to reserve room from the actual input anchors, preferring a free side. The browser controls the final popup position. Keep D84 for the full picker. Offer up to three direct choices per property from the last two accepted colours in this tab for this app and a bounded sample of page text and background colours. A shortcut commits through D99 without opening the picker.

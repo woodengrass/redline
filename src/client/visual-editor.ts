@@ -261,6 +261,23 @@ export function visualEditor(ctx: Ctx) {
     return alpha < 1 ? { kind: 'actual', hex, status: `${Math.round(alpha * 100)}% opacity`, value } : { kind: 'actual', hex };
   }
 
+  function suggestedColours() {
+    const colours = new Set<string>();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+    for (let i = 0; i < 40 && colours.size < 6; i++) {
+      const el = walker.currentNode as Element;
+      if (el !== ctx.host) {
+        const style = getComputedStyle(el);
+        for (const value of [style.color, style.backgroundColor]) {
+          const sample = swatch([value]);
+          if (sample.kind === 'actual' && sample.hex && !sample.status) colours.add(sample.hex);
+        }
+      }
+      if (!walker.nextNode()) break;
+    }
+    return [...new Set([...draftStore.recentColours, ...colours])];
+  }
+
   function draw(temporary?: Rect | Drawing, candidates: HTMLElement[] = []) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('width', String(innerWidth)); svg.setAttribute('height', String(innerHeight));
@@ -332,7 +349,7 @@ export function visualEditor(ctx: Ctx) {
     const bar = ctx.el.bar.getBoundingClientRect(), panel = ctx.el.panel.getBoundingClientRect();
     menu.style.maxWidth = `${view.width - 2 * edge}px`;
     menu.style.maxHeight = `${view.height - 2 * edge}px`;
-    const { width: w, height: h } = menu.getBoundingClientRect();
+    const { width: w, height: h, left: menuLeft, top: menuTop } = menu.getBoundingClientRect();
     const keepOnScreen = ([x, y]: Point): Point => [
       clamp(x, view.left + edge, view.right - w - edge),
       clamp(y, view.top + edge, view.bottom - h - edge),
@@ -356,15 +373,35 @@ export function visualEditor(ctx: Ctx) {
         Math.min(view.bottom, Math.max(...visible.map(r => r.bottom))) - top);
       const x = selected.left + Math.max(0, (selected.width - w) / 2);
       const [above, below, right, leftSide] = adjacent(selected, x);
-      right[0] = Math.max(right[0], handle.getBoundingClientRect().right + edge);
+      const avoid = [...obstacles, selected];
+      const resize = handle.getBoundingClientRect();
+      right[0] = Math.max(right[0], resize.right + edge);
+      below[1] = Math.max(below[1], resize.bottom + edge);
       const slots = selected.width > w ? [above, right, leftSide, below] : [above, below, right, leftSide];
-      context = slots.map(keepOnScreen).find(pos => clear(pos, [...obstacles, selected]));
+      const anchors = [...controls.querySelectorAll('input')].map(input => input.getBoundingClientRect());
+      if (anchors.length) {
+        // Chrome opens down from each input and may flip up. Leave space for
+        // either direction beside the pick, then try below or well above it.
+        const reach = Math.max(...anchors.map(r => r.left - menuLeft)) + 240;
+        const drop = Math.max(...anchors.map(r => r.bottom - menuTop)) + 260;
+        const aligned = Math.min(x, view.right - reach - edge);
+        const preferred: Point[] = [
+          [right[0], above[1]], right, [selected.left - Math.max(w, reach) - gap, leftSide[1]],
+          [aligned, below[1]], [aligned, selected.top - drop - gap],
+        ];
+        context = preferred.map(keepOnScreen).find(([x, y]) => clear([x, y], avoid) &&
+          x + reach <= view.right && (x >= selected.right || x + reach <= selected.left ||
+            y + drop <= selected.top || y >= selected.bottom && y + drop <= view.bottom));
+        context ??= [below, above].map(keepOnScreen).find(pos => clear(pos, avoid));
+      }
+      context ??= slots.map(keepOnScreen).find(pos => clear(pos, avoid));
     }
     const manual = selection.menuPosition && keepOnScreen(selection.menuPosition);
     const dock = [...adjacent(bar), [panel.left - w - gap, bar.top - h - gap],
       [view.left + edge, bar.top - h - gap], [view.left + edge, view.top + edge]] as Point[];
     const [x, y] = (manual && clear(manual, obstacles) ? manual : undefined)
-      ?? context ?? dock.map(keepOnScreen).find(pos => clear(pos, obstacles)) ?? keepOnScreen(dock[0]);
+      ?? context ?? dock.map(keepOnScreen).find(pos => clear(pos, [...obstacles, ...visible]))
+      ?? dock.map(keepOnScreen).find(pos => clear(pos, obstacles)) ?? keepOnScreen(dock[0]);
     menu.style.left = `${x}px`; menu.style.top = `${y}px`;
   }
   if (grip) grip.onpointerdown = e => {
@@ -440,6 +477,7 @@ export function visualEditor(ctx: Ctx) {
       if (selected.length > 1) actions.append(btn(`Replace text on ${selected.length} items`, () => startText(false)),
         h('small', {}, `Resize affects all ${selected.length}`));
       if (picker.value === 'Select') actions.append(h('small', {}, 'Drag to move · Arrows to nudge'));
+      const suggestions = suggestedColours();
       for (const [name, property] of [['Text colour', 'color'], ['Background', 'background-color']] as const) {
         const state = swatch(selected.map(el => currentValue(el, property)));
         const { status } = state;
@@ -455,7 +493,16 @@ export function visualEditor(ctx: Ctx) {
         };
         const chip = status ? h('span', { class: 'edit-colour-chip' }, input,
           h('span', { style: value ? `background-color:${value}` : undefined })) : input;
-        controls.append(h('label', { class: 'edit-colour' }, chip, h('span', {}, name, status && h('small', {}, status))));
+        const group = h('div', { class: 'edit-colour' },
+          h('label', {}, chip, h('span', {}, name, status && h('small', {}, status))));
+        for (const choice of suggestions.filter(c => status || c !== hex).slice(0, 3)) {
+          const title = `Apply ${choice} to ${property === 'color' ? 'text' : 'background'}`;
+          const button = h('button', { class: 'quick-colour', title, disabled: saving,
+            onclick: () => void edit(name, changes(property, () => choice)) });
+          button.style.backgroundColor = choice;
+          group.append(button);
+        }
+        controls.append(group);
       }
     }
     const step = selection.marks.undo.at(-1);
@@ -474,11 +521,11 @@ export function visualEditor(ctx: Ctx) {
     } else if (redraw !== undefined) actions.append(`Redraw ${picker.value} on the page`);
     if (action) {
       undoButton.textContent = `Undo ${action}`;
-      controls.append(undoButton);
+      actions.append(undoButton);
     }
     if (showInstruction || selection.marks.undo.length || selection.marks.redo.length) {
       clearButton.textContent = selection.id ? 'Cancel' : 'Clear';
-      controls.append(clearButton);
+      (showInstruction ? noteRow : controls).append(clearButton);
     }
     fitInstruction();
     draw(); place(); persist();
@@ -545,7 +592,7 @@ export function visualEditor(ctx: Ctx) {
       target: selection.targets[0], targets: [...selection.targets] };
   }
   function disableColours(disabled: boolean) {
-    for (const input of controls.querySelectorAll('input')) input.disabled = disabled;
+    for (const input of controls.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input,button')) input.disabled = disabled;
   }
   function startSave() {
     saving = true; ctx.busy = true; layer.setAttribute('aria-busy', 'true');
@@ -564,8 +611,11 @@ export function visualEditor(ctx: Ctx) {
       if (n.changes && !queuedScreenshot) preview.pending(n);
       const screenshot = queuedScreenshot ?? preview.captureAt({ kind: 'current',
         sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined }).then(result => result.data);
-      if (n.type === 'edit') await edits.commit(n, screenshot);
-      else await ctx.transport.create({ note: { ...n, type: n.type }, screenshot: await screenshot });
+      if (n.type === 'edit') {
+        await edits.commit(n, screenshot);
+        const change = n.changes?.[0];
+        if (change?.property === 'color' || change?.property === 'background-color') draftStore.rememberColour(change.after);
+      } else await ctx.transport.create({ note: { ...n, type: n.type }, screenshot: await screenshot });
       await ctx.poll(true);
       return true;
     } catch (e) { await ctx.poll(true); ctx.toast((e as Error).message, true); return false; }
@@ -912,8 +962,10 @@ export function visualEditor(ctx: Ctx) {
     return tool === 'Pen' ? { t: 'pen', pts: points, ...palette.ink() }
       : { t: tool === 'Box' ? 'rect' : tool === 'Arrow' ? 'arrow' : 'line', x1, y1, x2, y2, ...palette.ink() };
   }
+  surface.onpointerleave = () => ctx.hideHl();
   surface.onpointermove = e => {
     if (!drag) {
+      if (colour) return;
       const el = hitAt(e.clientX, e.clientY);
       const moving = picker.value === 'Select' && !annotating() && el && nodes().find(node => node?.contains(el));
       surface.style.cursor = moving ? 'move' : '';

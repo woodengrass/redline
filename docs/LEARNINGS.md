@@ -194,3 +194,6 @@ Place the canvas before pins. Pointer capture keeps a drag crossing one on the c
 ## L93 — A drawing is work before it has a caption (2026-12-15)
 
 Checking only instruction text let Submit deliver other notes while leaving the arrow behind. Check marks too, both in the active editor and in saved selections. The old sketch shortcut filter rejected Meta before Undo and its viewport paths stayed fixed during page scroll. `notes.spec.ts` checks the blocked batch, Meta undo/redo, wheel displacement after Space, revised SVG and delivered coordinates for new and legacy sketches.
+
+## L94 — A fitting menu can hide the work (2026-12-15)
+Explicit newlines missed soft wraps. Chrome’s picker opened below the input and obscured the button even though the menu cleared it. `overlay.spec.ts` checks actual textarea overflow, both popup anchors at 1150 and 390 px and one-click colour saves. Measure the mounted controls; rebuilding an open picker breaks L56.

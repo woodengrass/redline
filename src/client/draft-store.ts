@@ -41,6 +41,8 @@ export function draftStore(ns: string, app: string) {
   const selections = new Map<string, SavedSelection>();
   const history = new Map<string, EditStep[]>();
   const historyKey = (page: string) => `${ns}:edits:${app}:${page}`;
+  const coloursKey = `${ns}:colours:${app}`;
+  const recentColours = read<string[]>(coloursKey) ?? [];
   const replies = new Map<string, string>();
   try {
     for (const [id, body] of read<[string, string][]>(repliesKey) ?? []) replies.set(id, body);
@@ -70,6 +72,12 @@ export function draftStore(ns: string, app: string) {
   const saveReplies = () => write(repliesKey, [...replies]);
   const replyKey = (note: StoredNote) => (note.app ?? '') === app ? note.id : `${note.app ?? ''}:${note.id}`;
   return {
+    recentColours,
+    rememberColour(hex: string) {
+      recentColours.splice(0, recentColours.length, ...new Set([hex, ...recentColours]));
+      recentColours.splice(2);
+      write(coloursKey, recentColours);
+    },
     editSteps(page: string) {
       if (!history.has(page)) history.set(page, read<EditStep[]>(historyKey(page)) ?? []);
       return history.get(page)!;

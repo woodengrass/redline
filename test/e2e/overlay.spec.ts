@@ -87,12 +87,14 @@ test('the contextual menu stays within the viewport and leaves the resize handle
 
 test('a shared instruction grows for wrapped words, scrolls for long text and saves on Enter', async ({ page }) => {
   await openOverlay(page, f);
-  await page.keyboard.press('e');
+  await ui(page, '.bar').getByRole('button', { name: /^Edit/ }).click();
   await mouseAt(page, page.getByTestId('agent-save'));
   await page.keyboard.down('Shift'); await mouseAt(page, page.getByText('Publish', { exact: true })); await page.keyboard.up('Shift');
   const field = page.getByLabel('Instruction', { exact: true });
   const sentence = 'Give both buttons the same padding and align their labels.';
+  await field.click();
   await field.pressSequentially(sentence);
+  await expect(field).toHaveValue(sentence);
   const overflow = () => field.evaluate(el => el.scrollHeight - el.clientHeight);
   expect(await overflow()).toBeLessThanOrEqual(1);
   await field.fill(sentence.repeat(8));
@@ -106,7 +108,7 @@ test('a shared instruction grows for wrapped words, scrolls for long text and sa
 for (const width of [1150, 390]) test(`colour picker leaves the selection clear at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
   await openOverlay(page, f);
-  await page.keyboard.press('e');
+  await ui(page, '.bar').getByRole('button', { name: /^Edit/ }).click();
   const target = width === 390 ? page.locator('h2') : page.getByTestId('agent-save');
   await mouseAt(page, target);
   const box = (await target.boundingBox())!;
@@ -126,7 +128,7 @@ for (const width of [1150, 390]) test(`colour picker leaves the selection clear 
 
 test('a page colour shortcut saves one edit and a picker choice is available on the next target', async ({ page }) => {
   await openOverlay(page, f);
-  await page.keyboard.press('e');
+  await ui(page, '.bar').getByRole('button', { name: /^Edit/ }).click();
   const target = page.getByTestId('agent-save');
   await mouseAt(page, target);
   const before = await target.evaluate(el => getComputedStyle(el).color);
@@ -137,7 +139,11 @@ test('a page colour shortcut saves one edit and a picker choice is available on 
   expect(saved.changes).toEqual([{ target: 0, property: 'color', before, after: '#222222' }]);
   expect((await (await page.request.get(f.url + '/__redline/notes')).json()).notes).toHaveLength(1);
   await recorded(page, () => page.getByLabel('Background').fill('#123456'));
+  await page.getByRole('button', { name: 'Undo background' }).click();
+  await expect(target).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
   await mouseAt(page, page.getByTestId('agent-delete'));
+  await expect(ui(page, '.edit-menu')).toContainText('Remove: Delete');
   await expect(page.getByRole('button', { name: 'Apply #123456 to text' })).toBeVisible();
 });
 

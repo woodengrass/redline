@@ -33,7 +33,10 @@ button.gesture-feedback { pointer-events:auto; }
 .edit-workspace[aria-busy=true] .edit-surface { cursor:progress; }
 .edit-menu, .edit-text { pointer-events:auto; position:fixed; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px; }
 .edit-menu { width:max-content; max-width:calc(100vw - 12px); overflow:auto; box-shadow:0 3px 16px #0005; }
+.edit-menu .edit-row { max-width:354px; }
 .edit-row { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+.edit-row:has(textarea) { flex-wrap:nowrap; }
+.edit-menu .edit-row:has(textarea:not(:placeholder-shown)) { width:326px; max-width:100%; }
 .edit-row[hidden], .edit-menu [hidden], .edit-row:empty { display:none; }
 .edit-row + .edit-row:not(:empty) { margin-top:4px; }
 .edit-grip { flex:none; padding:0 3px; color:var(--fg-2); font-weight:bold; cursor:grab; touch-action:none; user-select:none; }
@@ -42,6 +45,13 @@ button.gesture-feedback { pointer-events:auto; }
 .edit-menu textarea { flex:1 1 210px; min-width:0; font:inherit; resize:none; max-height:calc(4lh + 6px); padding:2px; border:1px solid var(--line); }
 .edit-menu input[type=color] { width:25px; height:20px; vertical-align:middle; padding:0; }
 .edit-colour { display:inline-flex; align-items:center; gap:3px; font-size:11px; line-height:1.2; }
+.edit-colour label { display:inline-flex; align-items:center; gap:3px; cursor:pointer; }
+@media (max-width:500px) {
+  .edit-colour { flex-wrap:wrap; width:102px; }
+  .edit-colour label { width:100%; }
+}
+.quick-colour { width:20px; height:20px; padding:0; border-radius:4px; border:1px solid #ffffff55; }
+.quick-colour:hover, .quick-colour:focus-visible { outline:2px solid var(--fg); }
 .edit-colour small { display:block; color:var(--fg-2); }
 .edit-colour-chip { position:relative; flex:none; border-radius:3px; outline:1px solid var(--line);
   background:repeating-conic-gradient(#ddd 0% 25%, #888 0% 50%) 0 0 / 10px 10px; }
