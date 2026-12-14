@@ -99,7 +99,7 @@ export interface UiParts {
   showHl(el: Element, label: string | null, cls?: string): void;
   hideHl(): void;
   /* review.ts */
-  review: { toolbar: HTMLSpanElement; panelSubmit: HTMLButtonElement; renderScope(): void };
+  review: { toolbar: HTMLSpanElement; panelSubmit: HTMLButtonElement; close: HTMLButtonElement; renderScope(): void };
   /* drag.ts */
   placeLauncher(): void;
   placeBar(): void;

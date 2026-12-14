@@ -65,6 +65,7 @@ export const transport = {
   review: {
     status: () => api<{ state: string; message: string; queued: boolean; question: string; questionId?: string; revision: number }>('GET', '/review'),
     submit: () => api('POST', '/submit', {}),
+    close: () => api<{ origin: string }>('POST', '/close', {}),
     answer: (questionId: string, answer: string) => api('POST', '/answer', { questionId, answer }),
   },
   assetUrl: (rel: string) => `${API_BASE}/assets/${rel.split('/').pop()}`,

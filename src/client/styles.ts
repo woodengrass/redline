@@ -93,7 +93,12 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .bar-modes { min-width: 0; flex-wrap: wrap; }
 .bar-actions { min-width: 0; }
 .bar-actions > button { flex: none; }
-.bar .brand { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; font-weight: 650; letter-spacing: .01em; }
+.bar .brand { display: flex; align-items: center; padding: 6px; }
+.bar .brand + button { font-weight: 650; padding-left: 4px; }
+.end-review { pointer-events: auto; width: min(360px, 92vw); padding: 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.end-review::backdrop { background: #0006; }
+.end-review strong { font-size: 16px; }
+.end-review footer { display: flex; justify-content: end; gap: 8px; }
 .bar .brand svg { width: 15px; height: 15px; }
 .bar .sep { flex: none; width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 .bar button { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; color: var(--fg-2); }
@@ -290,8 +295,7 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 /* phones: fit everything inside the viewport */
 @media (max-width: 560px) {
   .bar { bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--lift, 0px)); }
-  .bar .brand span, .bar .brand + .sep { display: none; }
-  .bar .brand { padding: 0 6px; }
+  .bar .brand + button + .sep { display: none; }
   .bar kbd { display: none; }
   .bar button.back.named { padding: 6px 8px; }
   .bar button.back.named span:not(.arrow) { display: none; }   /* "← Agent" is ← on a phone; its label says where */

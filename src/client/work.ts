@@ -17,10 +17,10 @@ type Work = { reveal(): void } & (
   | { kind: 'colour' | 'nudge'; flush(): Promise<boolean> | undefined }
 );
 export type WorkKind = Work['kind'];
-type Transition = 'submit' | 'reload' | 'navigate' | 'openPage' | 'switchMode' | 'close';
+type Transition = 'submit' | 'reload' | 'navigate' | 'openPage' | 'switchMode' | 'close' | 'endReview';
 type Policy = 'allow' | 'flush' | 'stash' | 'block';
-const live = { submit: 'block', reload: 'block', navigate: 'allow', openPage: 'block', switchMode: 'block', close: 'block' } as const;
-const persisted = { submit: 'block', reload: 'block', navigate: 'stash', openPage: 'stash', switchMode: 'stash', close: 'stash' } as const;
+const live = { submit: 'block', reload: 'block', navigate: 'allow', openPage: 'block', switchMode: 'block', close: 'block', endReview: 'block' } as const;
+const persisted = { submit: 'block', reload: 'block', navigate: 'stash', openPage: 'stash', switchMode: 'stash', close: 'stash', endReview: 'block' } as const;
 const policies = {
   comment: { ...live, reload: 'stash' },
   text: live,
@@ -53,7 +53,7 @@ export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], 
   }
 
   function before(transition: Transition, retry?: () => void): boolean {
-    const work = current(transition === 'submit').filter(item =>
+    const work = current(transition === 'submit' || transition === 'endReview').filter(item =>
       transition !== 'submit' || !('note' in item) || (item.note.app ?? '') === app);
     const policy = (item: Work) => policies[item.kind][transition];
     // SPA navigation was already committed. Settle the old page before swapping selections.
@@ -67,6 +67,7 @@ export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], 
     }
     if (transition !== 'navigate' && busy()) {
       if (transition === 'submit') toast('Saving the current edit. Submit when it finishes.');
+      if (transition === 'endReview') toast('Saving the current edit. Close Redline when it finishes.');
       return false;
     }
     let discard: (() => void) | undefined;
@@ -78,7 +79,7 @@ export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], 
         discard = item.discard;
         continue;
       }
-      const action = transition === 'submit' ? 'submitting' : transition === 'close' ? 'closing Redline'
+      const action = transition === 'submit' ? 'submitting' : transition === 'close' || transition === 'endReview' ? 'closing Redline'
         : transition === 'switchMode' ? 'switching modes' : 'opening another page';
       toast(`Save or cancel your draft before ${action}.`, true);
       item.reveal();
@@ -104,6 +105,9 @@ export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], 
 
   return {
     before, navigate,
+    returnToApp(origin: string) {
+      location.replace(origin + location.pathname + location.search + location.hash);
+    },
     origin: (page: string) => ({ page, url: location.href, title: document.title }),
     track(source: () => Work[]) { sources.push(source); },
     openRevision(note: StoredNote, editor: 'pencil' | 'retarget') {

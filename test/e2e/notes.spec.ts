@@ -179,7 +179,7 @@ for (const kind of Object.keys(draftFields) as WorkKind[]) {
             await expect(page).toHaveURL(/\/$/);
           }
         } else {
-          await activate(transition === 'close' ? '.bar [aria-label="Close toolbar"]' : '.bar-modes button:first-of-type');
+          await activate(transition === 'close' ? '.bar [aria-label="Close toolbar"]' : '.bar-modes button[title^="Edit "]');
           if (selection || panel || flush) {
             if (transition === 'close') await ui(page, '.launcher').click();
             if (selection) await bar.getByRole('button', { name: /^Edit/ }).click();

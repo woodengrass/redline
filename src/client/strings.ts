@@ -1,7 +1,7 @@
 
 export const STRINGS = {
   // toolbar
-  brand: 'Redline',
+  closeReview: 'Close Redline',
   launcherTitle: 'Redline ({hotkey})',
   comment: 'Comment',
   commentHow: 'click an element. Alt+click picks its parent, Shift+click the whole page.',

@@ -93,7 +93,7 @@ export function installInput(ctx: Ctx) {
 
 function onKey(ctx: Ctx, e: KeyboardEvent) {
   const { state } = ctx;
-  if (e.defaultPrevented) return;
+  if (e.defaultPrevented || ctx.shadow.activeElement?.closest('.end-review')) return;
   if (e.key === 'Escape' && ctx.closeZoom()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (e.key === 'Escape' && closeOpenDisclosure(ctx.shadow, true)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (matchHotkey(e, ctx.config.hotkey)) { e.preventDefault(); e.stopImmediatePropagation(); ctx.setOpen(!state.open); return; }
