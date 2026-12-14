@@ -108,8 +108,25 @@ export function editHistory(ctx: Ctx, preview: ReturnType<typeof livePreview>) {
     record({ property: gesture.changes![0].property, before, after: saved });
   }
 
+  // A caption changes the revision but isn't a canvas gesture. Link only
+  // matching snapshots to the revision the store actually wrote.
+  function relink(original: StoredNote, saved: StoredNote) {
+    if (original.revision === saved.revision) return;
+    for (const step of [...past(original.page), ...future]) {
+      for (const side of [step.before, step.after]) {
+        const index = side.findIndex(n => n.id === original.id && n.revision === original.revision);
+        if (index >= 0) side[index] = saved;
+      }
+    }
+  }
+
   function editRevised(original: StoredNote, saved: StoredNote) {
-    if (!pending(original) || !original.changes || JSON.stringify(original.changes) === JSON.stringify(saved.changes)) return;
+    if (!pending(original) || !original.changes) return;
+    if (JSON.stringify(original.changes) === JSON.stringify(saved.changes)) {
+      relink(original, saved);
+      ctx.draftStore.saveSteps(original.page);
+      return;
+    }
     record({ property: original.changes[0].property, before: [original], after: [saved] });
   }
 
@@ -137,6 +154,11 @@ export function editHistory(ctx: Ctx, preview: ReturnType<typeof livePreview>) {
     const from = forward ? step.before : step.after, to = forward ? step.after : step.before;
     const screenshot = to.length && !retries.has(to[0]) ? (await preview.captureAt({ kind: 'history', from, to })).data : undefined;
     const saved = await write(from, to, screenshot, true);
+    // Undo/redo keeps the current caption, including on earlier positions.
+    for (const note of saved) {
+      const previous = to.find(n => n.id === note.id);
+      if (previous) relink(previous, note);
+    }
     if (forward) {
       future.splice(index);
       past(page).push({ ...step, after: saved });
