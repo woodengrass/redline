@@ -21,6 +21,92 @@ const target = (page: Page) => page.getByTestId('agent-save');
 const draft = (page: Page) => ui(page, '.pop textarea');
 const openNotes = (page: Page) => ui(page, '.bar').getByRole('button', { name: /^Notes/ }).click();
 
+test('a mark pin opens in Edit, shows the full note and lets me replace just the arrow', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('e');
+    const tool = page.getByLabel('Selection tool'), field = page.getByLabel('Instruction', { exact: true });
+    await tool.selectOption('Region'); await gesture(page, [80, 105], [340, 220]);
+    await tool.selectOption('Arrow'); await gesture(page, [560, 320], [260, 160]);
+    await field.fill('Align');
+    const saved = await recorded(page, () => field.press('Enter'));
+    const pin = page.getByRole('button', { name: 'Note 1', exact: true });
+    await expect(pin).toBeVisible();
+    const ink = ui(page, '.note-marks path[stroke-width="3"]');
+    await pin.hover();
+    await expect(ink).toHaveCount(2);
+    await pin.click();
+    await expect(ui(page, '.card.focus')).toContainText('Align');
+    await page.getByTitle('Show on page').click();
+    await page.mouse.move(10, 400);
+    await expect(ink.first()).toHaveAttribute('d', 'M80 105h260v115h-260Z');
+    await expect(ink.last()).toHaveAttribute('d', /^M560 320L260 160/);
+    await page.getByTitle('Edit selection and drawings').click();
+    await page.mouse.click(260, 160);
+    const menu = ui(page, '.edit-menu');
+    await menu.getByText('Redraw', { exact: true }).click();
+    await gesture(page, [550, 300], [210, 170]);
+    await page.keyboard.press('Meta+z');
+    await expect(ui(page, '.edit-outlines path').last()).toHaveAttribute('d', /^M560 320L260 160/);
+    await page.keyboard.press('Meta+Shift+z');
+    await menu.getByText('Update note').click();
+    await expect(field).toBeHidden();
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [{
+      id: saved.id, regions: [[80, 105, 260, 115]], drawings: [{ t: 'arrow', x2: 210, y2: 170 }],
+    }] });
+  });
+});
+
+test('Sketch history, page anchoring and pencil revision preserve the remaining coloured mark', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('s');
+    await page.keyboard.press('c');
+    await gesture(page, [130, 190], [310, 270]);
+    await page.keyboard.press('2'); await gesture(page, [490, 340], [240, 230]);
+    const ink = ui(page, '.rl-sketch path[stroke-width="3"]');
+    await page.keyboard.press('Meta+z');
+    await expect(ink).toHaveCount(1);
+    await page.keyboard.press('Meta+Shift+z');
+    await expect(ink).toHaveCount(2);
+    await page.keyboard.press('Space');
+    await page.mouse.wheel(0, 80);
+    await expect.poll(async () => (await ink.first().boundingBox())?.y).toBe(110);
+    await page.keyboard.press('Enter');
+    const saved = await recorded(page, () => draft(page).press('Control+Enter'));
+    await openNotes(page);
+    await notes(page).getByTitle('Edit', { exact: true }).click();
+    await page.mouse.click(240, 150);
+    await ui(page, '.edit-menu').getByText('Remove', { exact: true }).click();
+    await page.getByText('Update note', { exact: true }).click();
+    await expect(page.getByText('Update note', { exact: true })).toBeHidden();
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [{
+      id: saved.id, drawings: [{ t: 'rect', y1: 190, y2: 270, c: '#ffb020' }],
+    }] });
+    const svg = await page.request.get(new URL(`/__redline/assets/${saved.sketch!.split('/').pop()}`, page.url()).href);
+    expect(await svg.text()).not.toContain('M490 340');
+  });
+});
+
+test('Submit stops at an uncaptioned Edit arrow before delivering any notes', async ({ page }) => {
+  await review(page, async call => {
+    await comment(page, target(page), 'First');
+    await page.keyboard.press('e');
+    await page.getByLabel('Selection tool').selectOption('Arrow');
+    await gesture(page, [630, 435], [520, 370]);
+    const submit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
+    await submit.click();
+    await expect(ui(page, '.toast')).toContainText('Save or cancel your draft before submitting.');
+    const field = page.getByLabel('Instruction', { exact: true });
+    await expect(field).toBeFocused();
+    await recorded(page, () => field.press('Enter'));
+    await submit.click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({
+      notes: [{ body: 'First' }, { drawings: [{ t: 'arrow', x2: 520, y2: 370 }] }],
+    });
+  });
+});
+
 test('mark history never reaches the earlier reorder, even at the end of the draft history', async ({ page }) => {
   await review(page, async call => {
     await page.keyboard.press('e');
