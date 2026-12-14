@@ -101,11 +101,11 @@ export function movementFrom(el: HTMLElement, value: string) {
   };
 }
 
-export function resizeFrom(el: HTMLElement) {
+export function resizeFrom(el: HTMLElement, queued: (property: 'width' | 'height') => string | undefined) {
   const geometry = projection(el, settledStyle(el, 'translate'));
   if (!geometry) return [];
   const dimensions = ['width', 'height'] as const;
-  const size = () => dimensions.map(property => settledStyle(el, property));
+  const size = () => dimensions.map(property => queued(property) ?? settledStyle(el, property));
   const original = size();
   // Inline elements report auto until measured as inline-block, as in their preview.
   const used = original.every(value => value.endsWith('px')) ? original : measureStable(el, size);
@@ -121,6 +121,23 @@ export function resizeFrom(el: HTMLElement) {
       },
     }];
   });
+}
+
+export function sizeSummary(axis: 'width' | 'height', before: string, after: string, el?: Element) {
+  let extra = 0, scale = 1;
+  if (el) {
+    const style = getComputedStyle(el);
+    if (style.boxSizing === 'content-box') {
+      const edges = axis === 'width'
+        ? [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth]
+        : [style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth];
+      extra = edges.reduce((sum, edge) => sum + parseFloat(edge), 0);
+    }
+    const used = parseFloat(style[axis]) + extra;
+    if (used > 0) scale = el.getBoundingClientRect()[axis] / used;
+  }
+  const show = (value: string) => value.endsWith('px') ? `${Math.round((parseFloat(value) + extra) * scale)}px` : value;
+  return `${show(before)} → ${show(after)}`;
 }
 
 export function movementPixels(value: string, el?: HTMLElement) {

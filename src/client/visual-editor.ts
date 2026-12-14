@@ -236,9 +236,22 @@ export function visualEditor(ctx: Ctx) {
       const half = handle.offsetWidth / 2;
       handle.style.left = `${clamp(first.right - half, view.left, view.right - 2 * half)}px`;
       handle.style.top = `${clamp(first.bottom - half, view.top, view.bottom - 2 * half)}px`;
+      const scope = els.length > 1 ? ` all ${els.length} items` : '';
+      handle.setAttribute('aria-label', `Resize${scope} with arrow keys. Shift for 10 pixels.`);
+      if (drag?.tool === 'Resize' || ctx.shadow.activeElement === handle) {
+        feedback.textContent = `${Math.round(first.width)} × ${Math.round(first.height)} px${scope && ` · Resize${scope}`}`;
+        showAt(feedback, first.right, first.bottom);
+      }
     }
   }
   handle.onpointerdown = e => begin(e, 'Resize');
+  handle.onfocus = () => draw();
+  handle.onblur = () => { feedback.hidden = true; finishNudge(); };
+  handle.onkeydown = e => {
+    const delta = arrows[e.key];
+    if (!delta || annotating()) return;
+    e.preventDefault(); stepNudge(e, delta, true);
+  };
   function place() {
     const view = viewport(), edge = 6, gap = 10;
     const bar = ctx.el.bar.getBoundingClientRect(), panel = ctx.el.panel.getBoundingClientRect();
@@ -267,7 +280,10 @@ export function visualEditor(ctx: Ctx) {
         Math.min(view.right, Math.max(...visible.map(r => r.right))) - left,
         Math.min(view.bottom, Math.max(...visible.map(r => r.bottom))) - top);
       const x = selected.left + Math.max(0, (selected.width - w) / 2);
-      context = adjacent(selected, x).map(keepOnScreen).find(pos => clear(pos, [...obstacles, selected]));
+      const [above, below, right, leftSide] = adjacent(selected, x);
+      right[0] = Math.max(right[0], handle.getBoundingClientRect().right + edge);
+      const slots = selected.width > w ? [above, right, leftSide, below] : [above, below, right, leftSide];
+      context = slots.map(keepOnScreen).find(pos => clear(pos, [...obstacles, selected]));
     }
     const manual = selection.menuPosition && keepOnScreen(selection.menuPosition);
     const dock = [...adjacent(bar), [panel.left - w - gap, bar.top - h - gap],
@@ -341,7 +357,8 @@ export function visualEditor(ctx: Ctx) {
           surface.focus(); render();
         }));
       }
-      if (selected.length > 1) actions.append(btn(`Replace text on ${selected.length} items`, () => startText(false)));
+      if (selected.length > 1) actions.append(btn(`Replace text on ${selected.length} items`, () => startText(false)),
+        h('small', {}, `Resize affects all ${selected.length}`));
       if (picker.value === 'Select') actions.append(h('small', {}, '✥ Drag to move · Arrows to nudge'));
       for (const [name, property] of [['Text colour', 'color'], ['Background', 'background-color']] as const) {
         const state = swatch(selected.map(el => currentValue(el, property)));
@@ -605,9 +622,13 @@ export function visualEditor(ctx: Ctx) {
       return after ? [{ change: { target, property: 'translate', before, after: before }, after }] : [];
     });
   }
-  function resizeBaseline(): GeometryChange[] {
-    return nodes().flatMap((el, target) => el ? resizeFrom(el).map(({ property, before, after }) =>
-      ({ change: { target, property, before, after: before }, after })) : []);
+  function resizeBaseline(previous?: Note): GeometryChange[] {
+    return nodes().flatMap((el, target) => {
+      if (!el) return [];
+      return resizeFrom(el, axis => previous?.changes?.find(c =>
+        c.property === axis && previous.targets?.[c.target] === selection.targets[target])?.after)
+        .map(({ property, before, after }) => ({ change: { target, property, before, after: before }, after }));
+    });
   }
   function geometryChanges(baseline: GeometryChange[], dx: number, dy: number) {
     return baseline.map(({ change, after }) => ({ ...change, after: after(dx, dy) }));
@@ -618,18 +639,19 @@ export function visualEditor(ctx: Ctx) {
     preview.queue(notes);
     if (active) { draw(); place(); }
   }
-  function stepNudge(e: KeyboardEvent, [x, y]: Point) {
+  function stepNudge(e: KeyboardEvent, [x, y]: Point, resize = false) {
     if (colour || drag || textInput || (saving && !nudgeQueue.length)) return;
     if (!nudge) {
-      const movement = moveBaseline(nudgeQueue.at(-1)?.note);
+      const movement = (resize ? resizeBaseline : moveBaseline)(nudgeQueue.at(-1)?.note);
       if (!movement.length) return;
-      nudge = { note: note('edit', 'Move'), movement, dx: 0, dy: 0, held: new Set() };
+      nudge = { note: note('edit', resize ? 'Resize' : 'Move'), movement, dx: 0, dy: 0, held: new Set() };
     }
     const step = e.shiftKey ? 10 : 1;
     nudge.held.add(e.key);
     nudge.dx += x * step; nudge.dy += y * step;
     const { dx, dy, movement } = nudge;
-    nudge.note.changes = dx || dy ? geometryChanges(movement, dx, dy) : [];
+    nudge.note.changes = dx || dy ? geometryChanges(movement, dx, dy)
+      .filter(c => !equivalent(c.property, c.before, c.after)) : [];
     showNudges();
   }
   function finishNudge() {

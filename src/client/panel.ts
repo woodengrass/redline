@@ -7,7 +7,8 @@ import { pickerColour, reviseValues } from '../shared/changes.ts';
 import { clip } from './anchor.ts';
 import { startTabCapture, stopTabCapture } from './capture.ts';
 import { deferredView, esc, h, inFrame, instructionField } from './dom.ts';
-import { movementDistance, movementPixels, translateTo } from './geometry.ts';
+import { movementDistance, movementPixels, sizeSummary, translateTo } from './geometry.ts';
+import { markName } from './marks.ts';
 import type { Ctx, Part } from './context.ts';
 import type { StoredNote } from '../shared/types.ts';
 
@@ -39,7 +40,7 @@ function summary(c: Change, el?: Element) {
     case 'color': case 'background-color':
       return [c.property === 'color' ? 'Text colour: ' : 'Background colour: ', colourSwatch(c.before), ' → ', colourSwatch(c.after)];
     case 'display': return [c.after === 'none' ? 'Remove element' : 'Show element'];
-    case 'width': case 'height': return [`${c.property === 'width' ? 'Width' : 'Height'}: ${c.before} → ${c.after}`];
+    case 'width': case 'height': return [`${c.property === 'width' ? 'Width' : 'Height'}: ${sizeSummary(c.property, c.before, c.after, el)}`];
     case 'text': return [`Text: “${c.before}” → “${c.after}”`];
   }
 }
@@ -188,7 +189,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
 
   function cardTop(c: () => HTMLElement, n: StoredNote, here: boolean) {
     const tg = n.target;
-    const loc = n.whole || !tg ? n.regions?.length ? 'Page region' : t('wholePage')
+    const loc = n.whole || !tg ? n.regions?.length ? 'Page region' : n.drawings?.length ? n.drawings.map(markName).join(', ') : t('wholePage')
       : `${tg.tag ?? ''}${tg.text ? ` “${clip(tg.text, 28)}”` : ''}${tg.source ? ` · ${tg.source.file.split('/').pop()}:${tg.source.line ?? ''}` : ''}`;
     return h('div', { class: 'top' },
       h('span', { class: 'num', title: n.type }, String(ctx.numberOf(n))),
@@ -258,7 +259,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       cardTop(() => c, n, here),
       ...(n.changes ?? []).map(c => h('div', { class: 'diff change-summary' },
         (n.targets?.[c.target]?.name || n.targets?.[c.target]?.text) ? `${clip(n.targets[c.target].name || n.targets[c.target].text!, 28)} · ` : null,
-        ...summary(c, c.property === 'translate' && here && n.targets?.[c.target]
+        ...summary(c, ['translate', 'width', 'height'].includes(c.property) && here && n.targets?.[c.target]
           ? ctx.bindings.resolve(ctx.bindings.ref(n, c.target)) : undefined))),
       n.type === 'text' ? h('div', { class: 'diff', html: `<div class="del">${esc(n.from ?? '')}</div><div class="ins">${esc(n.to ?? '')}</div>` }) : null,
       editor ? editor.form : n.body ? h('div', { class: 'body' }, n.body)
