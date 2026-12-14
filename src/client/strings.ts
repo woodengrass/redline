@@ -81,7 +81,6 @@ export const STRINGS = {
   cancelTitle: 'Cancel (Esc)',
   done: 'Done',
   nothingDrawn: 'Nothing drawn',
-  sketchLabel: 'Label…',
 };
 
 export type RedlineStrings = typeof STRINGS;
