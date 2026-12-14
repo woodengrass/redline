@@ -1,7 +1,7 @@
 import type { Change, Drawing, EditProperty, Note, Rect, StoredNote } from '../shared/types.ts';
 import { equivalent } from '../shared/changes.ts';
 import { pageKey } from '../shared/page.ts';
-import { labelFor } from './anchor.ts';
+import { editLabel } from './anchor.ts';
 import type { Ctx } from './context.ts';
 import { deferredView, h, instructionField } from './dom.ts';
 import { editHistory } from './edit-history.ts';
@@ -46,15 +46,34 @@ function rectangle(a: Point, b: Point): Rect {
   return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])];
 }
 
-function marquee([x, y, width, height]: Rect, host: HTMLElement) {
-  const left = x - scrollX, top = y - scrollY;
-  const chosen: HTMLElement[] = [];
+function marqueeBoxes(host: HTMLElement) {
+  const boxes = new Map<HTMLElement, DOMRect>();
+  const view = viewport();
   for (const el of document.body.querySelectorAll('*')) {
     if (!(el instanceof HTMLElement) || el === host) continue;
     const r = el.getBoundingClientRect();
-    if (!r.width || !r.height || r.left < left || r.right > left + width || r.top < top || r.bottom > top + height) continue;
+    if (r.width && r.height && overlaps(view, r)) boxes.set(el, r);
+  }
+  return boxes;
+}
+
+function marquee([x, y, width, height]: Rect, host: HTMLElement, boxes: ReturnType<typeof marqueeBoxes>) {
+  const area = new DOMRect(x - scrollX, y - scrollY, width, height);
+  const enclosed = (r: DOMRect) => r.left >= area.left && r.right <= area.right && r.top >= area.top && r.bottom <= area.bottom;
+  const chosen: HTMLElement[] = [];
+  const range = document.createRange();
+  for (const [el, box] of boxes) {
+    if (!overlaps(area, box)) continue;
     // Document order visits a component before its descendants, including through display:contents.
     if (chosen.at(-1)?.contains(el)) continue;
+    let r = box;
+    if (!enclosed(r)) {
+      // Text lines often occupy only a fraction of a block's layout width.
+      if (el.childElementCount || !el.textContent?.trim()) continue;
+      range.selectNodeContents(el);
+      r = range.getBoundingClientRect();
+      if (!r.width || !r.height || !enclosed(r)) continue;
+    }
     if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true, contentVisibilityAuto: true })) continue;
     // Layout boxes include scrolled-out rows. Ask the browser what is actually exposed
     // below the overlay; content inside the component counts as a hit on the component.
@@ -73,7 +92,9 @@ export function visualEditor(ctx: Ctx) {
   const surface = h('div', { class: 'edit-surface', tabindex: '-1', 'aria-label': 'Visual editing canvas' });
   const outlines = h('div', { class: 'edit-outlines' });
   const handle = h('button', { class: 'resize-handle', title: 'Drag to resize', hidden: true });
-  outlines.append(handle);
+  const feedback = h('span', { class: 'gesture-feedback', hidden: true });
+  const region = h('button', { class: 'gesture-feedback', hidden: true }, 'Use as region');
+  outlines.append(handle, feedback, region);
   const menu = h('div', { class: 'edit-menu' });
   const grip = ctx.config.draggable ? h('span', { class: 'edit-grip', title: 'Drag editing menu', 'aria-hidden': 'true' }, '⋮⋮') : null;
   const picker = h('select', { 'aria-label': 'Selection tool' });
@@ -89,7 +110,8 @@ export function visualEditor(ctx: Ctx) {
   const noteRow = h('div', { class: 'edit-row' }, instruction, saveButton);
   const parts = h('select', { 'aria-label': 'Remove target or drawing' });
   const toolRow = h('div', { class: 'edit-row' }, grip, picker, parts);
-  menu.append(toolRow, noteRow, controls);
+  const actions = h('div', { class: 'edit-row' });
+  menu.append(toolRow, noteRow, controls, actions);
   const layer = h('div', { class: 'edit-workspace', hidden: true }, surface, outlines, menu);
   ctx.ui.insertBefore(layer, ctx.el.bar);
   let selection = empty(), active = false, page = '', saving = false;
@@ -97,6 +119,19 @@ export function visualEditor(ctx: Ctx) {
   let bounds: DOMRect[] = [];
   let drag: { start: Point; end: Point; tool: Tool | 'Move' | 'Resize'; hit: HTMLElement | null; points: Point[]; additive: boolean } | undefined;
   let dragNote: Note | undefined;
+  let boxes: ReturnType<typeof marqueeBoxes> | undefined;
+  let emptyBox: Rect | undefined;
+  function showAt(el: HTMLElement, x: number, y: number) {
+    el.hidden = false;
+    el.style.left = `${clamp(x + 12, 4, innerWidth - el.offsetWidth - 4)}px`;
+    el.style.top = `${clamp(y + 12, 4, innerHeight - el.offsetHeight - 4)}px`;
+  }
+  region.onclick = () => {
+    if (!emptyBox || saving) return;
+    selection.marks = addMark(selection.marks, emptyBox);
+    emptyBox = undefined;
+    surface.focus(); render();
+  };
   let dragBaseline: GeometryChange[] = [];
   let textInput: HTMLInputElement | undefined;
   const supportsOpen = CSS.supports('selector(input:open)');
@@ -162,7 +197,7 @@ export function visualEditor(ctx: Ctx) {
     return alpha < 1 ? { kind: 'actual', hex, status: `${Math.round(alpha * 100)}% opacity`, value } : { kind: 'actual', hex };
   }
 
-  function draw(temporary?: Rect | Drawing) {
+  function draw(temporary?: Rect | Drawing, candidates: HTMLElement[] = []) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('width', String(innerWidth)); svg.setAttribute('height', String(innerHeight));
     svg.setAttribute('fill', 'none');
@@ -180,6 +215,15 @@ export function visualEditor(ctx: Ctx) {
     const drawings = bboxOf(shapes);
     bounds = (drawings ? [...rects, drawings] : rects).map(([x, y, w, h]) =>
       new DOMRect(x - scrollX, y - scrollY, Math.max(4, w), Math.max(4, h)));
+    for (const el of candidates) {
+      const r = el.getBoundingClientRect();
+      rects.push([r.x + scrollX, r.y + scrollY, r.width, r.height]);
+    }
+    region.hidden = !emptyBox;
+    if (emptyBox) {
+      rects.push(emptyBox);
+      showAt(region, emptyBox[0] + emptyBox[2] - scrollX, emptyBox[1] + emptyBox[3] - scrollY);
+    }
     if (temporary) Array.isArray(temporary) ? rects.push(temporary) : shapes.push(temporary);
     svg.innerHTML = rects.map(box).join('') + shapes.map(s => shapeSvg(s)).join('');
     outlines.querySelector('svg')?.remove();
@@ -278,7 +322,17 @@ export function visualEditor(ctx: Ctx) {
     saveButton.textContent = selection.id ? 'Update note' : 'Save';
     syncSaveButton();
     controls.replaceChildren();
+    actions.replaceChildren();
     if (canEdit) {
+      const parent = selected[0].parentElement;
+      if (selected.length === 1 && parent && parent !== document.body) {
+        actions.append(btn('Select parent', () => {
+          selection.targets = [bindings.pick(parent)];
+          surface.focus(); render();
+        }));
+      }
+      if (selected.length > 1) actions.append(btn(`Replace text on ${selected.length} items`, () => startText(false)));
+      if (picker.value === 'Select') actions.append(h('small', {}, '✥ Drag to move · Arrows to nudge'));
       for (const [name, property] of [['Text colour', 'color'], ['Background', 'background-color']] as const) {
         const state = swatch(selected.map(el => currentValue(el, property)));
         const { status } = state;
@@ -311,6 +365,7 @@ export function visualEditor(ctx: Ctx) {
     draw(); place(); persist();
   }
   function reset() {
+    emptyBox = undefined;
     selection = suspended ?? empty(); suspended = undefined;
     textInput?.remove(); textInput = undefined;
     if (active) render(); else persist();
@@ -354,7 +409,7 @@ export function visualEditor(ctx: Ctx) {
       e.preventDefault(); e.stopImmediatePropagation();
     }
   }, true);
-  picker.onchange = () => { selection.tool = picker.value; surface.focus(); render(); };
+  picker.onchange = () => { emptyBox = undefined; selection.tool = picker.value; surface.focus(); render(); };
 
   function note(type: Note['type'], body: string): Note {
     return { type, id: crypto.randomUUID().replaceAll('-', '').slice(0, 20), page, url: selectionPageUrl(),
@@ -534,7 +589,7 @@ export function visualEditor(ctx: Ctx) {
       if (!el) return [];
       // Capture may still show an earlier position. Use the latest queued gesture as the baseline.
       const last = previous?.page === ctx.page ? previous.changes?.find(c =>
-        previous.targets?.[c.target] === selection.targets[target]) : undefined;
+        c.property === 'translate' && previous.targets?.[c.target] === selection.targets[target]) : undefined;
       const before = last?.after.replace(/ 0px$/, '') ?? currentValue(el, 'translate');
       const after = movementFrom(el, before);
       return after ? [{ change: { target, property: 'translate', before, after: before }, after }] : [];
@@ -646,6 +701,10 @@ export function visualEditor(ctx: Ctx) {
     if (colour || saving || e.button !== 0) return;
     e.preventDefault(); surface.focus();
     const hit = hitAt(e.clientX, e.clientY), additive = e.shiftKey || e.ctrlKey || e.metaKey;
+    ctx.hideHl(); emptyBox = undefined;
+    if (tool === 'Select' && !annotating() && !additive && !count() && hit?.matches('section,article,[role=region]')) {
+      selection.targets = [bindings.pick(hit, e.clientX, e.clientY)];
+    }
     drag = { start: point(e), end: point(e), hit, additive, points: [point(e)],
       tool: !annotating() && tool === 'Select' && hit && nodes().some(el => el?.contains(hit)) && !additive ? 'Move' : tool };
     if (drag.tool === 'Resize' || drag.tool === 'Move') {
@@ -662,7 +721,9 @@ export function visualEditor(ctx: Ctx) {
   surface.onpointermove = e => {
     if (!drag) {
       const el = hitAt(e.clientX, e.clientY);
-      if (el) ctx.showHl(el, labelFor(el)); else ctx.hideHl();
+      const moving = picker.value === 'Select' && !annotating() && el && nodes().some(node => node?.contains(el));
+      surface.style.cursor = moving ? 'move' : '';
+      if (el) ctx.showHl(el, editLabel(el)); else ctx.hideHl();
       return;
     }
     drag.end = point(e);
@@ -671,9 +732,18 @@ export function visualEditor(ctx: Ctx) {
       preview.pending({ ...dragNote, changes: geometryChanges(dragBaseline, drag.end[0] - drag.start[0], drag.end[1] - drag.start[1]) });
       draw(); place();
     } else if (['Pen', 'Arrow', 'Line'].includes(drag.tool)) draw(drawing());
-    else draw(rectangle(drag.start, drag.end));
+    else if (drag.tool === 'Select' || drag.tool === 'Marquee') {
+      const rect = rectangle(drag.start, drag.end);
+      const candidates = marquee(rect, ctx.host, boxes ??= marqueeBoxes(ctx.host));
+      draw(rect, candidates);
+      feedback.textContent = `${candidates.length} item${candidates.length === 1 ? '' : 's'}`;
+      showAt(feedback, e.clientX, e.clientY);
+    } else draw(rectangle(drag.start, drag.end));
   };
-  surface.onpointercancel = () => { drag = undefined; dragNote = undefined; preview.pending(); draw(); syncEditor(); };
+  function endDrag() {
+    drag = undefined; boxes = undefined; dragNote = undefined; feedback.hidden = true;
+  }
+  surface.onpointercancel = () => { endDrag(); preview.pending(); draw(); syncEditor(); };
   surface.onpointerup = e => {
     if (!drag) return;
     drag.end = point(e);
@@ -681,7 +751,7 @@ export function visualEditor(ctx: Ctx) {
     const dx = end[0] - start[0], dy = end[1] - start[1], moved = Math.hypot(dx, dy) > 4;
     const rect = rectangle(start, end);
     if (dragNote) { dragNote = undefined; preview.pending(); }
-    if (tool === 'Resize' || tool === 'Move' && moved) void edit(tool, geometryChanges(dragBaseline, dx, dy));
+    if (tool === 'Resize' || tool === 'Move' && (dx || dy)) void edit(tool, geometryChanges(dragBaseline, dx, dy));
     else if (tool === 'Reorder') {
       let dest = hitAt(e.clientX, e.clientY);
       const selected = new Set(nodes());
@@ -695,13 +765,18 @@ export function visualEditor(ctx: Ctx) {
         order.splice(order.indexOf(dest) + Number(after), 0, ...moving);
         void edit('Reorder', changes('siblingIndex', (el, before) => moving.includes(el) ? String(order.indexOf(el)) : before));
       }
-    } else if (tool === 'Region' || tool === 'Point') selection.marks = addMark(selection.marks, tool === 'Region' ? rect : [...end, 0, 0]);
+    } else if (tool === 'Region' || tool === 'Point') {
+      if (tool === 'Point') selection.marks = addMark(selection.marks, [...end, 0, 0]);
+      else if (dx && dy) selection.marks = addMark(selection.marks, rect);
+    }
     else if (tool === 'Arrow' || tool === 'Line' || tool === 'Pen') selection.marks = addMark(selection.marks, drawing());
     else if (tool === 'Label') { selection.anchor = end; startText(true); }
     else if (moved) {
       if (!additive) selection.targets = [];
       const existing = new Set(nodes());
-      for (const el of marquee(rect, ctx.host)) if (!existing.has(el)) selection.targets.push(bindings.pick(el));
+      const candidates = marquee(rect, ctx.host, boxes ?? marqueeBoxes(ctx.host));
+      for (const el of candidates) if (!existing.has(el)) selection.targets.push(bindings.pick(el));
+      if (!candidates.length && dx && dy) emptyBox = rect;
     } else if (hit) {
       const index = nodes().indexOf(hit);
       if (additive && index >= 0) selection.targets.splice(index, 1);
@@ -709,11 +784,21 @@ export function visualEditor(ctx: Ctx) {
         if (!additive) selection.targets = [];
         selection.targets.push(bindings.pick(hit, e.clientX, e.clientY));
       }
-    } else selection.marks = addMark(selection.marks, [...end, 0, 0]);
+    } else if (!additive) selection.targets = [];
+    if (tool === 'Marquee') selection.tool = 'Select';
     selection.anchor = end;
-    drag = undefined; ctx.hideHl(); render(); syncEditor();
+    endDrag(); ctx.hideHl(); render(); syncEditor();
   };
-  surface.ondblclick = e => { if (!annotating() && picker.value === 'Select') { e.preventDefault(); startText(false); } };
+  surface.ondblclick = e => {
+    if (annotating() || picker.value !== 'Select' || saving) return;
+    const hit = hitAt(e.clientX, e.clientY);
+    if (hit) {
+      const index = nodes().indexOf(hit);
+      selection.targets = [selection.targets[index] ?? bindings.pick(hit, e.clientX, e.clientY)];
+      render();
+    } else if (selection.targets.length !== 1) return;
+    e.preventDefault(); startText(false);
+  };
   surface.oncontextmenu = e => {
     e.preventDefault(); selection.menuPosition = [e.clientX + 12, e.clientY + 12]; place(); persist(); picker.focus();
   };
@@ -770,7 +855,7 @@ export function visualEditor(ctx: Ctx) {
     if (selection.id) return [{ ...state, kind: 'retarget', note: { id: selection.id, app: ctx.app } }];
     return selection.body.trim() ? [{ ...state, kind: 'selection' }] : [];
   });
-  ctx.life.on(window, 'scroll', () => { if (active) { draw(); place(); } }, true);
+  ctx.life.on(window, 'scroll', () => { boxes = undefined; if (active) { draw(); place(); } }, true);
   ctx.life.on(window, 'resize', () => { if (active) { draw(); place(); } });
   for (const event of ['resize', 'scroll']) ctx.life.on(window.visualViewport, event, () => {
     if (active) { draw(); place(); }
