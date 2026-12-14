@@ -391,9 +391,10 @@ export function visualEditor(ctx: Ctx) {
         const rise = Math.min(0, ...anchors.map(r => r.top - menuTop));
         const drop = Math.max(h, ...anchors.map(r => r.bottom - menuTop));
         const side = Math.max(right[0], selected.right + gap - start);
+        const aligned = Math.min(x, view.right - reach - edge);
         const preferred: Point[] = [
           [side, above[1]], [side, right[1]], [selected.left - reach - gap, leftSide[1]],
-          [x, selected.bottom + gap - rise], [x, selected.top - drop - gap],
+          [aligned, selected.bottom + gap - rise], [aligned, selected.top - drop - gap],
         ];
         context = preferred.map(keepOnScreen).find(([x, y]) => clear([x, y], avoid) &&
           (x + start >= selected.right || x + reach <= selected.left ||
