@@ -1026,6 +1026,7 @@ export function visualEditor(ctx: Ctx) {
     if (dragNote) { dragNote = undefined; preview.pending(); }
     if (tool === 'Resize' || tool === 'Move') {
       if (dx || dy) void edit(tool, geometryChanges(dragBaseline, dx, dy));
+      else if (tool === 'Resize') handle.focus();
       else if (tool === 'Move' && hit && !nodes().includes(hit)) selection.targets = [bindings.pick(hit, e.clientX, e.clientY)];
     } else if (tool === 'Reorder') {
       if (moved) applyOrder(draggingGroup()?.drop(e.clientX, e.clientY, hitAt(e.clientX, e.clientY))?.order);
