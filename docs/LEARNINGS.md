@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -158,3 +158,7 @@ Comparing the whole child list invalidated an order preview when the app appende
 ## L86 — MCP can deliver a batch before Playwright reports its Submit request (2026-12-13)
 
 The batch proves the server received Submit, but the browser request event arrives through a separate channel. In the adjusted-colour test, wait for the specific Submit POST as well as the batch before asserting the exact save-then-submit request order.
+
+## L87 — Shutdown must deliver the last response (2026-12-14)
+
+Proxy shutdown destroys every socket. Let the close response carrying the upstream origin finish first. Keep the terminal result in the review session even after the listener stops: the agent may be between waits. `review.spec.ts` checks navigation and a pending wait; `mcp.test.ts` checks a later wait and the stopped listener.

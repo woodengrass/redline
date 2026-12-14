@@ -1,6 +1,6 @@
 # State
 
-Last updated: 2026-12-12
+Last updated: 2026-12-14
 
 The coding agent starts Redline's local reverse proxy with `open_review` over stdio MCP. Historical framework integrations describe a different launch model.
 
@@ -12,6 +12,7 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | SSR SvelteKit review: stdio client opens proxy, receives a batch from the Notes panel, posts progress, asks a question, then finishes and waits again with the result still visible | `test/e2e/review.spec.ts` |
 | Pins sample nearby controls at candidate positions and cluster when they cannot separate. Steady page scrolling reuses the resolved edit targets and translates the sampled layout. At 320 px a Save draft pin leaves Delete clear without measuring offscreen controls. Narrow touch cards give the target label its own row with 40px action buttons below; the toolbar keeps Notes and Close reachable with truncated progress. Cluster lists and full progress work with and without native popovers. Pin and card text meet 4.5:1 contrast in open and done states. | `test/e2e/pins.spec.ts`, `accessibility.spec.ts`, `overlay.spec.ts`, `mobile.spec.ts`, `review.spec.ts` |
 | Long stdio waits keep other tools responsive, send tokened progress and release on cancellation; batches and answers can arrive between calls | `test/unit/mcp.test.ts` |
+| Reviewer close removes this app’s completed notes and assets, preserves open work, ends pending or subsequent waits and returns the tab to the app. Cancel keeps the review running. | `test/unit/mcp.test.ts`, `test/e2e/review.spec.ts` |
 | Revision tokens protect delayed completions across batches and MCP restarts; finishing and agent questions are exclusive; delayed answers cannot satisfy a later question | `test/unit/mcp.test.ts` |
 | Redirects, cookie headers, compressed pages and streaming SSE | `test/unit/proxy.test.ts` |
 | Markdown round-trip, replies, note tools and attached screenshots | `test/unit/format.test.ts`, `mcp.test.ts` |

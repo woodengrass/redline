@@ -57,6 +57,14 @@ export async function openReview(address: string, root: string, cwd: string, sto
       }
       if (req.method === 'POST') {
         switch (route) {
+          case '/close': {
+            const ended = await review.closeByReviewer(() => store.removeDone(app));
+            if (!ended) return json(res, 409, { error: 'Wait for the current review action to finish.' });
+            // proxy.close destroys all sockets, including the one returning the upstream origin.
+            if (res.destroyed) return close();
+            res.once('close', close);
+            return json(res, 200, { origin: new URL(address).origin });
+          }
           case '/notes': {
             const data = body as NewNoteRequest;
             if (!data.note || !['comment', 'text', 'sketch', 'edit'].includes(data.note.type) || typeof data.note.page !== 'string') return json(res, 400, { error: 'Invalid note' });
@@ -90,5 +98,6 @@ export async function openReview(address: string, root: string, cwd: string, sto
     return json(res, 404, { error: 'not found' });
   });
   openBrowser(proxy.url);
-  return { url: proxy.url, review, live, store, close() { review.close(); live.close(); proxy.close(); } };
+  function close() { review.close(); live.close(); proxy.close(); }
+  return { url: proxy.url, review, live, store, close };
 }

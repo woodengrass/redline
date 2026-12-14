@@ -1,6 +1,6 @@
 # Review the running app
 
-Last updated: 2026-12-12
+Last updated: 2026-12-14
 
 1. Ask the connected agent to open a local app URL. Use the browser tab opened on the proxy address.
 2. Open the toolbar with the launcher or **Alt+Shift+R**. Press **C**, hover, then click to comment. Alt+click picks a parent; Shift+click picks the whole page. **Parent** and **Page** in the draft change its target without clearing your writing. Type the instruction and press Ctrl/Cmd+Enter to save. Save or cancel a nonempty draft before switching modes.
@@ -8,6 +8,10 @@ Last updated: 2026-12-12
 4. **Submit** in the toolbar or Notes panel lists how many open notes and pages it will send. It sends the entire app's open notes, regardless of the Notes filter. An unsaved draft blocks submission: Redline focuses it here or offers **Return to draft** if it is on another route. Both buttons are disabled while the agent works. Answer agent questions in the form on the page. Completion shows the agent's message and reloads the page, restoring a comment you started in the meantime. It waits for an in-progress text edit, sketch or revision, including the first sketch stroke while you are still drawing it. Finish and save or cancel the sketch to let the page reload.
 
 Select a numbered pin to open its note. Where pins crowd together, a ringed pin shows the number of notes; select it and then choose a note from the list. In a narrow toolbar the modes and review actions can sit on separate rows, with **Notes** and **Close** always together. On narrow touch screens, note actions sit below the target label so both stay readable and tappable. Select the progress text to read the full agent message.
+
+Completed notes disappear from the page and the default Notes list. **Show done** lists them for inspection or reopening. New and revised instructions stay open for the next batch.
+
+**Close Redline** ends the review after confirmation. Check the number of open notes you’ll keep. Confirm to delete this app’s completed records and assets across pages, stop the proxy and return to the same route on the dev server. Cancel to continue. Save or cancel drafts first; closing is disabled while a batch is pending or in progress. **✕** just hides the toolbar. Drag the logo to move it; double-click the logo to reset positions.
 
 ## Edit the page directly
 
@@ -42,7 +46,7 @@ Revisions saved while the agent works stay open for the next batch, even if the 
 | Tool | Result |
 |---|---|
 | `open_review({url})` | Starts the proxy and opens the browser. Returns the browser URL. |
-| `wait_for_batch({})` | Waits for the reviewer to submit a batch. One outstanding wait per review; other tools can still be called. |
+| `wait_for_batch({})` | Waits for a batch or reviewer close. One outstanding wait per review; other tools can still be called. |
 | `report_progress({message})` | Shows progress on the page. |
 | `ask_user({question})` | Displays a question and waits for `{answer}`. |
 | `finish_batch({batchId, message})` | Shows the result for the batch UUID from `wait_for_batch`, retires matching previews and reloads the page once. The result stays visible while the next wait is open. |
@@ -50,7 +54,9 @@ Revisions saved while the agent works stay open for the next batch, even if the 
 | `list_notes`, `get_note`, `update_note` | List markdown notes, read a note with its screenshot and revision, or set its reply and done flag. Work without an open proxy too. |
 | `note_dom`, `page_console`, `check_page` | Inspect the target or console in an open tab, or request a page and report its status and tab errors. |
 
-Leave the wait open while reviewing. If it ends without a result, call `wait_for_batch` again or repeat the same `ask_user` question. Cancelling frees the wait immediately. A batch or answer received between calls stays queued as long as the review proxy is open.
+When the reviewer confirms **Close Redline**, the outstanding or next `wait_for_batch` returns `{ "closed": true, "message": "Reviewer closed the review. Stop; do not wait again." }`. This is terminal: do not process notes, finish a batch or wait again.
+
+Leave the wait open while reviewing. On interruption or `retry`, call `wait_for_batch` again or repeat the same `ask_user` question. Cancelling frees the wait immediately. A batch or answer received between calls stays queued as long as the review proxy is open.
 
 `wait_for_batch` returns MCP `structuredContent` and the same JSON in a text content block. Shape: `{ "version": 1, "id": "<batch UUID>", "notes": [...] }`. Each item has its own `id`, `revision`, `type`, `page`, `url`, `body`, optional `target`, `from`/`to`, screenshot/sketch paths and markdown file. Missing runtime info means unavailable. Clients should ignore unknown fields and support future note types.
 

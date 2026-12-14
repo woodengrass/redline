@@ -31,6 +31,7 @@ export const PAGE_PREAMBLE = `<!--
   describe text, deletion (display:none), movement, dimensions, colours or sibling index.
   Interpret regions and drawings in document coordinates together with the instruction.
   Complete submitted notes with update_note and their delivered revision token. Leave later revisions open.
+  If wait_for_batch returns closed: true, the reviewer ended the review. Stop; do not wait again.
   Ask via ask_user if intent is ambiguous in a live review.
   When working by hand, check only matching headings and add a one-line "> " reply.
   Never edit or delete the <!-- redline … --> comment; never reorder notes.

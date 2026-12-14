@@ -1,6 +1,6 @@
 # Decisions
 
-Last updated: 2026-12-12
+Last updated: 2026-12-14
 
 Active decisions retained below. Earlier framework, hosting, source-writer, package and agent-management decisions are superseded by D73–D75; their original text is in Git history.
 
@@ -149,3 +149,10 @@ Publish a nonempty lock directory and its unique PID-bearing owner in one rename
 Keep the in-process queue, but don't take the filesystem lock on polls or MCP reads. Each read sees complete files; the snapshot hashes the bytes and metadata of the same open file. A page and the generated index can be at different versions after an interrupted write. An identical create retry regenerates the index under the same lock. Hand edits and proxies on other hosts aren't participants in the lock.
 
 The UUID distinguishes lock paths, not process lifetimes. A recycled live PID prevents cleanup; no process-start identity is checked. A later acquisition can reap a stale candidate once the PID is absent; a stale holder with a live PID can make an acquisition time out. Windows behavior for directory-lock and file-replacement renames is unverified; there is no Windows-specific fallback.
+
+## D96 — The reviewer can end the review (2026-12-14)
+Source: user
+
+Hide completed notes from the page and default list. Show done is a panel filter only. D92 still protects later work. Replace the toolbar name with **Close Redline** and keep the logo as the drag handle. Confirm in the page with the open count. While a batch is queued or active, refuse close; while closing, refuse submission.
+
+On confirmation remove this app’s done notes and assets under the store lock, keep open work, return the tab to the upstream app and stop the proxy. The outstanding or next `wait_for_batch` returns `closed: true` instead of a batch or retry. The agent stops waiting. Agent-side `close_review` still keeps saved notes.

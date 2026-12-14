@@ -245,6 +245,21 @@ export function createStore(opts: StoreOptions) {
       });
     },
 
+    removeDone(app: string) {
+      return write(async () => {
+        let changed = false;
+        for (const file of await pageFiles()) {
+          const notes = await readFile(file);
+          const done = notes.filter(n => n.done && (n.app ?? '') === app);
+          if (!done.length) continue;
+          for (const n of done) await removeAssets(n);
+          await writeFile(file, notes.filter(n => !done.includes(n)));
+          changed = true;
+        }
+        if (changed) await writeIndex();
+      });
+    },
+
     finishPreviews(submitted: StoredNote[]) {
       const edits = new Map(submitted.filter(n => n.type === 'edit').map(n => [n.id, n]));
       return write(async () => {
