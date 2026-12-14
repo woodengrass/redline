@@ -5,6 +5,61 @@ import type { Locator, Page } from '@playwright/test';
 import { upstreamFixtures } from './fixtures.ts';
 import { comment, gesture, mouseAt, recorded, ui, withClient } from './helpers.ts';
 
+test('agent completion removes hovered pins, highlights and cards even before reload', async ({ page }) => {
+  await withClient(async (client, dir) => {
+    const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
+    const opened = await call('open_review', { url: upstreamFixtures.vanilla.url });
+    await page.goto((opened.structuredContent as { url: string }).url);
+    await ui(page, '.launcher').click();
+    const saved = await comment(page, page.getByTestId('agent-save'), 'Change me');
+    await page.keyboard.press('n');
+    await ui(page, '.bar .review button').first().click();
+    await call('wait_for_batch');
+    await ui(page, '.pin').hover();
+    await expect(ui(page, '.hl')).toBeVisible();
+    await call('update_note', { id: saved.id, revision: saved.revision, done: true });
+    await expect(ui(page, '.card')).toHaveCount(0);
+    await expect(ui(page, '.pin')).toHaveCount(0);
+    await expect(ui(page, '.hl')).toBeHidden();
+    await expect(ui(page, '.tip')).toBeHidden();
+    expect(await readFile(path.join(dir, saved.file), 'utf8')).toContain('### [x]');
+  });
+});
+
+test('Cancel keeps the review usable; Close Redline ends the wait and returns to the app', async ({ page }) => {
+  await withClient(async (client, dir) => {
+    const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
+    const url = upstreamFixtures.vanilla.url + '/#review';
+    const opened = await call('open_review', { url });
+    await page.goto((opened.structuredContent as { url: string }).url);
+    await ui(page, '.launcher').click();
+    const saved = await comment(page, page.getByTestId('agent-save'), 'Handled');
+    await ui(page, '.bar .review button').first().click();
+    const batch = (await call('wait_for_batch')).structuredContent as { id: string };
+    const close = page.getByRole('button', { name: 'Close Redline', exact: true });
+    await expect(close).toBeDisabled();
+    await call('update_note', { id: saved.id, revision: saved.revision, done: true });
+    await Promise.all([page.waitForEvent('load'), call('finish_batch', { batchId: batch.id, message: 'Done' })]);
+    const waiting = call('wait_for_batch');
+    await comment(page, page.getByTestId('agent-delete'), 'Keep me');
+    await close.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText(/end the review.*delete.*completed.*keep 1 open note/i);
+    await dialog.getByText('Cancel').click();
+    await expect(dialog).toBeHidden();
+    const markdown = () => readFile(path.join(dir, saved.file), 'utf8');
+    expect(await markdown()).toContain('Handled');
+    await expect(ui(page, '.pin')).toHaveCount(1);
+    await close.click();
+    await dialog.getByRole('button', { name: 'Close Redline' }).click();
+    expect((await waiting).structuredContent).toMatchObject({ closed: true });
+    await expect(page).toHaveURL(url);
+    await expect(page.locator('redline-root')).toHaveCount(0);
+    expect(await markdown()).toContain('Keep me');
+    expect(await markdown()).not.toContain('Handled');
+  });
+});
+
 test('SvelteKit SSR review submits from Notes, delivers the answer and refreshes on completion', async ({ page }) => {
   await withClient(async (client, dir) => {
     const call = (name: string, args = {}) => client.callTool({ name, arguments: args });

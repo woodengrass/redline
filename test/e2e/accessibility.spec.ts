@@ -87,7 +87,7 @@ test('at 320px a Save draft pin leaves Delete clear without measuring offscreen 
   });
 });
 
-test('pin numbers and card text meet small-text contrast in open and done states', async ({ page }) => {
+test('pin numbers and open and done card text meet small-text contrast', async ({ page }) => {
   await withClient(async client => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
     await page.goto((opened.structuredContent as { url: string }).url);
@@ -103,10 +103,11 @@ test('pin numbers and card text meet small-text contrast in open and done states
         await ui(page, '.filters input[type=checkbox]').check();
         await card.getByTitle('Mark done').click();
         await expect(card).toHaveClass(/\bdone\b/);
+        await expect(pin).toHaveCount(0);
       }
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme });
-        for (const node of [pin, ...text]) {
+        for (const node of done ? text : [pin, ...text]) {
           const contrast = await node.evaluate(element => {
             const rgb = (value: string) => value.match(/[\d.]+/g)!.map(Number);
             const mix = (top: number[], bottom: number[], opacity: number) =>

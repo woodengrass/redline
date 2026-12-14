@@ -131,6 +131,29 @@ async function liveReview(t: TestContext) {
   return { c, root, note, post, status, batch, revise, store };
 }
 
+test('reviewer close rejects active work, removes only this app’s done records and assets, and survives a gap between waits', async t => {
+  const { c, post, store, note, batch, status } = await liveReview(t);
+  const create = (app?: string) => store.create({ note: { type: 'sketch', app, page: '/', url: note.url, body: 'Sketch' },
+    screenshot: PNG, sketch: '<svg/>' });
+  const done = await create(), open = await create(), other = await create('other');
+  await store.complete(other.id, other.revision);
+  const { batchId } = await batch();
+  await c.call('update_note', { id: done.id, revision: done.revision, done: true });
+  await post('close', {}, 409);
+  await c.call('finish_batch', { batchId, message: 'Ready' });
+  await post('close');
+  const result = await c.call('wait_for_batch');
+  assert.deepEqual(result.structuredContent, { closed: true, message: 'Reviewer closed the review. Stop; do not wait again.' });
+  assert.deepEqual(JSON.parse(result.content[0].text!), result.structuredContent);
+  await assert.rejects(status, /fetch failed/);
+  assert.deepEqual((await store.list()).map(n => n.id).sort(), [note.id, open.id, other.id].sort());
+  for (const ext of ['png', 'svg']) {
+    assert.equal(await store.asset(`${done.id}.${ext}`), null);
+    assert.ok(await store.asset(`${open.id}.${ext}`));
+    assert.ok(await store.asset(`${other.id}.${ext}`));
+  }
+});
+
 test('note creation: retrying an acknowledged POST returns the existing note without duplicating it', async t => {
   const { c, post, store } = await liveReview(t);
   const request = { note: { id: 'redone', type: 'edit', page: '/', url: 'http://localhost/',

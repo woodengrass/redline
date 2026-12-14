@@ -24,6 +24,7 @@ test('round-trips notes through markdown', () => {
       drawings: [{ t: 'arrow', x1: 10, y1: 20, x2: 50, y2: 35 }] }),
   ];
   const md = serializePage('/agents', 'http://localhost/agents', notes);
+  assert.match(md, /wait_for_batch.*closed: true.*do not wait again/i);
   assert.match(md, /### \[ \] Comment · `button` “Save -- draft” · \[data-testid="save"\] · src\/A\.svelte:4/);
   assert.match(md, /```diff\n- Old\n- line\n\+ New line\n```/);
   assert.match(md, /Live edit · 2 elements, 1 region, 1 drawing/);
