@@ -36,14 +36,16 @@ const policies = {
   nudge: { ...live, navigate: 'flush', switchMode: 'flush', close: 'flush' },
 } satisfies Record<WorkKind, Record<Transition, Policy>>;
 
-export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], busy: () => boolean, page: () => string) {
+export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], busy: () => boolean,
+  page: () => string, revealSelection: () => void) {
   const sources: (() => Work[])[] = [];
   function current(allPages: boolean) {
     const work = sources.flatMap(source => source());
     if (!allPages) return work;
     for (const [route, saved] of store.selections) {
-      if (route === page() || !hasInstruction(saved)) continue;
-      const reveal = () => toast(`Return to ${route} to save or cancel the selection draft.`, true, undefined, [{
+      // Sketch can occupy the canvas while this route's Edit draft is stashed.
+      if (!hasInstruction(saved) || work.some(item => 'page' in item && item.page === route)) continue;
+      const reveal = route === page() ? revealSelection : () => toast(`Return to ${route} to save or cancel the selection draft.`, true, undefined, [{
         label: 'Return to draft', primary: true, onClick: () => navigate(saved.url || route, true, route),
       }]);
       const state = { page: route, reveal, stash: () => store.saveSelection(route, saved) };

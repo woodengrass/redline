@@ -1106,7 +1106,7 @@ export function visualEditor(ctx: Ctx) {
   }
   let checkedVersion = '';
   function reveal() {
-    if (!active && !ctx.setMode('edit')) return;
+    if ((!active || quick) && !ctx.setMode('edit')) return;
     if (ctx.state.panel) ctx.togglePanel(false);
     (colour?.input ?? textInput ?? (nudge || drag ? surface : instruction)).focus();
   }
@@ -1161,5 +1161,5 @@ export function visualEditor(ctx: Ctx) {
     selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : n.regions?.[0]?.slice(0, 2) as Point ?? [10, 10];
     picker.value = 'Select'; surface.focus(); render();
   }
-  return { syncEditor, editSelection, editRevised: edits.editRevised, preview, bindings, sketchKey: palette.key };
+  return { syncEditor, editSelection, revealSelection: reveal, editRevised: edits.editRevised, preview, bindings, sketchKey: palette.key };
 }

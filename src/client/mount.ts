@@ -55,7 +55,8 @@ export async function mount() {
   ui.append(el.hl, el.hlLabel, el.pins, el.launcher, el.bar, el.panel, el.popLayer, el.tip, el.toast);
   el.launcher.addEventListener('click', () => ctx.setOpen(true));
 
-  const work = createWork(app, drafts, (...args) => ctx.toast(...args), () => ctx.busy, () => ctx.page);
+  const work = createWork(app, drafts, (...args) => ctx.toast(...args), () => ctx.busy,
+    () => ctx.page, () => ctx.revealSelection());
   const base = {
     config, transport, store, life, shield, host, shadow, ui, el,
     app, work, draftStore: drafts,

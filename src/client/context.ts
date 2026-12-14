@@ -88,6 +88,7 @@ export interface UiParts {
   preview: Pick<ReturnType<typeof import('./preview.ts').livePreview>, 'captureAt'>;
   bindings: ReturnType<typeof import('./anchor.ts').createBindings>;
   editSelection(note: StoredNote): void;
+  revealSelection(): void;
   /* toast.ts */
   /** Returns close. With `actions` (v7): clickable, 8 s by default, paused on hover, with ✕. */
   toast(msg: string, err?: boolean, ms?: number, actions?: ToastAction[]): () => void;
