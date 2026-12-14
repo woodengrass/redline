@@ -416,10 +416,7 @@ export function visualEditor(ctx: Ctx) {
     instruction.placeholder = captionOptional() ? 'Caption (optional)' : 'Instruction…';
     toolRow.hidden = controls.hidden = !!quick;
     noteRow.hidden = !showInstruction;
-    if (instruction.value !== selection.body) {
-      instruction.value = selection.body;
-      syncInstructionRows();
-    }
+    if (instruction.value !== selection.body) instruction.value = selection.body;
     saveButton.textContent = selection.id ? 'Update note' : 'Save';
     syncSaveButton();
     controls.replaceChildren();
@@ -483,6 +480,7 @@ export function visualEditor(ctx: Ctx) {
       clearButton.textContent = selection.id ? 'Cancel' : 'Clear';
       controls.append(clearButton);
     }
+    fitInstruction();
     draw(); place(); persist();
   }
   function reset() {
@@ -511,17 +509,16 @@ export function visualEditor(ctx: Ctx) {
     undoButton.disabled = saving;
     parts.disabled = saving;
   }
-  function syncInstructionRows() {
-    const rows = instruction.value.includes('\n') ? 2 : 1;
-    if (rows === instruction.rows) return false;
-    instruction.rows = rows;
-    return true;
+  function fitInstruction() {
+    if (noteRow.hidden) return;
+    instruction.style.height = 'auto';
+    instruction.style.height = `${instruction.scrollHeight + 2}px`;
   }
   instruction.oninput = () => {
     const wasAnnotating = annotating();
     selection.body = instruction.value;
-    if (syncInstructionRows()) place();
     if (wasAnnotating !== annotating()) render();
+    else { fitInstruction(); place(); }
     syncSaveButton();
     persist();
   };
@@ -1077,7 +1074,7 @@ export function visualEditor(ctx: Ctx) {
     return hasInstruction(selection) ? [{ ...state, kind: 'selection' }] : [];
   });
   ctx.life.on(window, 'scroll', () => { boxes = undefined; if (active) { draw(); place(); } }, true);
-  ctx.life.on(window, 'resize', () => { if (active) { draw(); place(); } });
+  ctx.life.on(window, 'resize', () => { if (active) { fitInstruction(); draw(); place(); } });
   for (const event of ['resize', 'scroll']) ctx.life.on(window.visualViewport, event, () => {
     if (active) { draw(); place(); }
   });
