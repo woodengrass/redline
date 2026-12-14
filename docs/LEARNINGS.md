@@ -168,3 +168,7 @@ Removing a hovered pin or card does not fire `mouseleave`. Clear transient highl
 ## L88 — A selection can be a comment, not an edit target (2026-12-15)
 
 Canvas shortcuts used the last saved edit and all selected elements even while drawing. Cancel could restore the draft but not undo an independent delete. `notes.spec.ts` exhausts mark history over a saved reorder, then checks the delivered batch. Its two-button retarget also checks Backspace, Delete, nudge, drag, double-click and Cancel with a suspended draft.
+
+## L89 — Clipping leaves layout boxes intact (2026-12-15)
+
+Lines 6 and 7 have client rectangles inside Actions even though Logs stops painting above it. A rectangle test alone selected both, and hit testing alone would still accept zero opacity. `notes.spec.ts` checks the visible selection and MCP targets together, including invisible, empty and covered boxes.

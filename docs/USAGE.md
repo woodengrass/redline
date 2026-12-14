@@ -20,7 +20,7 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 | Gesture | Result |
 |---|---|
 | Hover, click | See bounds, select the element. Shift/Ctrl/Cmd-click toggles one target. |
-| Drag from outside the selection, or choose **Marquee** and drag | Select fully enclosed elements. Hold Shift to add them. |
+| Drag from outside the selection, or choose **Marquee** and drag | Select fully enclosed visible components. A card includes its contents as one target. Hold Shift to add more. |
 | Choose **Point**, **Region**, **Arrow**, **Line**, **Pen** or **Label** | Click or drag on the page. Type a label and press Enter. Drawings and regions join the current selection. |
 | Type in **Instruction**, Enter or **Save** | One note for the entire selection. Shift+Enter inserts a line break. Save needs an instruction and a selected part. Removing the last part keeps your instruction visible; select a new part or choose **Clear**. |
 | Double-click a selected element, type, Enter | Replace its text. Escape cancels the replacement. |

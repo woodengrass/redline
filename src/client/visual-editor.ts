@@ -49,6 +49,27 @@ function rectangle(a: Point, b: Point): Rect {
   return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])];
 }
 
+function marquee([x, y, width, height]: Rect, host: HTMLElement) {
+  const left = x - scrollX, top = y - scrollY;
+  const chosen: HTMLElement[] = [];
+  for (const el of document.body.querySelectorAll('*')) {
+    if (!(el instanceof HTMLElement) || el === host) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || r.left < left || r.right > left + width || r.top < top || r.bottom > top + height) continue;
+    // Document order visits a component before its descendants, including through display:contents.
+    if (chosen.at(-1)?.contains(el)) continue;
+    if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true, contentVisibilityAuto: true })) continue;
+    // Layout boxes include scrolled-out rows. Ask the browser what is actually exposed
+    // below the overlay; content inside the component counts as a hit on the component.
+    const exposed = (fx: number, fy: number) => {
+      const hit = document.elementsFromPoint(r.left + fx * r.width, r.top + fy * r.height).find(node => node !== host);
+      return !!hit && el.contains(hit);
+    };
+    if (exposed(.5, .5) || exposed(.15, .15) || exposed(.85, .15) || exposed(.15, .85) || exposed(.85, .85)) chosen.push(el);
+  }
+  return chosen;
+}
+
 export function visualEditor(ctx: Ctx) {
   const preview = livePreview(ctx);
   const surface = h('div', { class: 'edit-surface', tabindex: '-1', 'aria-label': 'Visual editing canvas' });
@@ -702,14 +723,9 @@ export function visualEditor(ctx: Ctx) {
     else if (tool === 'Arrow' || tool === 'Line' || tool === 'Pen') selection.marks = addMark(selection.marks, drawing());
     else if (tool === 'Label') { selection.anchor = end; startText(true); }
     else if (moved) {
-      const [x, y, w, h] = rect;
-      const contained = [...document.body.querySelectorAll<HTMLElement>('*')].filter(el => {
-        const r = el.getBoundingClientRect();
-        return r.width && r.height && r.left + scrollX >= x && r.right + scrollX <= x + w && r.top + scrollY >= y && r.bottom + scrollY <= y + h;
-      });
       if (!additive) selection.targets = [];
-      const chosen = new Set(contained);
-      for (const el of contained) if (el instanceof HTMLElement && !chosen.has(el.parentElement!) && !nodes().includes(el)) selection.targets.push(bindings.pick(el));
+      const existing = new Set(nodes());
+      for (const el of marquee(rect, ctx.host)) if (!existing.has(el)) selection.targets.push(bindings.pick(el));
     } else if (hit) {
       const index = nodes().indexOf(hit);
       if (additive && index >= 0) selection.targets.splice(index, 1);

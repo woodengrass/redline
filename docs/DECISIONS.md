@@ -162,3 +162,7 @@ On confirmation remove this app’s done notes and assets under the store lock, 
 Keep marks in drawing order with reversible insertions and removals in the tab’s selection. Split regions and drawings only for rendering and the existing note format. A saved note starts with regions followed by drawings; its existing marks are the revision baseline. Suspend the whole prior selection, including tool and history, while retargeting.
 
 Use one context for the Undo label, shortcuts and available page tools. A drawing tool, draft instruction, mark history or retarget owns the canvas even when the last mark is undone. Exhausting this history never falls through to page edits. Text fields keep native undo.
+
+## D98 — Marquee picks exposed components (2026-12-15)
+
+Check positive, enclosed HTML boxes in document order. Require CSS visibility and a browser hit on the component or its descendants below the overlay. Try the centre and four inset points; this can miss narrow exposed strips and follows browser pointer hit testing. Skip the entire subtree of a selected component. Bind these picks once for the outlines, removal menu and saved targets.
