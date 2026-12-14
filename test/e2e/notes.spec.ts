@@ -146,9 +146,9 @@ for (const pick of ['narrow', 'pair', 'heading']) test(`native popup clears the 
       await page.keyboard.down('Shift'); await mouseAt(page, picks[1]); await page.keyboard.up('Shift');
     }
     const input = page.getByLabel('Background', { exact: true });
-    const r = (await input.boundingBox())!;
     await input.click();
     await expect(ui(page, 'input:open')).toBeFocused();
+    const r = (await input.boundingBox())!;
     for (const el of picks) {
       const box = (await el.boundingBox())!;
       expect(r.x + r.width - 235 >= box.x + box.width || r.x + 235 <= box.x ||

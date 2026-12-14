@@ -350,7 +350,7 @@ export function visualEditor(ctx: Ctx) {
     if (!delta || annotating()) return;
     e.preventDefault(); stepNudge(e, delta, true);
   };
-  function place() {
+  function place(openingPicker = false) {
     const view = viewport(), edge = 6, gap = 10;
     const bar = ctx.el.bar.getBoundingClientRect(), panel = ctx.el.panel.getBoundingClientRect();
     menu.style.maxWidth = `${view.width - 2 * edge}px`;
@@ -384,20 +384,24 @@ export function visualEditor(ctx: Ctx) {
       right[0] = Math.max(right[0], resize.right + edge);
       below[1] = Math.max(below[1], resize.bottom + edge);
       const slots = selected.width > w ? [above, right, leftSide, below] : [above, below, right, leftSide];
-      const anchors = [...controls.querySelectorAll('input')].map(input => popupBounds(input.getBoundingClientRect()));
+      const inputs = [...controls.querySelectorAll('input')];
+      const anchors = inputs.map(input => popupBounds(input.getBoundingClientRect()));
       if (anchors.length) {
-        const start = Math.min(0, ...anchors.map(r => r.left - menuLeft));
+        // Keep the instruction close until activation. The click runs before
+        // Chrome measures the input for the native popup.
+        const reserve = openingPicker || inputs.some(pickerOpen);
+        const start = reserve ? Math.min(0, ...anchors.map(r => r.left - menuLeft)) : 0;
         const reach = Math.max(w, ...anchors.map(r => r.right - menuLeft));
-        const rise = Math.min(0, ...anchors.map(r => r.top - menuTop));
+        const rise = reserve ? Math.min(0, ...anchors.map(r => r.top - menuTop)) : 0;
         const drop = Math.max(h, ...anchors.map(r => r.bottom - menuTop));
         const side = Math.max(right[0], selected.right + gap - start);
         const aligned = Math.min(x, view.right - reach - edge);
         const preferred: Point[] = [
           [side, above[1]], [side, right[1]], [selected.left - reach - gap, leftSide[1]],
-          [aligned, selected.bottom + gap - rise], [aligned, selected.top - drop - gap],
+          [aligned, Math.max(below[1], selected.bottom + gap - rise)], [aligned, selected.top - drop - gap],
         ];
         context = preferred.map(keepOnScreen).find(([x, y]) => clear([x, y], avoid) &&
-          (x + start >= selected.right || x + reach <= selected.left ||
+          x + reach <= view.right && (x + start >= selected.right || x + reach <= selected.left ||
             y + drop <= selected.top || y + rise >= selected.bottom));
         context ??= [below, above].map(keepOnScreen).find(pos => clear(pos, avoid));
       }
@@ -672,6 +676,11 @@ export function visualEditor(ctx: Ctx) {
     });
   }
   const pickerOpen = (input: HTMLInputElement) => supportsOpen && input.matches(':open');
+  // The shield doesn't redispatch native field clicks inside the shadow root.
+  ctx.life.on(window, 'click', event => {
+    const target = event.composedPath()[0];
+    if (target instanceof HTMLInputElement && controls.contains(target)) place(true);
+  }, true);
   function colourChanges(adjustment: ColourAdjustment, acceptInitial = false) {
     const { input, native, cancelled } = adjustment;
     // Escape can reset the native picker to its starting swatch while it is
