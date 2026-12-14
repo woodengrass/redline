@@ -90,6 +90,13 @@ export interface NewNoteRequest {
 }
 
 export type Opened = Pick<StoredNote, 'id' | 'revision'>;
+/** Overlay only. Replace just the instructions touched by one gesture on one page. */
+export interface EditUpdate {
+  page: string;
+  before: Opened[];
+  after: Note[];
+  screenshot?: string;
+}
 export type RevisionChanges = Partial<Pick<Note, 'body' | 'to' | 'targets' | 'regions' | 'drawings' | 'scroll' | 'viewport'>> &
   { afterValues?: string[]; screenshotData?: string; discardEdit?: boolean; done?: boolean; message?: NoteMessage; reply?: string };
 export type NoteCommand =

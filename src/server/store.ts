@@ -6,7 +6,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { Note, NewNoteRequest, NoteCommand, NoteMessage, RevisionChanges, StoredNote } from '../shared/types.ts';
+import type { EditUpdate, Note, NewNoteRequest, NoteCommand, NoteMessage, RevisionChanges, StoredNote } from '../shared/types.ts';
 import { pageFile, parsePage, serializeIndex, serializePage } from './format.ts';
 import { createStoreLock } from './store-lock.ts';
 import { captureResult, reviseValues } from '../shared/changes.ts';
@@ -312,6 +312,42 @@ export function createStore(opts: StoreOptions) {
       });
     },
 
+    // A multi-selection can touch several earlier instructions. Check them all before
+    // writing any assets, then publish the gesture in one page replacement.
+    updateEdits(app: string, update: EditUpdate, submitted: () => string[]) {
+      return write(async () => {
+        const { page, before, after, screenshot } = update;
+        const file = pageFile(page, app);
+        const notes = await readFile(file);
+        const touched = new Map<string, Note>();
+        for (const { id, revision } of before) {
+          const n = notes.find(n => n.id === id);
+          if (!n || n.type !== 'edit' || n.done || n.previewFinished || revision !== revisionOf(n) ||
+              submitted().includes(id) || touched.has(id)) throw new RevisionConflict();
+          touched.set(id, n);
+        }
+        const next = new Map<string, Note>();
+        for (const edit of after) {
+          const { id, body, url, title, viewport, scroll, changes, targets } = edit;
+          if (!validId(id) || next.has(id)) throw new RevisionConflict();
+          let n = touched.get(id);
+          if (!n) {
+            if (await findNote(id, { file, notes })) throw new RevisionConflict();
+            n = { id, type: 'edit', body, url, title, page, app: app || undefined, at: stamp(), done: false, reply: '' };
+            notes.push(n);
+          }
+          Object.assign(n, { changes, targets, viewport, scroll });
+          normalizeEdit(n);
+          next.set(id, n);
+        }
+        for (const n of next.values()) await saveScreenshot(n, screenshot, true);
+        for (const [id, n] of touched) if (!next.has(id)) await discardEdit(n, notes);
+        await writeFile(file, notes);
+        await writeIndex();
+        return [...next.values()].map(n => stored(n, file));
+      });
+    },
+
     complete(id: string, revision: string, reply?: string, delivered?: () => StoredNote[] | undefined) {
       return write(async () => {
         const hit = await findNote(id);
@@ -373,6 +409,16 @@ export function createStore(opts: StoreOptions) {
     n.messages = [...(Array.isArray(n.messages) ? n.messages : []), withTime(message)];
   }
 
+  async function discardEdit(n: Note, notes: Note[]) {
+    if (n.reply || n.messages?.length) {
+      n.type = 'comment'; n.done = true; delete n.changes;
+      await saveScreenshot(n, undefined, true);
+    } else {
+      notes.splice(notes.indexOf(n), 1);
+      await removeAssets(n);
+    }
+  }
+
   async function revise(n: Note, notes: Note[], patch: RevisionChanges) {
     const before = instruction(n);
     if (patch.afterValues) {
@@ -381,13 +427,7 @@ export function createStore(opts: StoreOptions) {
       const { changes, changed } = reviseValues(n.changes, patch.afterValues);
       if (!changes.length) {
         if (!patch.discardEdit) throw new Error('Confirm discarding the reverted edit.');
-        if (n.reply || n.messages?.length) {
-          n.type = 'comment'; n.done = true; delete n.changes;
-          await saveScreenshot(n, undefined, true);
-        } else {
-          notes.splice(notes.indexOf(n), 1);
-          await removeAssets(n);
-        }
+        await discardEdit(n, notes);
       } else {
         if (patch.discardEdit) throw new Error('This edit has changes to keep.');
         n.changes = changes;

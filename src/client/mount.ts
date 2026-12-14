@@ -154,9 +154,15 @@ function core(context: () => Ctx, keyNow: () => string, state: ViewState, config
     if (error instanceof NoteRequestError && (error.status === 409 || error.status === 404)) await poll(true);
   }
 
-  const notes = noteCommands(async ({ kind }, request) => {
+  const notes = noteCommands(async (command, request) => {
     const ctx = context();
-    try { await request(); }
+    const { kind } = command;
+    const original = kind === 'revise' && command.changes.afterValues && !command.changes.discardEdit &&
+      ctx.savedNotes.find(n => n.id === command.opened.id && n.revision === command.opened.revision);
+    try {
+      const saved = await request();
+      if (original && saved) ctx.editRevised(original, saved);
+    }
     catch (e) {
       await refreshOnConflict(e);
       const error = kind === 'setDone' && e instanceof NoteRequestError && e.status === 409

@@ -1,0 +1,9 @@
+id: edit-history
+invalid:
+  - ctx.transport.createEdit(request)
+  - ctx.transport['updateEdits'](request)
+  - 'const { createEdit: save } = ctx.transport'
+valid:
+  - edits.commit(gesture, capture)
+  - ctx.transport.create(comment)
+  - ctx.notes.revise(note, changes)

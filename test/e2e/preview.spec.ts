@@ -473,6 +473,14 @@ test('each undo restores the sibling order before that edit', async ({ page }) =
     await page.getByLabel('Selection tool').selectOption('Reorder');
     await recorded(page, async () => gesture(page, await center(first), await center(second)));
     await expect(siblings).toHaveText(['Third', 'Second', 'First']);
+    await ui(page, '.edit-workspace').getByRole('button', { name: 'Clear', exact: true }).click();
+    await mouseAt(page, second);
+    await page.getByLabel('Selection tool').selectOption('Reorder');
+    await recorded(page, async () => gesture(page, await center(second), await center(first)));
+    await expect(siblings).toHaveText(['Third', 'First', 'Second'], { timeout: 1500 });
+    await page.keyboard.press('Control+z');
+    await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(siblings).toHaveText(['Third', 'Second', 'First']);
     await ui(page, '.edit-surface').focus();
     await page.keyboard.press('Control+z');
     await expect(ui(page, '.bar').getByRole('button', { name: 'Notes 1' })).toBeVisible();

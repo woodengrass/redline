@@ -172,3 +172,9 @@ Canvas shortcuts used the last saved edit and all selected elements even while d
 ## L89 — Clipping leaves layout boxes intact (2026-12-15)
 
 Lines 6 and 7 have client rectangles inside Actions even though Logs stops painting above it. A rectangle test alone selected both, and hit testing alone would still accept zero opacity. `notes.spec.ts` checks the visible selection and MCP targets together, including invisible, empty and covered boxes.
+
+## L90 — The last preview write can mask a corrected value (2026-12-15)
+
+After drag, resize and three nudges the first Move could say 65px while the last still forced 18px. Combine by bound element and property when saving, not just in the panel or at submission. `notes.spec.ts` checks the revised live position, per-gesture undo/redo after reload, target compaction, batch values and the next edit after Submit. A gesture can start before Submit’s status refresh; without reserving those IDs the server correctly rejected a colour adjustment with 409.
+
+`preview.spec.ts` moves Second, First, then Second again. Editing the first index in isolation let First’s later move win. Save the final group and keep the prior instructions for Undo. The separate app-append case still checks ownership of moved siblings.

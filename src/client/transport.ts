@@ -1,4 +1,4 @@
-import type { NewNoteRequest, NoteCommand, NotesResponse, Opened, RevisionChanges, StoredNote, LiveQueryRequest } from '../shared/types.ts';
+import type { EditUpdate, NewNoteRequest, NoteCommand, NotesResponse, Opened, RevisionChanges, StoredNote, LiveQueryRequest } from '../shared/types.ts';
 import { API_BASE } from '../shared/types.ts';
 import type { OverlayConfig } from './options.ts';
 
@@ -31,15 +31,15 @@ type BrowserNoteCommand = Exclude<NoteCommand, { kind: 'reply' }>;
 function send(command: BrowserNoteCommand) {
   if (command.kind === 'message') {
     const { id, kind, ...body } = command;
-    return api('PATCH', `/notes/${id}`, body);
+    return api<StoredNote>('PATCH', `/notes/${id}`, body);
   }
   const { id, revision } = command.opened;
-  if (command.kind === 'remove') return api('DELETE', `/notes/${id}`, { revision });
+  if (command.kind === 'remove') return api<void>('DELETE', `/notes/${id}`, { revision });
   const changes = command.kind === 'setDone' ? { done: command.done } : command.changes;
-  return api('PATCH', `/notes/${id}`, { ...changes, revision });
+  return api<StoredNote>('PATCH', `/notes/${id}`, { ...changes, revision });
 }
 
-export function noteCommands(run: (command: BrowserNoteCommand, request: () => Promise<unknown>) => Promise<boolean>) {
+export function noteCommands(run: (command: BrowserNoteCommand, request: () => Promise<StoredNote | void>) => Promise<boolean>) {
   const execute = (command: BrowserNoteCommand) => run(command, () => send(command));
   return {
     setDone: (opened: Opened, done: boolean) => execute({ kind: 'setDone', opened, done }),
@@ -61,9 +61,11 @@ export const transport = {
       throw new Error('Incomplete notes response');
     return data;
   },
-  create: (req: NewNoteRequest) => api<StoredNote>('POST', '/notes', req),
+  create: (req: NewNoteRequest & { note: { type: 'comment' | 'text' | 'sketch' } }) => api<StoredNote>('POST', '/notes', req),
+  createEdit: (req: NewNoteRequest) => api<StoredNote>('POST', '/notes', req),
+  updateEdits: (req: EditUpdate) => api<StoredNote[]>('POST', '/edits', req),
   review: {
-    status: () => api<{ state: string; message: string; queued: boolean; question: string; questionId?: string; revision: number }>('GET', '/review'),
+    status: () => api<{ state: string; message: string; queued: boolean; question: string; questionId?: string; revision: number; submittedEdits: string[] }>('GET', '/review'),
     submit: () => api('POST', '/submit', {}),
     close: () => api<{ origin: string }>('POST', '/close', {}),
     answer: (questionId: string, answer: string) => api('POST', '/answer', { questionId, answer }),

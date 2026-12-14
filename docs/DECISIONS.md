@@ -166,3 +166,11 @@ Use one context for the Undo label, shortcuts and available page tools. A drawin
 ## D98 — Marquee picks exposed components (2026-12-15)
 
 Check positive, enclosed HTML boxes in document order. Require CSS visibility and a browser hit on the component or its descendants below the overlay. Try the centre and four inset points; this can miss narrow exposed strips and follows browser pointer hit testing. Skip the entire subtree of a selected component. Bind these picks once for the outlines, removal menu and saved targets.
+
+## D99 — Save the instruction, undo the gesture (2026-12-15)
+
+`editHistory` owns live edit creation and adjustment. A gesture updates the pending change for the same pick or proven live element and property, even across unrelated edits. Keep the original before, latest after and note identity. Drop reverted changes, compact targets and preserve discussion. When moving a sibling again, use the preview’s relative order to express the resulting group together; individually overwriting a position earlier in the stack can produce the wrong order.
+
+Keep reversible instructions by app and page in the tab, outside Markdown and MCP. Include pencil value changes. Check saved revisions before replay; when history is unavailable, undo a saved edit as one step. D86 still captures each queued position; the latest image belongs to the combined note.
+
+The overlay sends all affected edits in one page update. The store checks observed revisions under the write lock and rejects changes to queued, active, finished or done edits. The submitting tab reserves the submitted IDs from the click through the status refresh. Subsequent gestures start another instruction; explicit pencil revisions still use D92. Types exclude live edits from ordinary draft creation. Ast-grep reserves `createEdit` and `updateEdits` for transport and the history owner.

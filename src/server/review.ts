@@ -41,12 +41,14 @@ export function reviewSession(finishPreviews: (notes: StoredNote[]) => Promise<v
     if (closed || state === 'closing') throw new Error('The review is closing.');
     if (pending || active) throw new Error('A batch is already in progress.');
   }
+  const submittedEdits = () => (pending ?? active)?.notes.filter(n => n.type === 'edit').map(n => n.id) ?? [];
   return {
+    submittedEdits,
     status() {
       const visibleState = pending ? 'submitted' : answer ? 'answered' :
         settle && state === 'ready' ? 'listening' : state;
       return { state: visibleState, message, revision, question: answer ? '' : question?.text ?? '',
-        questionId: answer ? undefined : question?.id, queued: !!pending };
+        questionId: answer ? undefined : question?.id, queued: !!pending, submittedEdits: submittedEdits() };
     },
     assertCanSubmit,
     submit(notes: StoredNote[]) {

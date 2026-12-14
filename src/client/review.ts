@@ -72,8 +72,13 @@ export const reviewPart: Part<'review'> = ctx => {
     if (questionId && form.style.display !== 'none') void post(ctx.transport.review.answer(questionId, input.value));
   } }, question, input, h('button', { type: 'submit' }, 'Send answer'));
   ctx.ui.append(form);
+  const submitting = new Set<string>();
   async function submit() {
-    if (ctx.work.before('submit', submit)) await post(ctx.transport.review.submit());
+    if (!ctx.work.before('submit', submit)) return;
+    // A new gesture can start before the status response for this click arrives.
+    for (const n of openNotesForApp(ctx.savedNotes, ctx.app)) if (n.type === 'edit') submitting.add(n.id);
+    try { await post(ctx.transport.review.submit()); }
+    finally { submitting.clear(); }
   }
   async function post(request: Promise<unknown>) {
     try { await request; await refresh(); }
@@ -83,6 +88,7 @@ export const reviewPart: Part<'review'> = ctx => {
     }
   }
   let requestedStatus = 0, appliedStatus = 0;
+  let submitted = new Set<string>();
   async function refresh() {
     const request = ++requestedStatus;
     const data = await ctx.transport.review.status().catch(() => undefined);
@@ -95,6 +101,11 @@ export const reviewPart: Part<'review'> = ctx => {
       return;
     }
     setStatus([data.state, data.message].filter(Boolean).join(': '));
+    const edits = new Set(data.submittedEdits);
+    if (edits.size !== submitted.size || [...edits].some(id => !submitted.has(id))) {
+      submitted = edits;
+      ctx.syncEditor(true);
+    }
     setActionState(true, data.queued || ['asking', 'answered', 'working', 'finishing', 'closing'].includes(data.state));
     form.style.display = data.question ? '' : 'none';
     if (data.questionId && questionId !== data.questionId) {
@@ -106,5 +117,6 @@ export const reviewPart: Part<'review'> = ctx => {
   }
   const poll = async () => { await refresh(); if (!ctx.life.ended) setTimeout(poll, 800); };
   void poll();
-  return { review: { toolbar: h('span', { class: 'review' }, toolbarSubmit, showProgress, progress), panelSubmit, close, renderScope } };
+  return { review: { toolbar: h('span', { class: 'review' }, toolbarSubmit, showProgress, progress), panelSubmit, close, renderScope,
+    submitted: id => submitting.has(id) || submitted.has(id) } };
 };

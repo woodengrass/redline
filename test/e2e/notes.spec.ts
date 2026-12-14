@@ -146,6 +146,12 @@ test('move, resize and nudges undo by gesture and deliver one revisable movement
     await movement.getByRole('button', { name: 'Save changes' }).click();
     await expect(movement.locator('.revise-edit')).toHaveCount(0);
     await expect(card).toHaveCSS('translate', '65px 18px');
+    await ui(page, '.edit-surface').press('Control+z');
+    await expect(workspace).not.toHaveAttribute('aria-busy', 'true');
+    await expect(card).toHaveCSS('translate', '18px 18px', { timeout: 1500 });
+    await page.keyboard.press('Control+Shift+z');
+    await expect(workspace).not.toHaveAttribute('aria-busy', 'true');
+    await expect(card).toHaveCSS('translate', '65px 18px');
     await notes(page).getByRole('button', { name: /^Submit/ }).click();
     const batch = (await call('wait_for_batch')).structuredContent as DeliveredBatch;
     expect(batch.notes).toMatchObject([

@@ -83,7 +83,8 @@ export interface Ctx extends UiParts {
 
 export interface UiParts {
   syncLoop(hasPins: boolean): void;
-  syncEditor(): void;
+  syncEditor(invalidate?: boolean): void;
+  editRevised(original: StoredNote, saved: StoredNote): void;
   preview: Pick<ReturnType<typeof import('./preview.ts').livePreview>, 'captureAt'>;
   bindings: ReturnType<typeof import('./anchor.ts').createBindings>;
   editSelection(note: StoredNote): void;
@@ -99,7 +100,7 @@ export interface UiParts {
   showHl(el: Element, label: string | null, cls?: string): void;
   hideHl(): void;
   /* review.ts */
-  review: { toolbar: HTMLSpanElement; panelSubmit: HTMLButtonElement; close: HTMLButtonElement; renderScope(): void };
+  review: { toolbar: HTMLSpanElement; panelSubmit: HTMLButtonElement; close: HTMLButtonElement; renderScope(): void; submitted(id: string): boolean };
   /* drag.ts */
   placeLauncher(): void;
   placeBar(): void;

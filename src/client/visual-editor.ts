@@ -1,9 +1,10 @@
-import type { Change, Drawing, EditProperty, NewNoteRequest, Note, Rect, StoredNote } from '../shared/types.ts';
+import type { Change, Drawing, EditProperty, Note, Rect, StoredNote } from '../shared/types.ts';
 import { equivalent } from '../shared/changes.ts';
 import { pageKey } from '../shared/page.ts';
 import { labelFor } from './anchor.ts';
 import type { Ctx } from './context.ts';
 import { deferredView, h, instructionField } from './dom.ts';
+import { editHistory } from './edit-history.ts';
 import { movementFrom, resizeFrom } from './geometry.ts';
 import { addMark, markName, marksFrom, removeMark, splitMarks, stepMarks } from './marks.ts';
 import { currentValue, livePreview } from './preview.ts';
@@ -31,10 +32,6 @@ interface ColourAdjustment {
   pointerAccepted: boolean;
   closed: boolean;
   cancelled: boolean;
-}
-interface RedoEntry {
-  note: Note;
-  request?: NewNoteRequest;
 }
 const empty = (): Selection => ({ targets: [], marks: marksFrom(), body: '', anchor: [10, 10] });
 const point = (e: MouseEvent): Point => [e.clientX + scrollX, e.clientY + scrollY];
@@ -72,6 +69,7 @@ function marquee([x, y, width, height]: Rect, host: HTMLElement) {
 
 export function visualEditor(ctx: Ctx) {
   const preview = livePreview(ctx);
+  const edits = editHistory(ctx, preview);
   const surface = h('div', { class: 'edit-surface', tabindex: '-1', 'aria-label': 'Visual editing canvas' });
   const outlines = h('div', { class: 'edit-outlines' });
   const handle = h('button', { class: 'resize-handle', title: 'Drag to resize', hidden: true });
@@ -106,7 +104,6 @@ export function visualEditor(ctx: Ctx) {
   let colourSave: Promise<boolean> | undefined;
   let colourFrame = 0;
   let colourSample: CanvasRenderingContext2D | null | undefined;
-  let redo: RedoEntry[] = [];
   let nudge: { note: Note; movement: GeometryChange[]; dx: number; dy: number; held: Set<string> } | undefined;
   const nudgeQueue: { note: Note; screenshot: Promise<string | undefined> }[] = [];
   let flushing: Promise<boolean> | undefined;
@@ -127,7 +124,6 @@ export function visualEditor(ctx: Ctx) {
   const count = () => selection.targets.length + selection.marks.items.length;
   const annotating = () => !!(selection.id || selection.body.trim() || selection.marks.items.length ||
     selection.marks.undo.length || selection.marks.redo.length || !['Select', 'Marquee', 'Reorder'].includes(selection.tool ?? 'Select'));
-  const lastEdit = () => ctx.pageNotes().reverse().find(n => n.type === 'edit' && !n.done && !n.previewFinished);
 
   function partNames() {
     const names = [
@@ -302,7 +298,7 @@ export function visualEditor(ctx: Ctx) {
       }
     }
     const step = selection.marks.undo.at(-1);
-    const property = annotating() ? undefined : lastEdit()?.changes?.[0]?.property;
+    const property = annotating() ? undefined : edits.undoProperty();
     const action = step ? `${markName(step.mark).toLowerCase()}${step.remove ? '' : ' removal'}` : property && editNames[property];
     if (action) {
       undoButton.textContent = `Undo ${action}`;
@@ -379,23 +375,18 @@ export function visualEditor(ctx: Ctx) {
     if (active) render();
     void flushNudges();
   }
-  async function save(n: Note, queuedScreenshot?: Promise<string | undefined>, redoEntry?: RedoEntry) {
+  async function save(n: Note, queuedScreenshot?: Promise<string | undefined>) {
     if (saving) return false;
     startSave();
     try {
-      let request = redoEntry?.request;
-      if (!request) {
-        if (n.changes && !queuedScreenshot) preview.pending(n);
-        const screenshot = queuedScreenshot ? await queuedScreenshot : (await preview.captureAt({ kind: 'current',
-          sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined })).data;
-        request = { note: redoEntry?.note ?? n, screenshot };
-        // The POST may have committed even if its response (or the following poll) fails.
-        if (redoEntry) redoEntry.request = request;
-      }
-      await ctx.transport.create(request);
+      if (n.changes && !queuedScreenshot) preview.pending(n);
+      const screenshot = queuedScreenshot ?? preview.captureAt({ kind: 'current',
+        sketch: n.type === 'comment' ? outlines.querySelector('svg') : undefined }).then(result => result.data);
+      if (n.type === 'edit') await edits.commit(n, screenshot);
+      else await ctx.transport.create({ note: { ...n, type: n.type }, screenshot: await screenshot });
       await ctx.poll(true);
       return true;
-    } catch (e) { ctx.toast((e as Error).message, true); return false; }
+    } catch (e) { await ctx.poll(true); ctx.toast((e as Error).message, true); return false; }
     finally { if (!queuedScreenshot) preview.pending(); endSave(); }
   }
   async function saveAnnotation() {
@@ -535,7 +526,6 @@ export function visualEditor(ctx: Ctx) {
   }
   async function commitEdit(n: Note) {
     const saved = await save(n);
-    if (saved) redo = [];
     if (active) surface.focus();
     return saved;
   }
@@ -601,8 +591,7 @@ export function visualEditor(ctx: Ctx) {
     let saved = true;
     while (nudgeQueue.length && !ctx.life.ended) {
       const { note, screenshot } = nudgeQueue[0];
-      if (await save(note, screenshot)) redo = [];
-      else saved = false;
+      if (!await save(note, screenshot)) saved = false;
       nudgeQueue.shift();
       showNudges();
     }
@@ -621,23 +610,10 @@ export function visualEditor(ctx: Ctx) {
       render();
       return;
     }
-    if (forward) {
-      const entry = redo.at(-1);
-      if (entry && await save(entry.note, undefined, entry)) redo.pop();
-    } else {
-      const n = lastEdit();
-      if (n) {
-        startSave();
-        try {
-          if (await ctx.notes.remove(n)) {
-            const { file, revision, screenshot, screenshotOriginal, sketch, ...note } = n;
-            redo.push({ note });
-            render();
-          }
-        }
-        finally { endSave(); }
-      }
-    }
+    startSave();
+    try { await edits.travel(forward); }
+    catch (e) { ctx.toast((e as Error).message, true); }
+    finally { await ctx.poll(true); endSave(); }
   }
   function startText(label: boolean) {
     const first = nodes()[0];
@@ -752,7 +728,8 @@ export function visualEditor(ctx: Ctx) {
     else return;
     e.preventDefault();
   };
-  function syncEditor() {
+  function syncEditor(invalidate = false) {
+    if (invalidate) editorView.invalidate();
     const open = ctx.state.open && ctx.state.mode === 'edit';
     if (page !== ctx.page && (drag || textInput)) return;
     preview.reconcile();
@@ -766,7 +743,7 @@ export function visualEditor(ctx: Ctx) {
     }
     active = open; layer.hidden = !active;
     if (page !== ctx.page) {
-      redo = []; page = ctx.page; pageUrl = currentPageUrl().href;
+      edits.clearRedo(); page = ctx.page; pageUrl = currentPageUrl().href;
       const { suspended: previous, url: _url, ...current } = draftStore.selections.get(page) ?? { ...empty(), url: pageUrl, suspended: undefined };
       selection = current;
       suspended = previous;
@@ -827,5 +804,5 @@ export function visualEditor(ctx: Ctx) {
     selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : n.regions?.[0]?.slice(0, 2) as Point ?? [10, 10];
     picker.value = 'Select'; surface.focus(); render();
   }
-  return { syncEditor, editSelection, preview, bindings };
+  return { syncEditor, editSelection, editRevised: edits.editRevised, preview, bindings };
 }

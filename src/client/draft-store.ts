@@ -1,6 +1,7 @@
 import type { Note, Opened, StoredNote, Target } from '../shared/types.ts';
 import type { Draft, ViewState } from './context.ts';
 import { marksFrom, type Marks } from './marks.ts';
+import type { EditStep } from './edit-history.ts';
 
 export type Selection = {
   targets: Target[]; marks: Marks; body: string; anchor: [number, number];
@@ -34,6 +35,8 @@ export function draftStore(ns: string, app: string) {
   const commentKey = `${ns}:comment:${app}`;
   const returnKey = `${ns}:selection-return:${app}`;
   const selections = new Map<string, SavedSelection>();
+  const history = new Map<string, EditStep[]>();
+  const historyKey = (page: string) => `${ns}:edits:${app}:${page}`;
   const replies = new Map<string, string>();
   try {
     for (const [id, body] of read<[string, string][]>(repliesKey) ?? []) replies.set(id, body);
@@ -63,6 +66,11 @@ export function draftStore(ns: string, app: string) {
   const saveReplies = () => write(repliesKey, [...replies]);
   const replyKey = (note: StoredNote) => (note.app ?? '') === app ? note.id : `${note.app ?? ''}:${note.id}`;
   return {
+    editSteps(page: string) {
+      if (!history.has(page)) history.set(page, read<EditStep[]>(historyKey(page)) ?? []);
+      return history.get(page)!;
+    },
+    saveSteps: (page: string) => write(historyKey(page), history.get(page)),
     viewStore: {
       read: () => read<ViewState>(`${ns}:state`),
       write: (state: ViewState) => write(`${ns}:state`, state),
