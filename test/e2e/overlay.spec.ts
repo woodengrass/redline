@@ -85,6 +85,62 @@ test('the contextual menu stays within the viewport and leaves the resize handle
   }).toBe(true);
 });
 
+test('a shared instruction grows for wrapped words, scrolls for long text and saves on Enter', async ({ page }) => {
+  await openOverlay(page, f);
+  await page.keyboard.press('e');
+  await mouseAt(page, page.getByTestId('agent-save'));
+  await page.keyboard.down('Shift'); await mouseAt(page, page.getByText('Publish', { exact: true })); await page.keyboard.up('Shift');
+  const field = page.getByLabel('Instruction', { exact: true });
+  const sentence = 'Give both buttons the same padding and align their labels.';
+  await field.pressSequentially(sentence);
+  const overflow = () => field.evaluate(el => el.scrollHeight - el.clientHeight);
+  expect(await overflow()).toBeLessThanOrEqual(1);
+  await field.fill(sentence.repeat(8));
+  expect(await overflow()).toBeGreaterThan(0);
+  await field.fill(sentence);
+  const saved = await recorded(page, () => field.press('Enter'));
+  expect(saved.body).toBe(sentence);
+  expect(saved.targets).toHaveLength(2);
+});
+
+for (const width of [1150, 390]) test(`colour picker leaves the selection clear at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  await openOverlay(page, f);
+  await page.keyboard.press('e');
+  const target = width === 390 ? page.locator('h2') : page.getByTestId('agent-save');
+  await mouseAt(page, target);
+  const box = (await target.boundingBox())!;
+  const menu = ui(page, '.edit-menu');
+  const rect = (await menu.boundingBox())!;
+  expect(rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= width && rect.y + rect.height <= 844).toBe(true);
+  expect(rect.x >= box.x + box.width || rect.x + rect.width <= box.x ||
+    rect.y >= box.y + box.height || rect.y + rect.height <= box.y).toBe(true);
+  for (const input of [page.getByLabel('Text colour'), page.getByLabel('Background')]) {
+    const r = (await input.boundingBox())!;
+    // Chrome opens a roughly 235 × 255 panel down from this anchor when there is space.
+    expect(r.x >= 0 && r.x + r.width <= width && r.y + r.height <= 844).toBe(true);
+    expect(r.x >= box.x + box.width || r.x + 235 <= box.x ||
+      r.y >= box.y + box.height || r.y + r.height + 255 <= box.y).toBe(true);
+  }
+});
+
+test('a page colour shortcut saves one edit and a picker choice is available on the next target', async ({ page }) => {
+  await openOverlay(page, f);
+  await page.keyboard.press('e');
+  const target = page.getByTestId('agent-save');
+  await mouseAt(page, target);
+  const before = await target.evaluate(el => getComputedStyle(el).color);
+  const shortcut = page.getByRole('button', { name: 'Apply #222222 to text' });
+  await expect(shortcut).toBeVisible({ timeout: 1500 });
+  const saved = await recorded(page, () => shortcut.click());
+  await expect(target).toHaveCSS('color', 'rgb(34, 34, 34)');
+  expect(saved.changes).toEqual([{ target: 0, property: 'color', before, after: '#222222' }]);
+  expect((await (await page.request.get(f.url + '/__redline/notes')).json()).notes).toHaveLength(1);
+  await recorded(page, () => page.getByLabel('Background').fill('#123456'));
+  await mouseAt(page, page.getByTestId('agent-delete'));
+  await expect(page.getByRole('button', { name: 'Apply #123456 to text' })).toBeVisible();
+});
+
 test('held arrows preview each repeat and a second gesture survives an in-flight save', async ({ page }) => {
   await openOverlay(page, f);
   await page.keyboard.press('e');
