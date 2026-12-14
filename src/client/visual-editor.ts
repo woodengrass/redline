@@ -40,6 +40,11 @@ const point = (e: MouseEvent): Point => [e.clientX + scrollX, e.clientY + scroll
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 const overlaps = (a: DOMRect, b: DOMRect) =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+// Chrome's ~234 × 252 popup can align either horizontal edge and open
+// above or below, even when the viewport appears to have room below.
+function popupBounds(input: DOMRect) {
+  return new DOMRect(input.right - 240, input.top - 260, 480 - input.width, 520 + input.height);
+}
 function viewport() {
   const vv = window.visualViewport;
   return new DOMRect(vv?.offsetLeft ?? 0, vv?.offsetTop ?? 0, vv?.width ?? innerWidth, vv?.height ?? innerHeight);
@@ -116,7 +121,8 @@ export function visualEditor(ctx: Ctx) {
   const drawButton = btn('Draw', () => { picker.value = 'Box'; chooseTool(); });
   const toolRow = h('div', { class: 'edit-row' }, grip, picker, parts, drawButton);
   const actions = h('div', { class: 'edit-row' });
-  menu.append(toolRow, noteRow, controls, actions);
+  const sample = h('span', { class: 'colour-sample', hidden: true });
+  menu.append(toolRow, noteRow, controls, actions, sample);
   const layer = h('div', { class: 'edit-workspace', hidden: true }, surface, outlines, menu);
   ctx.ui.insertBefore(layer, ctx.el.pins);
   let selection = empty(), active = false, page = '', saving = false;
@@ -378,20 +384,20 @@ export function visualEditor(ctx: Ctx) {
       right[0] = Math.max(right[0], resize.right + edge);
       below[1] = Math.max(below[1], resize.bottom + edge);
       const slots = selected.width > w ? [above, right, leftSide, below] : [above, below, right, leftSide];
-      const anchors = [...controls.querySelectorAll('input')].map(input => input.getBoundingClientRect());
+      const anchors = [...controls.querySelectorAll('input')].map(input => popupBounds(input.getBoundingClientRect()));
       if (anchors.length) {
-        // Chrome opens down from each input and may flip up. Leave space for
-        // either direction beside the pick, then try below or well above it.
-        const reach = Math.max(...anchors.map(r => r.left - menuLeft)) + 240;
-        const drop = Math.max(...anchors.map(r => r.bottom - menuTop)) + 260;
-        const aligned = Math.min(x, view.right - reach - edge);
+        const start = Math.min(0, ...anchors.map(r => r.left - menuLeft));
+        const reach = Math.max(w, ...anchors.map(r => r.right - menuLeft));
+        const rise = Math.min(0, ...anchors.map(r => r.top - menuTop));
+        const drop = Math.max(h, ...anchors.map(r => r.bottom - menuTop));
+        const side = Math.max(right[0], selected.right + gap - start);
         const preferred: Point[] = [
-          [right[0], above[1]], right, [selected.left - Math.max(w, reach) - gap, leftSide[1]],
-          [aligned, below[1]], [aligned, selected.top - drop - gap],
+          [side, above[1]], [side, right[1]], [selected.left - reach - gap, leftSide[1]],
+          [x, selected.bottom + gap - rise], [x, selected.top - drop - gap],
         ];
         context = preferred.map(keepOnScreen).find(([x, y]) => clear([x, y], avoid) &&
-          x + reach <= view.right && (x >= selected.right || x + reach <= selected.left ||
-            y + drop <= selected.top || y >= selected.bottom && y + drop <= view.bottom));
+          (x + start >= selected.right || x + reach <= selected.left ||
+            y + drop <= selected.top || y + rise >= selected.bottom));
         context ??= [below, above].map(keepOnScreen).find(pos => clear(pos, avoid));
       }
       context ??= slots.map(keepOnScreen).find(pos => clear(pos, avoid));
@@ -673,12 +679,14 @@ export function visualEditor(ctx: Ctx) {
       ? [] : adjustment.changes(input.value);
   }
   function clearColour() {
+    sample.hidden = true;
     if (!colour) return;
     colour = undefined;
     cancelAnimationFrame(colourFrame); colourFrame = 0;
     preview.pending();
   }
   function finishColour(accept: boolean, acceptInitial = false) {
+    sample.hidden = true;
     if (!colour) return colourSave;
     const adjustment = colour;
     const differences = accept ? colourChanges(adjustment, acceptInitial) : [];
@@ -704,6 +712,7 @@ export function visualEditor(ctx: Ctx) {
       colourFrame = 0;
       if (!colour) { refreshEditor(); return; }
       if (pickerOpen(colour.input)) { watchColour(); return; }
+      sample.hidden = true;
       if (!colour.native || colour.pointerAccepted || colour.cancelled) {
         void finishColour(true);
         return;
@@ -725,6 +734,19 @@ export function visualEditor(ctx: Ctx) {
     colour.native ||= open;
     if (open && input.value !== input.defaultValue) colour.cancelled = false;
     preview.pending({ ...colour.note, changes: colourChanges(colour) });
+    if (open) {
+      const anchor = input.getBoundingClientRect(), popup = popupBounds(anchor);
+      const obscured = nodes().find(el => el && overlaps(popup, el.getBoundingClientRect()));
+      sample.hidden = !obscured;
+      if (obscured) {
+        const style = getComputedStyle(obscured), view = viewport();
+        sample.textContent = obscured.textContent?.trim() || editLabel(obscured);
+        sample.style.color = style.color;
+        sample.style.backgroundColor = style.backgroundColor;
+        sample.style.left = `${anchor.left < view.left + view.width / 2 ? view.right - sample.offsetWidth - 8 : view.left + 8}px`;
+        sample.style.top = `${anchor.top < view.top + view.height / 2 ? view.bottom - sample.offsetHeight - 8 : view.top + 8}px`;
+      }
+    }
     if (changed || open) watchColour();
   }
   ctx.life.on(window, 'pointerdown', e => {

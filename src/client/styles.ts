@@ -44,6 +44,8 @@ button.gesture-feedback { pointer-events:auto; }
 .edit-menu input, .edit-menu select { min-width:0; max-width:165px; font:inherit; }
 .edit-menu textarea { flex:1 1 210px; min-width:0; font:inherit; resize:none; max-height:calc(4lh + 6px); padding:2px; border:1px solid var(--line); }
 .edit-menu input[type=color] { width:25px; height:20px; vertical-align:middle; padding:0; }
+.colour-sample { position:fixed; max-width:140px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  pointer-events:none; padding:6px 10px; border-radius:6px; box-shadow:0 0 0 2px var(--fg), 0 2px 8px #0005; }
 .edit-colour { display:inline-flex; align-items:center; gap:3px; font-size:11px; line-height:1.2; }
 .edit-colour label { display:inline-flex; align-items:center; gap:3px; cursor:pointer; }
 @media (max-width:500px) {
