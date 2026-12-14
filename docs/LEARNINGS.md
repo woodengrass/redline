@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -164,3 +164,7 @@ The batch proves the server received Submit, but the browser request event arriv
 Proxy shutdown destroys every socket. Let the close response carrying the upstream origin finish first. Keep the terminal result in the review session even after the listener stops: the agent may be between waits. `review.spec.ts` checks navigation and a pending wait; `mcp.test.ts` checks a later wait and the stopped listener.
 
 Removing a hovered pin or card does not fire `mouseleave`. Clear transient highlights and tooltips when applying a new snapshot; `review.spec.ts` completes a note under the pointer before reload.
+
+## L88 — A selection can be a comment, not an edit target (2026-12-15)
+
+Canvas shortcuts used the last saved edit and all selected elements even while drawing. Cancel could restore the draft but not undo an independent delete. `notes.spec.ts` exhausts mark history over a saved reorder, then checks the delivered batch. Its two-button retarget also checks Backspace, Delete, nudge, drag, double-click and Cancel with a suspended draft.

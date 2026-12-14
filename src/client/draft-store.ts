@@ -1,8 +1,10 @@
-import type { Drawing, Opened, Rect, StoredNote, Target } from '../shared/types.ts';
+import type { Note, Opened, StoredNote, Target } from '../shared/types.ts';
 import type { Draft, ViewState } from './context.ts';
+import { marksFrom, type Marks } from './marks.ts';
 
 export type Selection = {
-  targets: Target[]; regions: Rect[]; drawings: Drawing[]; body: string; anchor: [number, number];
+  targets: Target[]; marks: Marks; body: string; anchor: [number, number];
+  tool?: string;
   menuPosition?: [number, number];
 } & (Opened | { id?: never; revision?: never });
 type SavedSelection = Selection & { suspended?: Selection; url: string };
@@ -40,7 +42,12 @@ export function draftStore(ns: string, app: string) {
       const saved = read<SavedSelection>(key);
       const fresh = saved && saved.id === undefined && saved.revision === undefined;
       const revising = saved && typeof saved.id === 'string' && saved.id && typeof saved.revision === 'string' && saved.revision;
-      if (saved && typeof saved.body === 'string' && (fresh || revising)) selections.set(key.slice(prefix.length), saved);
+      if (saved && typeof saved.body === 'string' && (fresh || revising)) {
+        for (const draft of [saved, saved.suspended]) {
+          if (draft) draft.marks ??= marksFrom(draft as Selection & Pick<Note, 'regions' | 'drawings'>);
+        }
+        selections.set(key.slice(prefix.length), saved);
+      }
       else remove(key);
     }
   } catch { /* Keep the in-memory drafts when storage is unavailable. */ }

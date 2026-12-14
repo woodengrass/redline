@@ -1,6 +1,6 @@
 # Decisions
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 Active decisions retained below. Earlier framework, hosting, source-writer, package and agent-management decisions are superseded by D73–D75; their original text is in Git history.
 
@@ -156,3 +156,9 @@ Source: user
 Hide completed notes from the page and default list. Show done is a panel filter only. D92 still protects later work. Replace the toolbar name with **Close Redline** and keep the logo as the drag handle. Confirm in the page with the open count. While a batch is queued or active, refuse close; while closing, refuse submission.
 
 On confirmation remove this app’s done notes and assets under the store lock, keep open work, return the tab to the upstream app and stop the proxy. The outstanding or next `wait_for_batch` returns `closed: true` instead of a batch or retry. The agent stops waiting. Agent-side `close_review` still keeps saved notes.
+
+## D97 — The annotation draft owns its gestures (2026-12-15)
+
+Keep marks in drawing order with reversible insertions and removals in the tab’s selection. Split regions and drawings only for rendering and the existing note format. A saved note starts with regions followed by drawings; its existing marks are the revision baseline. Suspend the whole prior selection, including tool and history, while retargeting.
+
+Use one context for the Undo label, shortcuts and available page tools. A drawing tool, draft instruction, mark history or retarget owns the canvas even when the last mark is undone. Exhausting this history never falls through to page edits. Text fields keep native undo.

@@ -5,6 +5,7 @@ import { labelFor } from './anchor.ts';
 import type { Ctx } from './context.ts';
 import { deferredView, h, instructionField } from './dom.ts';
 import { movementFrom, resizeFrom } from './geometry.ts';
+import { addMark, markName, marksFrom, removeMark, splitMarks, stepMarks } from './marks.ts';
 import { currentValue, livePreview } from './preview.ts';
 import { bboxOf, shapeSvg } from './sketch.ts';
 import type { Selection } from './draft-store.ts';
@@ -14,6 +15,8 @@ type Tool = 'Select' | 'Marquee' | 'Point' | 'Region' | 'Arrow' | 'Line' | 'Pen'
 type Point = [number, number];
 type GeometryChange = { change: Change; after(dx: number, dy: number): string };
 const arrows: Partial<Record<string, Point>> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const editNames: Record<EditProperty, string> = { translate: 'move', width: 'resize', height: 'resize', text: 'text change',
+  display: 'delete', color: 'text colour', 'background-color': 'background', siblingIndex: 'reorder' };
 type PickerState = { kind: 'actual'; hex?: string; status?: string; value?: string } |
   { kind: 'mixed'; status: 'Mixed' } | { kind: 'transparent'; status: 'Transparent' };
 
@@ -33,7 +36,7 @@ interface RedoEntry {
   note: Note;
   request?: NewNoteRequest;
 }
-const empty = (): Selection => ({ targets: [], regions: [], drawings: [], body: '', anchor: [10, 10] });
+const empty = (): Selection => ({ targets: [], marks: marksFrom(), body: '', anchor: [10, 10] });
 const point = (e: MouseEvent): Point => [e.clientX + scrollX, e.clientY + scrollY];
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 const overlaps = (a: DOMRect, b: DOMRect) =>
@@ -63,6 +66,7 @@ export function visualEditor(ctx: Ctx) {
   const btn = (name: string, fn: () => void) => h('button', { class: 'btn', onclick: fn }, name);
   const saveButton = btn('Save', () => void saveAnnotation());
   const clearButton = btn('Clear', () => { if (!saving) { reset(); surface.focus(); } });
+  const undoButton = btn('Undo', () => { surface.focus(); void history(false); });
   const noteRow = h('div', { class: 'edit-row' }, instruction, saveButton);
   const parts = h('select', { 'aria-label': 'Remove target or drawing' });
   const toolRow = h('div', { class: 'edit-row' }, grip, picker, parts);
@@ -99,13 +103,15 @@ export function visualEditor(ctx: Ctx) {
   });
   const hitAt = (x: number, y: number) => document.elementsFromPoint(x, y).find((n): n is HTMLElement =>
     n instanceof HTMLElement && n !== ctx.host && n !== document.body && n !== document.documentElement) ?? null;
-  const count = () => selection.targets.length + selection.regions.length + selection.drawings.length;
+  const count = () => selection.targets.length + selection.marks.items.length;
+  const annotating = () => !!(selection.id || selection.body.trim() || selection.marks.items.length ||
+    selection.marks.undo.length || selection.marks.redo.length || !['Select', 'Marquee', 'Reorder'].includes(selection.tool ?? 'Select'));
+  const lastEdit = () => ctx.pageNotes().reverse().find(n => n.type === 'edit' && !n.done && !n.previewFinished);
 
   function partNames() {
     const names = [
       ...selection.targets.map(t => t.name || t.text || t.tag || 'Element'),
-      ...selection.regions.map(([, , w, h]) => w || h ? 'Region' : 'Point'),
-      ...selection.drawings.map(d => ({ rect: 'Box', arrow: 'Arrow', line: 'Line', pen: 'Pen', text: 'Label' })[d.t]),
+      ...selection.marks.items.map(markName),
     ];
     const seen = new Map<string, number>();
     return names.map(name => {
@@ -148,13 +154,12 @@ export function visualEditor(ctx: Ctx) {
       const [x, y, w, h] = rect;
       return shapeSvg({ t: 'rect', x1: x, y1: y, x2: x + Math.max(4, w), y2: y + Math.max(4, h) });
     }
-    const rects = [...selection.regions];
+    const { regions: rects, drawings: shapes } = splitMarks(selection.marks);
     const els = nodes();
     for (const el of els) if (el) {
       const r = el.getBoundingClientRect();
       if (r.width || r.height) rects.push([r.x + scrollX, r.y + scrollY, r.width, r.height]);
     }
-    const shapes = [...selection.drawings];
     const drawings = bboxOf(shapes);
     bounds = (drawings ? [...rects, drawings] : rects).map(([x, y, w, h]) =>
       new DOMRect(x - scrollX, y - scrollY, Math.max(4, w), Math.max(4, h)));
@@ -163,7 +168,7 @@ export function visualEditor(ctx: Ctx) {
     outlines.querySelector('svg')?.remove();
     outlines.prepend(svg);
     const view = viewport(), first = els[0]?.getBoundingClientRect();
-    handle.hidden = !first || !overlaps(view, first) || !!textInput;
+    handle.hidden = annotating() || !first || !overlaps(view, first) || !!textInput;
     if (!handle.hidden && first) {
       const half = handle.offsetWidth / 2;
       handle.style.left = `${clamp(first.right - half, view.left, view.right - 2 * half)}px`;
@@ -236,8 +241,13 @@ export function visualEditor(ctx: Ctx) {
   function paintEditor() {
     watchLayout(selection.targets.length > 0);
     const selected = nodes().filter(el => el !== null);
-    if (selected.length && !picker.querySelector('[value=Reorder]')) picker.append(option('Reorder'));
-    if (!selected.length) picker.querySelector('[value=Reorder]')?.remove();
+    const canEdit = selected.length && !annotating();
+    if (canEdit && !picker.querySelector('[value=Reorder]')) picker.append(option('Reorder'));
+    if (!canEdit) {
+      picker.querySelector('[value=Reorder]')?.remove();
+      if (selection.tool === 'Reorder') selection.tool = 'Select';
+    }
+    picker.value = selection.tool ?? 'Select';
     parts.replaceChildren(h('option', {}, `${count()} selected`));
     for (const name of partNames())
       parts.append(h('option', {}, `Remove: ${name}`));
@@ -251,7 +261,7 @@ export function visualEditor(ctx: Ctx) {
     saveButton.textContent = selection.id ? 'Update note' : 'Save';
     syncSaveButton();
     controls.replaceChildren();
-    if (selected.length && !selection.id) {
+    if (canEdit) {
       for (const [name, property] of [['Text colour', 'color'], ['Background', 'background-color']] as const) {
         const state = swatch(selected.map(el => currentValue(el, property)));
         const { status } = state;
@@ -270,7 +280,14 @@ export function visualEditor(ctx: Ctx) {
         controls.append(h('label', { class: 'edit-colour' }, chip, h('span', {}, name, status && h('small', {}, status))));
       }
     }
-    if (showInstruction) {
+    const step = selection.marks.undo.at(-1);
+    const property = annotating() ? undefined : lastEdit()?.changes?.[0]?.property;
+    const action = step ? `${markName(step.mark).toLowerCase()}${step.remove ? '' : ' removal'}` : property && editNames[property];
+    if (action) {
+      undoButton.textContent = `Undo ${action}`;
+      controls.append(undoButton);
+    }
+    if (showInstruction || selection.marks.undo.length || selection.marks.redo.length) {
       clearButton.textContent = selection.id ? 'Cancel' : 'Clear';
       controls.append(clearButton);
     }
@@ -278,21 +295,21 @@ export function visualEditor(ctx: Ctx) {
   }
   function reset() {
     selection = suspended ?? empty(); suspended = undefined;
-    picker.value = 'Select'; textInput?.remove(); textInput = undefined;
+    textInput?.remove(); textInput = undefined;
     if (active) render(); else persist();
   }
   parts.onchange = () => {
     if (saving) { parts.selectedIndex = 0; return; }
-    const i = parts.selectedIndex - 1, nt = selection.targets.length, nr = selection.regions.length;
+    const i = parts.selectedIndex - 1, nt = selection.targets.length;
     if (i < 0) return;
     if (i < nt) selection.targets.splice(i, 1);
-    else if (i < nt + nr) selection.regions.splice(i - nt, 1);
-    else selection.drawings.splice(i - nt - nr, 1);
-    render();
+    else selection.marks = removeMark(selection.marks, i - nt);
+    render(); surface.focus();
   };
   function syncSaveButton() {
     saveButton.disabled = saving || !count() || !instruction.value.trim();
     clearButton.disabled = saving;
+    undoButton.disabled = saving;
     parts.disabled = saving;
   }
   function syncInstructionRows() {
@@ -302,8 +319,10 @@ export function visualEditor(ctx: Ctx) {
     return true;
   }
   instruction.oninput = () => {
+    const wasAnnotating = annotating();
     selection.body = instruction.value;
     if (syncInstructionRows()) place();
+    if (wasAnnotating !== annotating()) render();
     syncSaveButton();
     persist();
   };
@@ -318,7 +337,7 @@ export function visualEditor(ctx: Ctx) {
       e.preventDefault(); e.stopImmediatePropagation();
     }
   }, true);
-  picker.onchange = () => surface.focus();
+  picker.onchange = () => { selection.tool = picker.value; surface.focus(); render(); };
 
   function note(type: Note['type'], body: string): Note {
     return { type, id: crypto.randomUUID().replaceAll('-', '').slice(0, 20), page, url: selectionPageUrl(),
@@ -370,7 +389,7 @@ export function visualEditor(ctx: Ctx) {
       return;
     }
     instruction.readOnly = true;
-    const n = { ...note('comment', instruction.value.trim()), regions: selection.regions, drawings: selection.drawings };
+    const n = { ...note('comment', instruction.value.trim()), ...splitMarks(selection.marks) };
     const { body, targets, regions, drawings, viewport, scroll } = n;
     let ok = false;
     const id = draft.id;
@@ -575,12 +594,17 @@ export function visualEditor(ctx: Ctx) {
   ctx.life.on(window, 'blur', finishNudge);
   surface.onblur = finishNudge;
   async function history(forward: boolean) {
-    if (colour || saving) return;
+    if (colour || saving || drag) return;
+    if (annotating()) {
+      selection.marks = stepMarks(selection.marks, forward ? 'redo' : 'undo');
+      render();
+      return;
+    }
     if (forward) {
       const entry = redo.at(-1);
       if (entry && await save(entry.note, undefined, entry)) redo.pop();
     } else {
-      const n = ctx.pageNotes().reverse().find(n => n.type === 'edit' && !n.done && !n.previewFinished);
+      const n = lastEdit();
       if (n) {
         startSave();
         try {
@@ -611,7 +635,7 @@ export function visualEditor(ctx: Ctx) {
     function finish(keep: boolean) {
       if (textInput !== field) return;
       textInput = undefined; field.remove(); preview.pending();
-      if (keep && label && field.value) selection.drawings.push({ t: 'text', x, y, s: field.value });
+      if (keep && label && field.value) selection.marks = addMark(selection.marks, { t: 'text', x, y, s: field.value });
       const changes = make().filter(c => !equivalent(c.property, c.before, c.after));
       if (keep && !label && changes.length) void commitEdit({ ...n, changes });
       surface.focus(); render(); syncEditor();
@@ -626,7 +650,7 @@ export function visualEditor(ctx: Ctx) {
     e.preventDefault(); surface.focus();
     const hit = hitAt(e.clientX, e.clientY), additive = e.shiftKey || e.ctrlKey || e.metaKey;
     drag = { start: point(e), end: point(e), hit, additive, points: [point(e)],
-      tool: tool === 'Select' && hit && nodes().some(el => el?.contains(hit)) && !additive ? 'Move' : tool };
+      tool: !annotating() && tool === 'Select' && hit && nodes().some(el => el?.contains(hit)) && !additive ? 'Move' : tool };
     if (drag.tool === 'Resize' || drag.tool === 'Move') {
       dragNote = note('edit', drag.tool);
       dragBaseline = drag.tool === 'Move' ? moveBaseline() : resizeBaseline();
@@ -674,8 +698,8 @@ export function visualEditor(ctx: Ctx) {
         order.splice(order.indexOf(dest) + Number(after), 0, ...moving);
         void edit('Reorder', changes('siblingIndex', (el, before) => moving.includes(el) ? String(order.indexOf(el)) : before));
       }
-    } else if (tool === 'Region' || tool === 'Point') selection.regions.push(tool === 'Region' ? rect : [...end, 0, 0]);
-    else if (tool === 'Arrow' || tool === 'Line' || tool === 'Pen') selection.drawings.push(drawing());
+    } else if (tool === 'Region' || tool === 'Point') selection.marks = addMark(selection.marks, tool === 'Region' ? rect : [...end, 0, 0]);
+    else if (tool === 'Arrow' || tool === 'Line' || tool === 'Pen') selection.marks = addMark(selection.marks, drawing());
     else if (tool === 'Label') { selection.anchor = end; startText(true); }
     else if (moved) {
       const [x, y, w, h] = rect;
@@ -693,18 +717,21 @@ export function visualEditor(ctx: Ctx) {
         if (!additive) selection.targets = [];
         selection.targets.push(bindings.pick(hit, e.clientX, e.clientY));
       }
-    } else selection.regions.push([...end, 0, 0]);
+    } else selection.marks = addMark(selection.marks, [...end, 0, 0]);
     selection.anchor = end;
     drag = undefined; ctx.hideHl(); render(); syncEditor();
   };
-  surface.ondblclick = e => { if (picker.value === 'Select') { e.preventDefault(); startText(false); } };
+  surface.ondblclick = e => { if (!annotating() && picker.value === 'Select') { e.preventDefault(); startText(false); } };
   surface.oncontextmenu = e => {
     e.preventDefault(); selection.menuPosition = [e.clientX + 12, e.clientY + 12]; place(); persist(); picker.focus();
   };
   surface.onkeydown = e => {
     if ((e.metaKey || e.ctrlKey) && ['z', 'y'].includes(e.key.toLowerCase())) void history(e.shiftKey || e.key.toLowerCase() === 'y');
-    else if (e.key === 'Delete' || e.key === 'Backspace') void edit('Delete', changes('display', () => 'none'));
-    else if (arrows[e.key]) stepNudge(e, arrows[e.key]!);
+    else if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (!annotating()) void edit('Delete', changes('display', () => 'none'));
+      else if (!saving && !drag) { selection.marks = removeMark(selection.marks); render(); }
+    }
+    else if (arrows[e.key]) { if (!annotating()) stepNudge(e, arrows[e.key]!); }
     else if (e.key === 'Enter') instruction.focus();
     else return;
     e.preventDefault();
@@ -774,14 +801,14 @@ export function visualEditor(ctx: Ctx) {
     if (ctx.checkPage()) ctx.renderAll();
     if (n.page !== ctx.page || (n.app ?? '') !== ctx.app) return;
     if (!ctx.work.openRevision(n, 'retarget')) return;
-    if (saving || colour) return;
+    if (saving || colour || drag || textInput || nudge) return;
     if (!active && !ctx.setMode('edit')) return;
     ctx.togglePanel(false);
     if (selection.id && !window.confirm('Discard your changes to the current note and edit another?')) return;
-    if (!selection.id && (count() || selection.body)) suspended = selection;
-    selection = { ...empty(), id: n.id, revision: n.revision, body: n.body, targets: [...n.targets ?? (n.target ? [n.target] : [])], regions: [...n.regions ?? []], drawings: [...n.drawings ?? []] };
+    if (!selection.id) suspended = selection;
+    selection = { ...empty(), id: n.id, revision: n.revision, body: n.body, targets: [...n.targets ?? (n.target ? [n.target] : [])], marks: marksFrom(n) };
     const r = nodes()[0]?.getBoundingClientRect();
-    selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : selection.regions[0]?.slice(0, 2) as Point ?? [10, 10];
+    selection.anchor = r ? [r.left + scrollX, r.bottom + scrollY] : n.regions?.[0]?.slice(0, 2) as Point ?? [10, 10];
     picker.value = 'Select'; surface.focus(); render();
   }
   return { syncEditor, editSelection, preview, bindings };
