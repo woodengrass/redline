@@ -134,7 +134,7 @@ test('clicking the corner makes arrows resize instead of move', async ({ page })
   });
 });
 
-for (const pick of ['narrow', 'pair', 'heading']) test(`native popup can flip on either axis over a ${pick} selection`, async ({ page }) => {
+for (const pick of ['narrow', 'pair', 'heading']) test(`native popup clears the ${pick} selection when it flips on either axis`, async ({ page }) => {
   await page.setViewportSize(pick === 'narrow' ? { width: 390, height: 844 } : { width: 1150, height: 800 });
   await review(page, async () => {
     await page.keyboard.press('e');
@@ -147,11 +147,28 @@ for (const pick of ['narrow', 'pair', 'heading']) test(`native popup can flip on
     const input = page.getByLabel('Background', { exact: true });
     const r = (await input.boundingBox())!;
     await input.click();
+    await expect(ui(page, 'input:open')).toBeFocused();
     for (const el of picks) {
       const box = (await el.boundingBox())!;
       expect(r.x + r.width - 235 >= box.x + box.width || r.x + 235 <= box.x ||
         r.y - 255 >= box.y + box.height || r.y + r.height + 255 <= box.y).toBe(true);
     }
+  });
+});
+
+test('a viewport-sized selection gets a live colour sample', async ({ page }) => {
+  await review(page, async () => {
+    const heading = page.locator('#title');
+    await heading.evaluate(el => { el.style.cssText = 'position:fixed;inset:0;margin:0;z-index:10'; });
+    await page.keyboard.press('e');
+    await mouseAt(page, heading);
+    await page.getByLabel('Background', { exact: true }).click();
+    await expect(ui(page, 'input:open')).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(heading).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const sample = ui(page, '.colour-sample');
+    await expect(sample).toHaveText('Agent settings', { timeout: 1500 });
+    await expect(sample).toHaveCSS('background-color', await heading.evaluate(el => getComputedStyle(el).backgroundColor));
   });
 });
 
