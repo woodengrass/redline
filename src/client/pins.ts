@@ -193,7 +193,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
   function renderPins(mode: 'refresh' | 'scroll' | 'layout' = 'refresh') {
     if (mode === 'refresh' || bindingRevision !== ctx.bindings.revision || bindingPage !== ctx.page) {
       const show = state.open || config.launcher;
-      const list = show ? ctx.pageNotes().filter(n => !n.whole && n.target && (!n.done || state.showDone)) : [];
+      const list = show ? ctx.pageNotes().filter(n => !n.done && !n.whole && n.target) : [];
       targets = list.map(note => ({
         note, element: ctx.bindings.ref(note)?.readOnlyComment ? undefined : targetOf(note),
       }));
@@ -229,7 +229,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
       marked.set(n.id, notes);
       const pin = pinFor(n.id);
       const number = cluster ? notes.length : ctx.numberOf(n);
-      pin.className = `pin ${cluster ? 'cluster' : n.type}${notes.every(item => item.done) ? ' done' : ''}`;
+      pin.className = `pin ${cluster ? 'cluster' : n.type}`;
       pin.setAttribute('aria-label', cluster ? `${number} notes` : `Note ${number}`);
       if (pin.textContent !== String(number)) pin.textContent = String(number);
       menu.target(pin, cluster);

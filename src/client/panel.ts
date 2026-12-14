@@ -138,7 +138,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
     }
     if (!target) { ctx.toast(t('elementNotFound'), true); return; }
     target.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    setTimeout(() => ctx.showHl(target, null), 350);
+    setTimeout(() => { if (ctx.pageNotes().some(note => note.id === n.id && !note.done)) ctx.showHl(target, null); }, 350);
     clearTimeout(highlightTimer);
     highlightTimer = setTimeout(() => { if (!ctx.draft) ctx.hideHl(); }, 1800);
   }
@@ -195,7 +195,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       h('span', { class: 'loc', title: tg?.selector ?? '' }, `${TYPE_ICON[n.type]}  ${loc}`),
       h('span', { class: 'acts' },
         here && n.type === 'comment' ? action('Edit selection and drawings', '⌖', () => ctx.editSelection(n)) : null,
-        !here || (!n.whole && tg) || n.regions?.length
+        !here || !n.done && ((!n.whole && tg) || n.regions?.length)
           ? action(here ? t('showOnPage') : t('openPage'), here ? '◎' : '↗', () => goTo(n, here)) : null,
         action(n.done ? t('reopen') : t('markDone'), n.done ? '↺' : '✓', () => {
           void ctx.notes.setDone(n, !n.done);
@@ -270,7 +270,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       cardMeta(n, here),
     );
     if (editor?.saving) for (const button of c.querySelectorAll<HTMLButtonElement>('.acts button')) button.disabled = true;
-    c.addEventListener('mouseenter', () => { const target = here ? ctx.targetOf(n) : null; if (target && !ctx.draft) ctx.showHl(target, null); });
+    c.addEventListener('mouseenter', () => { const target = here && !n.done ? ctx.targetOf(n) : null; if (target && !ctx.draft) ctx.showHl(target, null); });
     c.addEventListener('mouseleave', () => { if (!ctx.draft) ctx.hideHl(); });
     return c;
   }

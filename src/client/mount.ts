@@ -136,6 +136,9 @@ function core(context: () => Ctx, keyNow: () => string, state: ViewState, config
         return;
       }
       ctx.version = data.version;
+      // Removing the hovered pin or card does not dispatch mouseleave.
+      if (!ctx.draft) ctx.hideHl();
+      ctx.el.tip.style.display = 'none';
       ctx.savedNotes = data.notes;
       ctx.draftStore.reconcile(data.notes);
       config.dir = data.root;

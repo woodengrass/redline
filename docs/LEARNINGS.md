@@ -162,3 +162,5 @@ The batch proves the server received Submit, but the browser request event arriv
 ## L87 — Shutdown must deliver the last response (2026-12-14)
 
 Proxy shutdown destroys every socket. Let the close response carrying the upstream origin finish first. Keep the terminal result in the review session even after the listener stops: the agent may be between waits. `review.spec.ts` checks navigation and a pending wait; `mcp.test.ts` checks a later wait and the stopped listener.
+
+Removing a hovered pin or card does not fire `mouseleave`. Clear transient highlights and tooltips when applying a new snapshot; `review.spec.ts` completes a note under the pointer before reload.

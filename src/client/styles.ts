@@ -122,7 +122,6 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
   padding: 6px 8px; overflow-wrap: anywhere; border-radius: 6px; }
 .pin-picker button:hover, .pin-picker button:focus-visible { background: var(--bg-3); }
 .pin-number { color: var(--ink-2); font-weight: 650; }
-.pin.done { background: var(--done); color: var(--on-done); }
 .pin.resolved { background: var(--ok); color: #0b2a1c; }
 .pin.text::after, .pin.sketch::after { position: absolute; right: -7px; bottom: -6px; font-size: 9px;
   background: #fff; color: var(--ink-on-white); border-radius: 4px; padding: 0 3px; pointer-events: none; }
