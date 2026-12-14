@@ -8,6 +8,7 @@ import { editHistory } from './edit-history.ts';
 import { movementFrom, resizeFrom } from './geometry.ts';
 import { addMark, markName, marksFrom, removeMark, splitMarks, stepMarks } from './marks.ts';
 import { currentValue, livePreview } from './preview.ts';
+import { scrollContainer, siblingGroup } from './reorder.ts';
 import { bboxOf, shapeSvg } from './sketch.ts';
 import type { Selection } from './draft-store.ts';
 import { currentPageUrl } from './work.ts';
@@ -94,7 +95,8 @@ export function visualEditor(ctx: Ctx) {
   const handle = h('button', { class: 'resize-handle', title: 'Drag to resize', hidden: true });
   const feedback = h('span', { class: 'gesture-feedback', hidden: true });
   const region = h('button', { class: 'gesture-feedback', hidden: true }, 'Use as region');
-  outlines.append(handle, feedback, region);
+  const insertion = h('div', { class: 'insertion-line', hidden: true });
+  outlines.append(handle, feedback, region, insertion);
   const menu = h('div', { class: 'edit-menu' });
   const grip = ctx.config.draggable ? h('span', { class: 'edit-grip', title: 'Drag editing menu', 'aria-hidden': 'true' }, '⋮⋮') : null;
   const picker = h('select', { 'aria-label': 'Selection tool' });
@@ -229,7 +231,7 @@ export function visualEditor(ctx: Ctx) {
     outlines.querySelector('svg')?.remove();
     outlines.prepend(svg);
     const view = viewport(), first = els[0]?.getBoundingClientRect();
-    handle.hidden = annotating() || !first || !overlaps(view, first) || !!textInput;
+    handle.hidden = annotating() || picker.value === 'Reorder' || !first || !overlaps(view, first) || !!textInput;
     if (!handle.hidden && first) {
       const half = handle.offsetWidth / 2;
       handle.style.left = `${clamp(first.right - half, view.left, view.right - 2 * half)}px`;
@@ -323,7 +325,15 @@ export function visualEditor(ctx: Ctx) {
     syncSaveButton();
     controls.replaceChildren();
     actions.replaceChildren();
-    if (canEdit) {
+    if (canEdit && picker.value === 'Reorder') {
+      const group = siblingGroup(nodes());
+      if (!group) actions.append('Select items in the same group to reorder.');
+      else for (const later of [false, true]) {
+        const move = btn(later ? 'Move later' : 'Move earlier', () => stepOrder(later));
+        move.disabled = saving || !group.step(later);
+        actions.append(move);
+      }
+    } else if (canEdit) {
       const parent = selected[0].parentElement;
       if (selected.length === 1 && parent && parent !== document.body) {
         actions.append(btn('Select parent', () => {
@@ -714,6 +724,59 @@ export function visualEditor(ctx: Ctx) {
     surface.setPointerCapture(e.pointerId);
   }
   surface.onpointerdown = e => begin(e, picker.value as Tool);
+  function applyOrder(order?: Element[]) {
+    if (order) void edit('Reorder', changes('siblingIndex', el => String(order.indexOf(el))));
+  }
+  function stepOrder(later: boolean) {
+    if (saving || drag) return;
+    applyOrder(siblingGroup(nodes())?.step(later));
+  }
+  function draggingGroup() {
+    const hit = drag?.hit;
+    if (!hit) return;
+    const group = siblingGroup(nodes());
+    if (group?.moving.some(el => el.contains(hit))) return group;
+  }
+  let scrollFrame = 0;
+  function previewOrder(x: number, y: number) {
+    cancelAnimationFrame(scrollFrame);
+    const group = draggingGroup();
+    const dest = group?.drop(x, y, hitAt(x, y));
+    insertion.hidden = feedback.hidden = !dest;
+    if (dest) {
+      const { left, top, width, height } = dest.line;
+      Object.assign(insertion.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+      feedback.textContent = dest.label;
+      showAt(feedback, x, y);
+    }
+    if (!group || !drag) return;
+    for (const horizontal of [false, true]) {
+      const scroll = scrollContainer(drag.hit, horizontal);
+      if (!scroll) continue;
+      const box = scroll === document.scrollingElement ? viewport() : scroll.getBoundingClientRect();
+      const [at, low, high] = horizontal ? [x, box.left, box.right] : [y, box.top, box.bottom];
+      const delta = at < low + 18 ? -6 : at > high - 18 ? 6 : 0;
+      const axis = horizontal ? 'scrollLeft' : 'scrollTop';
+      const max = horizontal ? scroll.scrollWidth - scroll.clientWidth : scroll.scrollHeight - scroll.clientHeight;
+      if (!delta || (delta < 0 ? scroll[axis] <= 0 : scroll[axis] >= max)) continue;
+      scrollFrame = requestAnimationFrame(() => {
+        const before = scroll[axis];
+        scroll[axis] += delta;
+        if (scroll[axis] !== before) previewOrder(x, y);
+      });
+      break;
+    }
+  }
+  ctx.life.add(() => cancelAnimationFrame(scrollFrame));
+  surface.onwheel = e => {
+    if (e.ctrlKey) return;
+    const scroller = scrollContainer(hitAt(e.clientX, e.clientY), Math.abs(e.deltaX) > Math.abs(e.deltaY));
+    if (!scroller || scroller === document.scrollingElement) return;
+    e.preventDefault();
+    const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? scroller.clientHeight : 1;
+    scroller.scrollBy(e.deltaX * unit, e.deltaY * unit);
+    if (drag?.tool === 'Reorder') previewOrder(e.clientX, e.clientY);
+  };
   function drawing(): Drawing {
     const { start: [x1, y1], end: [x2, y2], tool, points } = drag!;
     return tool === 'Pen' ? { t: 'pen', pts: points } : { t: tool === 'Arrow' ? 'arrow' : 'line', x1, y1, x2, y2 };
@@ -732,6 +795,7 @@ export function visualEditor(ctx: Ctx) {
       preview.pending({ ...dragNote, changes: geometryChanges(dragBaseline, drag.end[0] - drag.start[0], drag.end[1] - drag.start[1]) });
       draw(); place();
     } else if (['Pen', 'Arrow', 'Line'].includes(drag.tool)) draw(drawing());
+    else if (drag.tool === 'Reorder') previewOrder(e.clientX, e.clientY);
     else if (drag.tool === 'Select' || drag.tool === 'Marquee') {
       const rect = rectangle(drag.start, drag.end);
       const candidates = marquee(rect, ctx.host, boxes ??= marqueeBoxes(ctx.host));
@@ -741,6 +805,7 @@ export function visualEditor(ctx: Ctx) {
     } else draw(rectangle(drag.start, drag.end));
   };
   function endDrag() {
+    cancelAnimationFrame(scrollFrame); insertion.hidden = true;
     drag = undefined; boxes = undefined; dragNote = undefined; feedback.hidden = true;
   }
   surface.onpointercancel = () => { endDrag(); preview.pending(); draw(); syncEditor(); };
@@ -753,18 +818,7 @@ export function visualEditor(ctx: Ctx) {
     if (dragNote) { dragNote = undefined; preview.pending(); }
     if (tool === 'Resize' || tool === 'Move' && (dx || dy)) void edit(tool, geometryChanges(dragBaseline, dx, dy));
     else if (tool === 'Reorder') {
-      let dest = hitAt(e.clientX, e.clientY);
-      const selected = new Set(nodes());
-      const parents = new Set([...selected].map(el => el?.parentElement));
-      while (dest && !parents.has(dest.parentElement)) dest = dest.parentElement;
-      if (moved && hit && [...selected].some(el => el?.contains(hit)) && dest?.parentElement && !selected.has(dest)) {
-        const siblings = [...dest.parentElement.children];
-        const moving = siblings.filter(el => selected.has(el as HTMLElement));
-        const order = siblings.filter(el => !moving.includes(el));
-        const after = siblings.indexOf(moving[0]) < siblings.indexOf(dest);
-        order.splice(order.indexOf(dest) + Number(after), 0, ...moving);
-        void edit('Reorder', changes('siblingIndex', (el, before) => moving.includes(el) ? String(order.indexOf(el)) : before));
-      }
+      if (moved) applyOrder(draggingGroup()?.drop(e.clientX, e.clientY, hitAt(e.clientX, e.clientY))?.order);
     } else if (tool === 'Region' || tool === 'Point') {
       if (tool === 'Point') selection.marks = addMark(selection.marks, [...end, 0, 0]);
       else if (dx && dy) selection.marks = addMark(selection.marks, rect);
@@ -808,7 +862,10 @@ export function visualEditor(ctx: Ctx) {
       if (!annotating()) void edit('Delete', changes('display', () => 'none'));
       else if (!saving && !drag) { selection.marks = removeMark(selection.marks); render(); }
     }
-    else if (arrows[e.key]) { if (!annotating()) stepNudge(e, arrows[e.key]!); }
+    else if (arrows[e.key]) {
+      if (picker.value === 'Reorder') stepOrder(e.key === 'ArrowRight' || e.key === 'ArrowDown');
+      else if (!annotating()) stepNudge(e, arrows[e.key]!);
+    }
     else if (e.key === 'Enter') instruction.focus();
     else return;
     e.preventDefault();
