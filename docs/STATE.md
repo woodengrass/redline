@@ -21,6 +21,7 @@ The coding agent starts Redline's local reverse proxy with `open_review` over st
 | Compound selection and individual part removal, marquee, points/regions, label/pen/arrow/line, draft-preserving retargeting, instruction validation/focus, group reorder and revising/removing an edit | `test/e2e/overlay.spec.ts` |
 | Contextual Undo, independent mark history and selection-only retarget gestures, including Cancel over an existing draft | `test/e2e/notes.spec.ts` |
 | Mark-only pins, full drawing previews and direct Redraw with single-step undo | `test/e2e/notes.spec.ts` mark pin |
+| Sketch and Edit share a canvas, colour palette and mark history. Uncaptioned marks block Submit. Sketch revisions update document coordinates, SVG and capture, including imported viewport-only sketches. | `test/e2e/notes.spec.ts`, `overlay.spec.ts`, `mobile.spec.ts`, `test/unit/format.test.ts` |
 | Marquee excludes clipped log rows, hidden and covered elements, and sends the visible outer card once | `test/e2e/notes.spec.ts` |
 | Word-sized marquee with live count, empty-region recovery, parent selection, small moves, explicit bulk replacement, blank deselection and drawing-only Notes labels. Resize reports visible bounds and supports focused arrows; submitted values keep fractions. | `test/e2e/notes.spec.ts` canvas gestures |
 | Reorder previews insertion, accepts gaps, uses arrows and earlier/later controls, explains mixed groups and scrolls nested lists by wheel or held drag | `test/e2e/notes.spec.ts`, `overlay.spec.ts`, `preview.spec.ts` |

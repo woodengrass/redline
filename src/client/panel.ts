@@ -198,13 +198,13 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       h('span', { class: 'num', title: n.type }, String(ctx.numberOf(n))),
       h('span', { class: 'loc', title: tg?.selector ?? '' }, `${TYPE_ICON[n.type]}  ${loc}`),
       h('span', { class: 'acts' },
-        here && n.type === 'comment' ? action('Edit selection and drawings', '⌖', () => ctx.editSelection(n)) : null,
+        here && (n.type === 'comment' || n.type === 'sketch' && (n.drawings?.length || n.regions?.length)) ? action('Edit selection and drawings', '⌖', () => ctx.editSelection(n)) : null,
         !here || !n.done && ((!n.whole && tg) || n.regions?.length || n.drawings?.length)
           ? action(here ? t('showOnPage') : t('openPage'), here ? '◎' : '↗', () => goTo(n, here)) : null,
         action(n.done ? t('reopen') : t('markDone'), n.done ? '↺' : '✓', () => {
           void ctx.notes.setDone(n, !n.done);
         }),
-        action(t('edit'), '✎', () => editCard(c(), n)),
+        action(t('edit'), '✎', () => here && n.type === 'sketch' && (n.drawings?.length || n.regions?.length) ? ctx.editSelection(n) : editCard(c(), n)),
         deleteButton(n),
       ),
     );

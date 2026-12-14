@@ -18,6 +18,8 @@ test('round-trips notes through markdown', () => {
     base({ body: 'Make this secondary.\n\nSecond paragraph.', target: { tag: 'button', text: 'Save -- draft', testid: 'save', source: { file: 'src/A.svelte', line: 4 } }, screenshot: '../assets/abc123.png' }),
     base({ id: 'def456', type: 'text', from: 'Old\nline', to: 'New line', body: '', reply: 'Changed in A.svelte', done: true, target: { tag: 'h1', text: 'Old' } }),
     base({ id: 'ghi789', type: 'sketch', whole: true, sketch: '../assets/ghi789.svg', body: '' }),
+    base({ id: 'ink789', type: 'sketch', sketch: '../assets/ink789.svg', body: '',
+      drawings: [{ t: 'rect', x1: 10, y1: 20, x2: 80, y2: 60, c: '#ffb020' }] }),
     base({ id: 'edit123', type: 'edit', targets: [{ selector: 'h1' }, { selector: 'footer' }],
       body: '\nUse this copy:\n> Quote\n### [ ] A heading\n\\literal\n', reply: '  revised  ',
       changes: [{ target: 1, property: 'text', before: '', after: 'Contact' }], regions: [[1, 2, 30, 40]],
@@ -28,6 +30,7 @@ test('round-trips notes through markdown', () => {
   assert.match(md, /### \[ \] Comment · `button` “Save -- draft” · \[data-testid="save"\] · src\/A\.svelte:4/);
   assert.match(md, /```diff\n- Old\n- line\n\+ New line\n```/);
   assert.match(md, /Live edit · 2 elements, 1 region, 1 drawing/);
+  assert.match(md, /drawing colour.*annotation/i);
   assert.ok(!md.includes('Save -- draft"'), 'no raw -- inside the html comment');
   const back = parsePage(md);
   assert.deepEqual(back, notes);

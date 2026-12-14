@@ -170,10 +170,10 @@ button.gesture-feedback { pointer-events:auto; }
 .btn:disabled { opacity: .5; cursor: default; }
 
 /* sketch */
-.rl-sketch { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: auto; cursor: crosshair; touch-action: none; }
+.edit-menu[hidden] { display:none; }
 .rl-sketch-input { position: fixed; min-width: 160px; padding: 4px 8px; border-radius: 6px; border: 2px solid var(--ink); outline: 0;
   background: #fff; color: #111; font: 600 16px system-ui, sans-serif; pointer-events: auto; }
-.tools { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; white-space: nowrap; width: max-content; max-width: calc(100vw - 16px); padding: 4px; border-radius: 12px;
+.tools { position: fixed; left: calc((100vw - var(--panel-w, 0px)) / 2); top: 16px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; white-space: nowrap; width: max-content; max-width: calc(100vw - var(--panel-w, 0px) - 16px); padding: 4px; border-radius: 12px;
   background: var(--bg); border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0,0,0,.35); pointer-events: auto; }
 .tools button { padding: 6px 10px; border-radius: 8px; color: var(--fg-2); display: flex; gap: 6px; align-items: center; }
 .tools button:hover { background: var(--bg-3); color: var(--fg); }

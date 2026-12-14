@@ -1,6 +1,7 @@
 import type { EditUpdate, NewNoteRequest, NoteCommand, NotesResponse, Opened, RevisionChanges, StoredNote, LiveQueryRequest } from '../shared/types.ts';
 import { API_BASE } from '../shared/types.ts';
 import type { OverlayConfig } from './options.ts';
+import { legacyDrawings } from './sketch.ts';
 
 /** Where a live page is: its page key, path and title. */
 export interface LiveQuery { page: string; path: string; title: string }
@@ -59,6 +60,11 @@ export const transport = {
     const data: NotesResponse = await r.json();
     if (!Array.isArray(data?.notes) || typeof data.version !== 'string' || !data.version || typeof data.root !== 'string')
       throw new Error('Incomplete notes response');
+    await Promise.all(data.notes.map(async note => {
+      if (note.type !== 'sketch' || note.drawings || !note.sketch) return;
+      const asset = await fetch(transport.assetUrl(note.sketch)).catch(() => undefined);
+      if (asset?.ok) note.drawings = legacyDrawings(await asset.text(), note.scroll);
+    }));
     return data;
   },
   create: (req: NewNoteRequest & { note: { type: 'comment' | 'text' | 'sketch' } }) => api<StoredNote>('POST', '/notes', req),

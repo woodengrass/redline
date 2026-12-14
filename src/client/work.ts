@@ -1,5 +1,5 @@
 import type { StoredNote } from '../shared/types.ts';
-import type { DraftStore } from './draft-store.ts';
+import { hasInstruction, type DraftStore } from './draft-store.ts';
 import type { Ctx } from './context.ts';
 
 export function currentPageUrl(): URL {
@@ -42,7 +42,7 @@ export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], 
     const work = sources.flatMap(source => source());
     if (!allPages) return work;
     for (const [route, saved] of store.selections) {
-      if (route === page() || !saved.id && !saved.body.trim()) continue;
+      if (route === page() || !hasInstruction(saved)) continue;
       const reveal = () => toast(`Return to ${route} to save or cancel the selection draft.`, true, undefined, [{
         label: 'Return to draft', primary: true, onClick: () => navigate(saved.url || route, true, route),
       }]);

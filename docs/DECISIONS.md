@@ -186,3 +186,9 @@ Reorder requires one parent for the entire selection. Show the insertion edge an
 ## D101 — Select the ink, replace one mark (2026-12-15)
 
 Use document-space mark bounds when there is no element to pin. Render the complete note on hover and keep the selected preview while Notes is open. Hit-test strokes and labels on click, leaving the canvas in charge of drags. Redraw replaces the mark in place as one D97 step; no vector handles.
+
+## D102 — One drawing canvas, two entry points (2026-12-15)
+
+Keep S as the quick sketch entry with Done, optional capture and a containing-element hint. Use Edit’s document coordinates, palette, gestures and D97 history for both. Retain D93’s live protection through the sketch caption. In either mode a drawing is enough to save without prose, but Submit blocks on unsaved ink, including on another route. Bare element picks still need instructions.
+
+Save structured drawings with optional ink colour `c` alongside sketch assets. Reopen them in the selection editor and regenerate the SVG on revision. Read older Redline SVG ink paths and labels with the saved scroll offset; materialize those marks in Markdown only on revision. Never inject an asset as live markup.

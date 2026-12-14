@@ -20,7 +20,6 @@ import { pinsPart } from './pins.ts';
 import { panelPart } from './panel.ts';
 import { draftPart } from './draft.ts';
 import { textPart } from './text.ts';
-import { sketchPart } from './sketch-tools.ts';
 import { dragPart } from './drag.ts';
 import { installInput } from './input.ts';
 import { visualEditor } from './visual-editor.ts';
@@ -70,7 +69,7 @@ export async function mount() {
   const ctx: Ctx = Object.assign(base, services, {} as UiParts);
   const parts = {
     ...toastPart(ctx), ...reviewPart(ctx), ...barPart(ctx), ...pinsPart(ctx), ...draftPart(ctx),
-    ...panelPart(ctx), ...textPart(ctx), ...sketchPart(ctx), ...dragPart(ctx), ...visualEditor(ctx),
+    ...panelPart(ctx), ...textPart(ctx), ...dragPart(ctx), ...visualEditor(ctx),
   } satisfies Omit<UiParts, 'syncLoop'>;
   Object.assign(ctx, parts);
   installInput(ctx);
@@ -202,7 +201,6 @@ function core(context: () => Ctx, keyNow: () => string, state: ViewState, config
     if (ctx.draft) ctx.cancelDraft();
     if (m !== 'idle' && !state.open) { state.open = true; }
     state.mode = state.mode === m ? 'idle' : m;
-    if (state.mode === 'sketch') ctx.startSketch();
     ctx.hideHl(); ctx.persist(); ctx.renderAll();
     return true;
   }

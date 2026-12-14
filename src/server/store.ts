@@ -42,6 +42,7 @@ export function cleanPatch(p: unknown): NotePatch {
   if (Array.isArray(src.drawings)) out.drawings = src.drawings;
   if (Array.isArray(src.afterValues) && src.afterValues.every(v => typeof v === 'string')) out.afterValues = src.afterValues;
   if (typeof src.screenshotData === 'string') out.screenshotData = src.screenshotData;
+  if (typeof src.sketchData === 'string' && src.sketchData.startsWith('<svg')) out.sketchData = src.sketchData;
   if (src.discardEdit === true) out.discardEdit = true;
   if (Array.isArray(src.scroll) && src.scroll.length === 2 && src.scroll.every(Number.isFinite)) out.scroll = [src.scroll[0], src.scroll[1]];
   if (Array.isArray(src.viewport) && src.viewport.length === 3 && src.viewport.every(Number.isFinite)) out.viewport = [src.viewport[0], src.viewport[1], src.viewport[2]];
@@ -437,8 +438,11 @@ export function createStore(opts: StoreOptions) {
     }
     if (typeof patch.body === 'string') n.body = patch.body;
     if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
-    if (n.type === 'comment') {
+    if (n.type === 'comment' || n.type === 'sketch') {
       const original = JSON.stringify(selection(n));
+      if (n.type === 'sketch' && patch.sketchData) {
+        await lock.write(path.join(assetsDir, `${n.id}.svg`), patch.sketchData);
+      }
       if (patch.targets) { n.targets = patch.targets; n.target = patch.targets[0]; delete n.whole; }
       if (patch.regions) n.regions = patch.regions;
       if (patch.drawings) n.drawings = patch.drawings;

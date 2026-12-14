@@ -6,7 +6,7 @@ import type { Note, NoteType, StoredNote, Target } from '../shared/types.ts';
 import type { Life } from './dom.ts';
 import type { Shield } from './shield.ts';
 import type { Mark } from './capture.ts';
-import type { SketchLayer } from './sketch.ts';
+import type { Marks } from './marks.ts';
 import type { OverlayConfig } from './options.ts';
 import type { Translate } from './strings.ts';
 import type { noteCommands, transport } from './transport.ts';
@@ -20,7 +20,7 @@ export interface Draft {
   origin: { page: string; url: string; title: string };
   type: Exclude<NoteType, 'edit'>; el?: Element | null; whole?: boolean; x: number; y: number;
   target?: Target;     // retained when a restored comment's element no longer resolves
-  from?: string; to?: string; sketch?: SketchLayer; editor?: HTMLElement;
+  from?: string; to?: string; sketch?: Marks; editor?: HTMLElement;
   pos?: { x: number; y: number };     // where the popover was dragged to (D69): kept until the draft closes
 }
 
@@ -124,9 +124,6 @@ export interface UiParts {
   /* text.ts */
   startTextEdit(block: Element): Promise<void>;
   /* sketch-tools.ts */
-  startSketch(): void;
-  endSketch(keep: boolean): void;
-  renderTools(): void;
   /** A key while sketching; true when it was the sketch's. */
   sketchKey(e: KeyboardEvent): boolean;
 }

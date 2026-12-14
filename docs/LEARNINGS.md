@@ -190,3 +190,7 @@ The taller menu over a wide heading covered Delete. Control-click then lost focu
 ## L92 — A visible pin can still be under the canvas (2026-12-15)
 
 Place the canvas before pins. Pointer capture keeps a drag crossing one on the canvas. The previous target-only filter discarded even a complete region and arrow. `notes.spec.ts` opens that pin in Edit, checks both paths, replaces the arrow, undoes and redoes it and checks the delivered batch.
+
+## L93 — A drawing is work before it has a caption (2026-12-15)
+
+Checking only instruction text let Submit deliver other notes while leaving the arrow behind. Check marks too, both in the active editor and in saved selections. The old sketch shortcut filter rejected Meta before Undo and its viewport paths stayed fixed during page scroll. `notes.spec.ts` checks the blocked batch, Meta undo/redo, wheel displacement after Space, revised SVG and delivered coordinates for new and legacy sketches.

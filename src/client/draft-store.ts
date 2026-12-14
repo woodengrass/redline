@@ -4,10 +4,14 @@ import { marksFrom, type Marks } from './marks.ts';
 import type { EditStep } from './edit-history.ts';
 
 export type Selection = {
+  sketch?: boolean;
   targets: Target[]; marks: Marks; body: string; anchor: [number, number];
   tool?: string;
   menuPosition?: [number, number];
 } & (Opened | { id?: never; revision?: never });
+export function hasInstruction(draft: Selection) {
+  return !!(draft.id || draft.body.trim() || draft.marks.items.length);
+}
 type SavedSelection = Selection & { suspended?: Selection; url: string };
 export type CommentSnapshot = {
   draft: Pick<Draft, 'x' | 'y' | 'pos' | 'whole' | 'origin'>;

@@ -68,9 +68,10 @@ test('Sketch history, page anchoring and pencil revision preserve the remaining 
     await expect(ink).toHaveCount(1);
     await page.keyboard.press('Meta+Shift+z');
     await expect(ink).toHaveCount(2);
+    const before = (await ink.first().boundingBox())!;
     await page.keyboard.press('Space');
     await page.mouse.wheel(0, 80);
-    await expect.poll(async () => (await ink.first().boundingBox())?.y).toBe(110);
+    await expect.poll(async () => (await ink.first().boundingBox())?.y).toBe(before.y - 80);
     await page.keyboard.press('Enter');
     const saved = await recorded(page, () => draft(page).press('Control+Enter'));
     await openNotes(page);
@@ -84,7 +85,36 @@ test('Sketch history, page anchoring and pencil revision preserve the remaining 
       id: saved.id, drawings: [{ t: 'rect', y1: 190, y2: 270, c: '#ffb020' }],
     }] });
     const svg = await page.request.get(new URL(`/__redline/assets/${saved.sketch!.split('/').pop()}`, page.url()).href);
-    expect(await svg.text()).not.toContain('M490 340');
+    const content = await svg.text();
+    expect(content).toContain('M130 190h180v80h-180Z');
+    expect(content).not.toContain('M490 340');
+  });
+});
+
+test('a viewport-only sketch reopens at its original document position', async ({ page }) => {
+  await review(page, async call => {
+    const r = await page.request.post(new URL('/__redline/notes', page.url()).href, {
+      headers: { 'x-redline': '1' },
+      data: {
+        note: { type: 'sketch', whole: true, scroll: [0, 80], body: 'Old sketch', page: '/', url: page.url() },
+        sketch: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800"><g>
+          <path d="M130 110h180v80h-180Z" stroke="black" stroke-width="8"/>
+          <path d="M130 110h180v80h-180Z" stroke="#ffb020" stroke-width="3"/>
+          <text x="350" y="200" fill="#ff2d55">Label</text></g></svg>`,
+      },
+    });
+    const saved = await r.json();
+    await page.reload();
+    await openNotes(page);
+    await notes(page).getByTitle('Edit', { exact: true }).click();
+    await expect(ui(page, '.edit-outlines text')).toHaveText('Label');
+    await page.keyboard.press('Backspace');
+    await page.getByText('Update note', { exact: true }).click();
+    await expect(page.getByText('Update note', { exact: true })).toBeHidden();
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [{
+      id: saved.id, drawings: [{ t: 'rect', y1: 190, y2: 270, c: '#ffb020' }],
+    }] });
   });
 });
 
