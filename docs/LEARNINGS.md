@@ -193,8 +193,7 @@ Place the canvas before pins. Pointer capture keeps a drag crossing one on the c
 
 ## L93 — A drawing is work before it has a caption (2026-12-15)
 
-Checking only instruction text let Submit deliver other notes while leaving the arrow behind. Check marks too, both in the active editor and in saved selections. The old sketch shortcut filter rejected Meta before Undo and its viewport paths stayed fixed during page scroll. `notes.spec.ts` checks the blocked batch, Meta undo/redo, wheel displacement after Space, revised SVG and delivered coordinates for new and legacy sketches.
-Sketch replaces the active selection even on the same route. Deduplicate saved drafts by live editor ownership, not location. `notes.spec.ts` submits from Notes over Sketch and checks both suspended ink and revised text through delivery.
+Checking only instruction text or assuming Edit owns the current route let Submit skip ink and revisions behind Sketch. Deduplicate saved drafts by live editor ownership, not location. The old sketch shortcut filter rejected Meta before Undo and its viewport paths stayed fixed during scroll. `notes.spec.ts` checks blocked batches and delivery from Notes over Sketch, Meta undo/redo, wheel displacement after Space, revised SVG and coordinates for new and legacy sketches.
 
 ## L94 — A fitting menu can hide the work (2026-12-15)
 Explicit newlines missed soft wraps. `overlay.spec.ts` checks actual textarea overflow, both popup anchors at 1150 and 390 px and one-click colour saves. Chrome 159 opened a 234 × 252 panel above the phone button and heading, and left of the input’s right edge over Delete. `notes.spec.ts` checks both flips and a viewport-sized target’s live sample. Measure the mounted controls; rebuilding an open picker breaks L56.
