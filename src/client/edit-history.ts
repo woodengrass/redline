@@ -41,6 +41,9 @@ export function editHistory(ctx: Ctx, preview: ReturnType<typeof livePreview>) {
     }
     const before = edits.slice().reverse().filter(include);
     if (!before.length || !include(gesture)) return;
+    // A permutation has only one caption. Keep the ordered steps instead
+    // when collapsing them could lose a reviewer's instruction or its target.
+    if (before.some(n => n.body !== gesture.body)) return { before: [], after: [gesture] };
     const moved = preview.orderChanges(parent, [...items.keys()]);
     if (!moved) return;
     const targets = moved.map(({ el }) => items.get(el)!);
