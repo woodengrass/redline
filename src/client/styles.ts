@@ -26,6 +26,8 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .gesture-feedback { position:fixed; background:var(--bg); color:var(--fg); border-radius:5px; padding:4px 8px; z-index:1; }
 button.gesture-feedback { pointer-events:auto; }
 .insertion-line { position:fixed; background:var(--ink-on-white); box-shadow:0 0 0 1px white; }
+.move-badge { position:fixed; pointer-events:auto; cursor:move; touch-action:none; transform:translate(-50%,-50%); background:var(--ink-on-white); color:white;
+  border-radius:5px; font:16px/20px system-ui; text-align:center; width:20px; }
 .edit-workspace[aria-busy=true] .edit-surface { cursor:progress; }
 .edit-menu, .edit-text { pointer-events:auto; position:fixed; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px; }
 .edit-menu { width:max-content; max-width:calc(100vw - 12px); overflow:auto; box-shadow:0 3px 16px #0005; }

@@ -70,7 +70,7 @@ function marquee([x, y, width, height]: Rect, host: HTMLElement, boxes: ReturnTy
     let r = box;
     if (!enclosed(r)) {
       // Text lines often occupy only a fraction of a block's layout width.
-      if (el.childElementCount || !el.textContent?.trim()) continue;
+      if ((el.childElementCount && !el.matches('button,a,[role=button],p,h1,h2,h3,h4,h5,h6')) || !el.textContent?.trim()) continue;
       range.selectNodeContents(el);
       r = range.getBoundingClientRect();
       if (!r.width || !r.height || !enclosed(r)) continue;
@@ -96,7 +96,8 @@ export function visualEditor(ctx: Ctx) {
   const feedback = h('span', { class: 'gesture-feedback', hidden: true });
   const region = h('button', { class: 'gesture-feedback', hidden: true }, 'Use as region');
   const insertion = h('div', { class: 'insertion-line', hidden: true });
-  outlines.append(handle, feedback, region, insertion);
+  const moveBadge = h('span', { class: 'move-badge', hidden: true, 'aria-hidden': 'true' }, '✥');
+  outlines.append(handle, feedback, region, insertion, moveBadge);
   const menu = h('div', { class: 'edit-menu' });
   const grip = ctx.config.draggable ? h('span', { class: 'edit-grip', title: 'Drag editing menu', 'aria-hidden': 'true' }, '⋮⋮') : null;
   const picker = h('select', { 'aria-label': 'Selection tool' });
@@ -212,6 +213,10 @@ export function visualEditor(ctx: Ctx) {
     const els = nodes();
     for (const el of els) if (el) {
       const r = el.getBoundingClientRect();
+      if (picker.value === 'Reorder') {
+        const list = scrollContainer(el.parentElement);
+        if (list && list !== document.scrollingElement && !overlaps(list.getBoundingClientRect(), r)) continue;
+      }
       if (r.width || r.height) rects.push([r.x + scrollX, r.y + scrollY, r.width, r.height]);
     }
     const drawings = bboxOf(shapes);
@@ -232,6 +237,11 @@ export function visualEditor(ctx: Ctx) {
     outlines.prepend(svg);
     const view = viewport(), first = els[0]?.getBoundingClientRect();
     handle.hidden = annotating() || picker.value === 'Reorder' || !first || !overlaps(view, first) || !!textInput;
+    moveBadge.hidden = handle.hidden || picker.value !== 'Select' || !!drag;
+    if (!moveBadge.hidden && first) {
+      moveBadge.style.left = `${clamp(first.left + first.width / 2, 12, innerWidth - 12)}px`;
+      moveBadge.style.top = `${first.top}px`;
+    }
     if (!handle.hidden && first) {
       const half = handle.offsetWidth / 2;
       handle.style.left = `${clamp(first.right - half, view.left, view.right - 2 * half)}px`;
@@ -245,7 +255,9 @@ export function visualEditor(ctx: Ctx) {
     }
   }
   handle.onpointerdown = e => begin(e, 'Resize');
+  moveBadge.onpointerdown = e => begin(e, 'Move');
   handle.onfocus = () => draw();
+  handle.onclick = () => { if (ctx.shadow.activeElement === handle) ctx.toast('Arrows to resize · Shift for 10 px'); };
   handle.onblur = () => { feedback.hidden = true; finishNudge(); };
   handle.onkeydown = e => {
     const delta = arrows[e.key];
@@ -359,7 +371,7 @@ export function visualEditor(ctx: Ctx) {
       }
       if (selected.length > 1) actions.append(btn(`Replace text on ${selected.length} items`, () => startText(false)),
         h('small', {}, `Resize affects all ${selected.length}`));
-      if (picker.value === 'Select') actions.append(h('small', {}, '✥ Drag to move · Arrows to nudge'));
+      if (picker.value === 'Select') actions.append(h('small', {}, 'Drag to move · Arrows to nudge'));
       for (const [name, property] of [['Text colour', 'color'], ['Background', 'background-color']] as const) {
         const state = swatch(selected.map(el => currentValue(el, property)));
         const { status } = state;
@@ -728,11 +740,12 @@ export function visualEditor(ctx: Ctx) {
     field.onblur = () => finish(true);
     layer.append(field); field.focus(); field.select();
   }
-  function begin(e: PointerEvent, tool: Tool | 'Resize') {
+  function begin(e: PointerEvent, tool: Tool | 'Resize' | 'Move') {
     finishNudge();
     if (colour || saving || e.button !== 0) return;
     e.preventDefault(); surface.focus();
-    const hit = hitAt(e.clientX, e.clientY), additive = e.shiftKey || e.ctrlKey || e.metaKey;
+    const hit = tool === 'Move' ? nodes()[0] : hitAt(e.clientX, e.clientY);
+    const additive = tool !== 'Move' && (e.shiftKey || e.ctrlKey || e.metaKey);
     ctx.hideHl(); emptyBox = undefined;
     if (tool === 'Select' && !annotating() && !additive && !count() && hit?.matches('section,article,[role=region]')) {
       selection.targets = [bindings.pick(hit, e.clientX, e.clientY)];
@@ -806,9 +819,10 @@ export function visualEditor(ctx: Ctx) {
   surface.onpointermove = e => {
     if (!drag) {
       const el = hitAt(e.clientX, e.clientY);
-      const moving = picker.value === 'Select' && !annotating() && el && nodes().some(node => node?.contains(el));
+      const moving = picker.value === 'Select' && !annotating() && el && nodes().find(node => node?.contains(el));
       surface.style.cursor = moving ? 'move' : '';
-      if (el) ctx.showHl(el, editLabel(el)); else ctx.hideHl();
+      const hover = moving || el;
+      if (hover) ctx.showHl(hover, editLabel(hover)); else ctx.hideHl();
       return;
     }
     drag.end = point(e);
@@ -838,8 +852,10 @@ export function visualEditor(ctx: Ctx) {
     const dx = end[0] - start[0], dy = end[1] - start[1], moved = Math.hypot(dx, dy) > 4;
     const rect = rectangle(start, end);
     if (dragNote) { dragNote = undefined; preview.pending(); }
-    if (tool === 'Resize' || tool === 'Move' && (dx || dy)) void edit(tool, geometryChanges(dragBaseline, dx, dy));
-    else if (tool === 'Reorder') {
+    if (tool === 'Resize' || tool === 'Move') {
+      if (dx || dy) void edit(tool, geometryChanges(dragBaseline, dx, dy));
+      else if (tool === 'Move' && hit && !nodes().includes(hit)) selection.targets = [bindings.pick(hit, e.clientX, e.clientY)];
+    } else if (tool === 'Reorder') {
       if (moved) applyOrder(draggingGroup()?.drop(e.clientX, e.clientY, hitAt(e.clientX, e.clientY))?.order);
     } else if (tool === 'Region' || tool === 'Point') {
       if (tool === 'Point') selection.marks = addMark(selection.marks, [...end, 0, 0]);
@@ -856,12 +872,13 @@ export function visualEditor(ctx: Ctx) {
     } else if (hit) {
       const index = nodes().indexOf(hit);
       if (additive && index >= 0) selection.targets.splice(index, 1);
-      else if (index < 0 || !additive && tool !== 'Move') {
+      else if (index < 0 || !additive) {
         if (!additive) selection.targets = [];
         selection.targets.push(bindings.pick(hit, e.clientX, e.clientY));
       }
     } else if (!additive) selection.targets = [];
     if (tool === 'Marquee') selection.tool = 'Select';
+    surface.style.cursor = selection.tool !== 'Reorder' && !annotating() && hit && nodes().some(node => node?.contains(hit)) ? 'move' : '';
     selection.anchor = end;
     endDrag(); ctx.hideHl(); render(); syncEditor();
   };
