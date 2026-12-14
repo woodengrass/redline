@@ -21,6 +21,140 @@ const target = (page: Page) => page.getByTestId('agent-save');
 const draft = (page: Page) => ui(page, '.pop textarea');
 const openNotes = (page: Page) => ui(page, '.bar').getByRole('button', { name: /^Notes/ }).click();
 
+async function rewrite(page: Page, id: string, text: string) {
+  await openNotes(page);
+  const card = notes(page).locator(`[data-id="${id}"]`);
+  await card.getByTitle('Edit', { exact: true }).click();
+  const body = card.locator('textarea:not(.reply-box)');
+  await body.fill(text);
+  await body.press('Control+Enter');
+  await expect(card.locator('.body')).toHaveText(text);
+  await notes(page).getByTitle(/^Close panel/).click();
+}
+
+test('repeated reorder delivers the instruction on the other sibling', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('e');
+    const rows = page.locator('.scroller p');
+    async function move(index: number, distance: number) {
+      const row = rows.nth(index), { x, y } = (await row.boundingBox())!;
+      await mouseAt(page, row);
+      await page.getByLabel('Selection tool').selectOption('Reorder');
+      const saved = await recorded(page, () => gesture(page, [x + 20, y + 8], [x + 20, y + 8 + distance]));
+      await ui(page, '.edit-menu').getByText('Clear').click();
+      return saved;
+    }
+    await move(1, 32);
+    const second = await move(0, 64);
+    const text = 'Also pin Line 1 in collapsed mode.';
+    await rewrite(page, second.id, text);
+    await move(1, 32);
+    expect((await rows.allTextContents()).slice(0, 3)).toEqual(['Line 3', 'Line 1', 'Line 2']);
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    const batch = (await call('wait_for_batch')).structuredContent as DeliveredBatch;
+    expect(batch.notes.map(n => n.body).join('\n')).toContain(text);
+  });
+});
+
+for (const revision of [false, true]) test(`Sketch cannot hide a suspended ${revision ? 'revision' : 'arrow'} from Submit`, async ({ page }) => {
+  await review(page, async call => {
+    await comment(page, target(page), 'Original instruction');
+    const field = page.getByLabel('Instruction', { exact: true });
+    if (revision) {
+      await openNotes(page);
+      await page.getByTitle('Edit selection and drawings').click();
+      await field.fill('Critical correction');
+      await field.press('Escape');
+    } else {
+      await page.keyboard.press('e');
+      await page.getByLabel('Selection tool').selectOption('Arrow');
+      await gesture(page, [560, 320], [260, 160]);
+    }
+    await page.keyboard.press('s');
+    await expect(ui(page, '.tools .done')).toBeVisible();
+    await page.keyboard.press('n');
+    const submit = notes(page).getByRole('button', { name: /^Submit/ });
+    await submit.click();
+    await expect(field).toBeFocused({ timeout: 1500 });
+    await field.press('Enter');
+    await expect(field).toBeHidden();
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({
+      notes: revision ? [{ body: 'Critical correction' }] : [{ body: 'Original instruction' }, { drawings: [{ t: 'arrow' }] }],
+    });
+  });
+});
+
+test('instruction-only revision keeps individual nudge undo steps', async ({ page }) => {
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    const move = await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await rewrite(page, move.id, 'Keep the gap');
+    await ui(page, '.edit-surface').press('Meta+z');
+    await expect(target(page)).toHaveCSS('translate', '2px', { timeout: 1500 });
+    await page.keyboard.press('Meta+z');
+    await expect(target(page)).toHaveCSS('translate', '1px');
+  });
+});
+
+test('undo restores a discussed movement before touching the heading', async ({ page }) => {
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    await mouseAt(page, page.locator('#title'));
+    await recorded(page, () => page.keyboard.press('Shift+ArrowRight'));
+    await mouseAt(page, target(page));
+    const move = await recorded(page, () => page.keyboard.press('Shift+ArrowRight'));
+    await openNotes(page);
+    const card = notes(page).locator(`[data-id="${move.id}"]`);
+    await card.locator('.reply-box').fill('Keep this discussion');
+    await card.locator('.reply-box').press('Control+Enter');
+    await expect(card.locator('.msg')).toContainText('Keep this discussion');
+    await notes(page).getByTitle(/^Close panel/).click();
+    await recorded(page, () => ui(page, '.edit-surface').press('Shift+ArrowLeft'));
+    await expect(target(page)).toHaveCSS('translate', 'none');
+    await page.keyboard.press('Meta+z');
+    await expect(target(page)).toHaveCSS('translate', '10px', { timeout: 1500 });
+    await expect(page.locator('#title')).toHaveCSS('translate', '10px');
+    await openNotes(page);
+    await expect(card.locator('.msg')).toContainText('Keep this discussion');
+  });
+});
+
+test('clicking the corner makes arrows resize instead of move', async ({ page }) => {
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    const before = (await target(page).boundingBox())!;
+    await page.getByTitle('Drag to resize').click();
+    await recorded(page, () => page.keyboard.press('Shift+ArrowRight'));
+    expect((await target(page).boundingBox())!.width).toBeCloseTo(before.width + 10, 1);
+  });
+});
+
+for (const pick of ['narrow', 'pair', 'heading']) test(`native popup can flip on either axis over a ${pick} selection`, async ({ page }) => {
+  await page.setViewportSize(pick === 'narrow' ? { width: 390, height: 844 } : { width: 1150, height: 800 });
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    const picks = pick === 'pair' ? [target(page), page.getByTestId('agent-delete')] :
+      [pick === 'heading' ? page.locator('#title') : target(page)];
+    await mouseAt(page, picks[0]);
+    if (picks[1]) {
+      await page.keyboard.down('Shift'); await mouseAt(page, picks[1]); await page.keyboard.up('Shift');
+    }
+    const input = page.getByLabel('Background', { exact: true });
+    const r = (await input.boundingBox())!;
+    await input.click();
+    for (const el of picks) {
+      const box = (await el.boundingBox())!;
+      expect(r.x + r.width - 235 >= box.x + box.width || r.x + 235 <= box.x ||
+        r.y - 255 >= box.y + box.height || r.y + r.height + 255 <= box.y).toBe(true);
+    }
+  });
+});
+
 test('a mark pin opens in Edit, shows the full note and lets me replace just the arrow', async ({ page }) => {
   await review(page, async call => {
     await page.keyboard.press('e');
