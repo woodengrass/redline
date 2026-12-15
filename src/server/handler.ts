@@ -6,7 +6,7 @@ import { appOf, normaliseSource } from './root.ts';
 import { liveHub } from './live.ts';
 import { reviewSession } from './review.ts';
 import { openBrowser, openProxy } from './proxy.ts';
-import type { NewNoteRequest, Target } from '../shared/types.ts';
+import type { EditUpdate, NewNoteRequest, Target } from '../shared/types.ts';
 import { openNotesForApp } from '../shared/batch.ts';
 
 export async function openReview(address: string, root: string, cwd: string, store: Store) {
@@ -45,6 +45,19 @@ export async function openReview(address: string, root: string, cwd: string, sto
       const body = JSON.parse(await readBody(req) || '{}');
       const id = /^\/notes\/([a-z0-9]+)$/.exec(route)?.[1];
       try {
+        if (route === '/edits' && req.method === 'POST') {
+          const data = body as EditUpdate;
+          if (typeof data.page !== 'string' || !Array.isArray(data.before) || !Array.isArray(data.after) ||
+            data.after.some(n => n?.type !== 'edit' || n.page !== data.page || !Array.isArray(n.targets) ||
+              !Array.isArray(n.changes) || !n.changes.length || n.changes.some(c => !n.targets?.[c.target])))
+            return json(res, 400, { error: 'Invalid edit update' });
+          for (const note of data.after) {
+            const page = new URL(note.url);
+            note.url = new URL(address).origin + page.pathname + page.search + page.hash;
+            normaliseTargets(note.targets!);
+          }
+          return json(res, 200, await store.updateEdits(app, data, review.submittedEdits));
+        }
         if (id && (req.method === 'PATCH' || req.method === 'DELETE')) {
           const command = parseCommand(id, req.method, body);
           if (command.kind === 'revise') normaliseTargets(command.changes.targets ?? []);
@@ -57,6 +70,14 @@ export async function openReview(address: string, root: string, cwd: string, sto
       }
       if (req.method === 'POST') {
         switch (route) {
+          case '/close': {
+            const ended = await review.closeByReviewer(() => store.removeDone(app));
+            if (!ended) return json(res, 409, { error: 'Wait for the current review action to finish.' });
+            // proxy.close destroys all sockets, including the one returning the upstream origin.
+            if (res.destroyed) return close();
+            res.once('close', close);
+            return json(res, 200, { origin: new URL(address).origin });
+          }
           case '/notes': {
             const data = body as NewNoteRequest;
             if (!data.note || !['comment', 'text', 'sketch', 'edit'].includes(data.note.type) || typeof data.note.page !== 'string') return json(res, 400, { error: 'Invalid note' });
@@ -90,5 +111,6 @@ export async function openReview(address: string, root: string, cwd: string, sto
     return json(res, 404, { error: 'not found' });
   });
   openBrowser(proxy.url);
-  return { url: proxy.url, review, live, store, close() { review.close(); live.close(); proxy.close(); } };
+  function close() { review.close(); live.close(); proxy.close(); }
+  return { url: proxy.url, review, live, store, close };
 }

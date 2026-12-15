@@ -185,12 +185,12 @@ export async function runMcp(opts: { root: string; cwd: string; version?: string
   const files = fileBackend(store);
   const extra: ExtraTools = {
     tools: [tool('open_review', 'Open the local dev server with Redline in the browser.', 'url'),
-      tool('wait_for_batch', 'Wait for a submitted batch. Keep its id for finish_batch and each note revision for update_note. Apply each instruction across its targets, regions and drawings. For changes, use targets[change.target] and implement before → after in source. Retry only if this call ends without a batch.'),
+      tool('wait_for_batch', 'Wait for a batch or reviewer close. On closed: true stop; do not wait again. For a batch keep its id for finish_batch and each note revision for update_note. Apply each instruction across its targets, regions and drawings. For changes, use targets[change.target] and implement before → after in source. Retry only on retry or interruption.'),
       tool('report_progress', 'Display a progress message on the page.', 'message'),
       tool('ask_user', 'Show a question and wait for the answer. If this call ends without an answer, retry with the same question.', 'question'),
       tool('finish_batch', 'Show the final result for batchId (the id from wait_for_batch) and refresh the page.', 'batchId', 'message'),
       tool('close_review', 'Stop the proxy and keep the saved notes.'), ...LIVE_TOOLS],
-    instructions: 'After open_review call wait_for_batch. Work on the submitted notes, ask_user for clarification, update_note with the delivered revision for each completed note, then finish_batch with the delivered batchId.',
+    instructions: 'After open_review call wait_for_batch. On closed: true the reviewer ended the review; stop and do not wait again. Otherwise work on the submitted notes, ask_user for clarification, update_note with the delivered revision for each completed note, then finish_batch with the delivered batchId and wait again.',
     async call(name, args) {
       if (name === 'open_review') {
         if (opening) throw new Error('A review is opening.');

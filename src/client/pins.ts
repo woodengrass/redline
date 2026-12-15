@@ -5,6 +5,10 @@ import { clip } from './anchor.ts';
 import { disclosure } from './disclosure.ts';
 import { esc, h } from './dom.ts';
 import type { Part } from './context.ts';
+import { marksFrom } from './marks.ts';
+import { bboxOf, shape, shapeSvg } from './sketch.ts';
+
+export const markBounds = (n: Note) => bboxOf(marksFrom(n).items.map(shape));
 
 type Point = { x: number; y: number };
 type Anchor = { note: Note; rect: DOMRect };
@@ -57,7 +61,7 @@ function layout(anchors: Anchor[], size: number): Marker[] {
   const fits = (p: Point, rects: DOMRect[]) => onScreen(p, size) && rects.every(r => clear(p, r)) && !coversControl(p);
   const candidates = (points: Point[]) => points.flatMap(p =>
     [0, 1, -1, 2, -2].map(offset => ({ x: p.x + offset * pitch, y: p.y })));
-  const pointsFor = ({ note, rect }: Anchor) => pinPoints(rect, note.target!.fx ?? 1, note.target!.fy ?? 0, size);
+  const pointsFor = ({ note, rect }: Anchor) => pinPoints(rect, note.target?.fx ?? 1, note.target?.fy ?? 0, size);
   const groups: { point: Point; items: Anchor[] }[] = [];
   for (const anchor of anchors) {
     const points = pointsFor(anchor);
@@ -103,9 +107,22 @@ function scrollOffset(previous: Placement, anchors: Anchor[], size: number): Poi
   if (previous.markers.every(({ point }) => onScreen({ x: point.x + x, y: point.y + y }, size))) return { x, y };
 }
 
-export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
+export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx => {
   const { el, state, config } = ctx;
   const pinEls = new Map<string, HTMLButtonElement>();
+  const ink = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  ink.setAttribute('class', 'note-marks');
+  el.pins.append(ink);
+  let preview: Note | undefined;
+  function previewMarks(note?: Note) {
+    const next = note ?? (state.panel ? ctx.pageNotes().find(n => n.id === ctx.focusId) : undefined);
+    preview = next?.done ? undefined : next;
+    ink.innerHTML = marksFrom(preview).items.map(mark => shapeSvg(shape(mark))).join('');
+    positionMarks();
+  }
+  function positionMarks() {
+    if (preview) ink.setAttribute('viewBox', `${scrollX} ${scrollY} ${innerWidth} ${innerHeight}`);
+  }
   let marked = new Map<string, Note[]>();
   const picker = h('div', { id: 'redline-pin-picker', class: 'pin-picker', role: 'group', 'aria-label': 'Notes in this cluster' });
   const menu = disclosure(picker, ctx.life);
@@ -191,9 +208,11 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
   }
 
   function renderPins(mode: 'refresh' | 'scroll' | 'layout' = 'refresh') {
+    if (mode === 'refresh') previewMarks();
+    else positionMarks();
     if (mode === 'refresh' || bindingRevision !== ctx.bindings.revision || bindingPage !== ctx.page) {
       const show = state.open || config.launcher;
-      const list = show ? ctx.pageNotes().filter(n => !n.whole && n.target && (!n.done || state.showDone)) : [];
+      const list = show ? ctx.pageNotes().filter(n => !n.done && ((!n.whole && n.target) || n.regions?.length || n.drawings?.length)) : [];
       targets = list.map(note => ({
         note, element: ctx.bindings.ref(note)?.readOnlyComment ? undefined : targetOf(note),
       }));
@@ -206,8 +225,13 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
     const anchors: Anchor[] = [];
     for (const { note, element: snapshot } of targets) {
       const element = snapshot === undefined ? targetOf(note) : snapshot;
-      if (!element?.isConnected) continue;
-      const r = element.getBoundingClientRect();
+      let r = element?.isConnected && note.type !== 'sketch' ? element.getBoundingClientRect() : undefined;
+      if (!r) {
+        const b = markBounds(note);
+        if (b) r = new DOMRect(b[0] - scrollX, b[1] - scrollY, Math.max(4, b[2]), Math.max(4, b[3]));
+        else if (element?.isConnected) r = element.getBoundingClientRect();
+        else continue;
+      }
       if ((!r.width && !r.height) || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
       anchors.push({ note, rect: r });
     }
@@ -229,7 +253,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
       marked.set(n.id, notes);
       const pin = pinFor(n.id);
       const number = cluster ? notes.length : ctx.numberOf(n);
-      pin.className = `pin ${cluster ? 'cluster' : n.type}${notes.every(item => item.done) ? ' done' : ''}`;
+      pin.className = `pin ${cluster ? 'cluster' : n.type}`;
       pin.setAttribute('aria-label', cluster ? `${number} notes` : `Note ${number}`);
       if (pin.textContent !== String(number)) pin.textContent = String(number);
       menu.target(pin, cluster);
@@ -250,6 +274,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
 
   function onPinHover(id: string, on: boolean) {
     const n = ctx.savedNotes.find(x => x.id === id);
+    previewMarks(on ? n : undefined);
     if (!on || !n) { el.tip.style.display = 'none'; if (!ctx.draft) ctx.hideHl(); return; }
     const target = targetOf(n);
     if (target && !ctx.draft) ctx.showHl(target, null);
@@ -260,7 +285,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf'> = ctx => {
     el.tip.style.top = `${Math.min(pin.top, innerHeight - el.tip.offsetHeight - 8)}px`;
   }
 
-  return { renderPins, targetOf };
+  return { renderPins, targetOf, previewMarks };
 };
 
 /** The tooltip's markup; every note field is escaped. The thread shows its latest message. */

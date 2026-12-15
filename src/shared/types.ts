@@ -5,10 +5,10 @@
 
 export type NoteType = 'comment' | 'sketch' | 'text' | 'edit';
 export type Rect = [number, number, number, number];
-export type Drawing =
+export type Drawing = { c?: string } & (
   | { t: 'rect' | 'arrow' | 'line'; x1: number; y1: number; x2: number; y2: number }
   | { t: 'pen'; pts: [number, number][] }
-  | { t: 'text'; x: number; y: number; s: string };
+  | { t: 'text'; x: number; y: number; s: string });
 export type EditProperty = 'text' | 'display' | 'translate' | 'width' | 'height' | 'color' | 'background-color' | 'siblingIndex';
 export interface Change {
   target: number; // index in targets
@@ -90,8 +90,15 @@ export interface NewNoteRequest {
 }
 
 export type Opened = Pick<StoredNote, 'id' | 'revision'>;
+/** Overlay only. Replace just the instructions touched by one gesture on one page. */
+export interface EditUpdate {
+  page: string;
+  before: Opened[];
+  after: Note[];
+  screenshot?: string;
+}
 export type RevisionChanges = Partial<Pick<Note, 'body' | 'to' | 'targets' | 'regions' | 'drawings' | 'scroll' | 'viewport'>> &
-  { afterValues?: string[]; screenshotData?: string; discardEdit?: boolean; done?: boolean; message?: NoteMessage; reply?: string };
+  { afterValues?: string[]; screenshotData?: string; sketchData?: string; discardEdit?: boolean; done?: boolean; message?: NoteMessage; reply?: string };
 export type NoteCommand =
   | { kind: 'setDone'; opened: Opened; done: boolean }
   | { kind: 'revise'; opened: Opened; changes: RevisionChanges }

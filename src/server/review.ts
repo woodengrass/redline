@@ -4,6 +4,7 @@ import type { StoredNote } from '../shared/types.ts';
 export type ReviewWait = { signal?: AbortSignal; progress?: (count: number) => void };
 type Batch = { version: 1; id: string; notes: StoredNote[] };
 type Retry = { retry: string };
+const reviewerClosed = { closed: true, message: 'Reviewer closed the review. Stop; do not wait again.' } as const;
 
 // Return a retry before OpenCode's default 12-hour execution cutoff.
 const WAIT_LIMIT_MS = 11 * 60 * 60 * 1000;
@@ -37,14 +38,17 @@ export function reviewSession(finishPreviews: (notes: StoredNote[]) => Promise<v
     if (settle) throw new Error('Another tool call is already waiting.');
   }
   function assertCanSubmit() {
+    if (closed || state === 'closing') throw new Error('The review is closing.');
     if (pending || active) throw new Error('A batch is already in progress.');
   }
+  const submittedEdits = () => (pending ?? active)?.notes.filter(n => n.type === 'edit').map(n => n.id) ?? [];
   return {
+    submittedEdits,
     status() {
       const visibleState = pending ? 'submitted' : answer ? 'answered' :
         settle && state === 'ready' ? 'listening' : state;
       return { state: visibleState, message, revision, question: answer ? '' : question?.text ?? '',
-        questionId: answer ? undefined : question?.id, queued: !!pending };
+        questionId: answer ? undefined : question?.id, queued: !!pending, submittedEdits: submittedEdits() };
     },
     assertCanSubmit,
     submit(notes: StoredNote[]) {
@@ -53,10 +57,22 @@ export function reviewSession(finishPreviews: (notes: StoredNote[]) => Promise<v
       pending = { version: 1, id: randomUUID(), notes };
       settle?.();
     },
-    async listen(request: ReviewWait, reply: (result: Batch | Retry) => void) {
+    async closeByReviewer(cleanup: () => Promise<void>) {
+      if (pending || active || closed || state === 'closing') return false;
+      const previous = state;
+      state = 'closing';
+      try { await cleanup(); }
+      catch (error) { state = previous; throw error; }
+      state = 'closed';
+      closed = true;
+      settle?.();
+      return true;
+    },
+    async listen(request: ReviewWait, reply: (result: Batch | Retry | typeof reviewerClosed) => void) {
       if (active) throw new Error('Finish the current batch first.');
       assertAvailable();
       if (!pending && !closed && !request.signal?.aborted) await wait(request);
+      if (state === 'closed') return reply(reviewerClosed);
       if (closed || request.signal?.aborted || !pending) return reply({ retry: 'Call wait_for_batch again.' });
       active = pending; pending = undefined; state = 'working'; message = '';
       reply(active);

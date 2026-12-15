@@ -21,6 +21,566 @@ const target = (page: Page) => page.getByTestId('agent-save');
 const draft = (page: Page) => ui(page, '.pop textarea');
 const openNotes = (page: Page) => ui(page, '.bar').getByRole('button', { name: /^Notes/ }).click();
 
+async function rewrite(page: Page, id: string, text: string) {
+  await openNotes(page);
+  const card = notes(page).locator(`[data-id="${id}"]`);
+  await card.getByTitle('Edit', { exact: true }).click();
+  const body = card.locator('textarea:not(.reply-box)');
+  await body.fill(text);
+  await body.press('Control+Enter');
+  await expect(card.locator('.body')).toHaveText(text);
+  await notes(page).getByTitle(/^Close panel/).click();
+}
+
+test('repeated reorder delivers the instruction on the other sibling', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('e');
+    const rows = page.locator('.scroller p');
+    async function move(index: number, distance: number) {
+      const row = rows.nth(index), { x, y } = (await row.boundingBox())!;
+      await mouseAt(page, row);
+      await page.getByLabel('Selection tool').selectOption('Reorder');
+      const saved = await recorded(page, () => gesture(page, [x + 20, y + 8], [x + 20, y + 8 + distance]));
+      await ui(page, '.edit-menu').getByText('Clear').click();
+      return saved;
+    }
+    await move(1, 32);
+    const second = await move(0, 64);
+    const text = 'Also pin Line 1 in collapsed mode.';
+    await rewrite(page, second.id, text);
+    await move(1, 32);
+    expect((await rows.allTextContents()).slice(0, 3)).toEqual(['Line 3', 'Line 1', 'Line 2']);
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    const batch = (await call('wait_for_batch')).structuredContent as DeliveredBatch;
+    expect(batch.notes.map(n => n.body).join('\n')).toContain(text);
+  });
+});
+
+for (const revision of [false, true]) test(`Sketch cannot hide a suspended ${revision ? 'revision' : 'arrow'} from Submit`, async ({ page }) => {
+  await review(page, async call => {
+    await comment(page, target(page), 'Original instruction');
+    const field = page.getByLabel('Instruction', { exact: true });
+    if (revision) {
+      await openNotes(page);
+      await page.getByTitle('Edit selection and drawings').click();
+      await field.fill('Critical correction');
+      await field.press('Escape');
+    } else {
+      await page.keyboard.press('e');
+      await page.getByLabel('Selection tool').selectOption('Arrow');
+      await gesture(page, [560, 320], [260, 160]);
+    }
+    await page.keyboard.press('s');
+    await expect(ui(page, '.tools .done')).toBeVisible();
+    await page.keyboard.press('n');
+    const submit = notes(page).getByRole('button', { name: /^Submit/ });
+    await submit.click();
+    await expect(field).toBeFocused({ timeout: 1500 });
+    await field.press('Enter');
+    await expect(field).toBeHidden();
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({
+      notes: revision ? [{ body: 'Critical correction' }] : [{ body: 'Original instruction' }, { drawings: [{ t: 'arrow' }] }],
+    });
+  });
+});
+
+test('instruction-only revision keeps individual nudge undo steps', async ({ page }) => {
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    const move = await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await rewrite(page, move.id, 'Keep the gap');
+    await recorded(page, () => ui(page, '.edit-surface').press('Meta+z'));
+    await expect(target(page)).toHaveCSS('translate', '2px', { timeout: 1500 });
+    const earlier = await recorded(page, () => page.keyboard.press('Meta+z'));
+    await expect(target(page)).toHaveCSS('translate', '1px');
+    expect(earlier.body).toBe('Keep the gap');
+  });
+});
+
+test('undo restores a discussed movement before touching the heading', async ({ page }) => {
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    await mouseAt(page, page.locator('#title'));
+    await recorded(page, () => page.keyboard.press('Shift+ArrowRight'));
+    await mouseAt(page, target(page));
+    const move = await recorded(page, () => page.keyboard.press('Shift+ArrowRight'));
+    await openNotes(page);
+    const card = notes(page).locator(`[data-id="${move.id}"]`);
+    await card.locator('.reply-box').fill('Keep this discussion');
+    await card.locator('.reply-box').press('Control+Enter');
+    await expect(card.locator('.msg')).toContainText('Keep this discussion');
+    await notes(page).getByTitle(/^Close panel/).click();
+    await recorded(page, () => ui(page, '.edit-surface').press('Shift+ArrowLeft'));
+    await expect(target(page)).toHaveCSS('translate', 'none');
+    await page.keyboard.press('Meta+z');
+    await expect(target(page)).toHaveCSS('translate', '10px', { timeout: 1500 });
+    await expect(page.locator('#title')).toHaveCSS('translate', '10px');
+    await openNotes(page);
+    await expect(card.locator('.msg')).toContainText('Keep this discussion');
+  });
+});
+
+test('clicking the corner makes arrows resize instead of move', async ({ page }) => {
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    const before = (await target(page).boundingBox())!;
+    await page.getByTitle('Drag to resize').click();
+    await recorded(page, () => page.keyboard.press('Shift+ArrowRight'));
+    expect((await target(page).boundingBox())!.width).toBeCloseTo(before.width + 10, 1);
+  });
+});
+
+for (const pick of ['narrow', 'pair', 'heading']) test(`native popup clears the ${pick} selection when it flips on either axis`, async ({ page }) => {
+  await page.setViewportSize(pick === 'narrow' ? { width: 390, height: 844 } : { width: 1150, height: 800 });
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    const picks = pick === 'pair' ? [target(page), page.getByTestId('agent-delete')] :
+      [pick === 'heading' ? page.locator('#title') : target(page)];
+    await mouseAt(page, picks[0]);
+    if (picks[1]) {
+      await page.keyboard.down('Shift'); await mouseAt(page, picks[1]); await page.keyboard.up('Shift');
+    }
+    const input = page.getByLabel('Background', { exact: true });
+    await input.click();
+    await expect(ui(page, 'input:open')).toBeFocused();
+    const r = (await input.boundingBox())!;
+    for (const el of picks) {
+      const box = (await el.boundingBox())!;
+      expect(r.x + r.width - 235 >= box.x + box.width || r.x + 235 <= box.x ||
+        r.y - 255 >= box.y + box.height || r.y + r.height + 255 <= box.y).toBe(true);
+    }
+  });
+});
+
+test('a viewport-sized selection gets a live colour sample', async ({ page }) => {
+  await review(page, async () => {
+    const heading = page.locator('#title');
+    await heading.evaluate(el => { el.style.cssText = 'position:fixed;inset:0;margin:0;z-index:10'; });
+    await page.keyboard.press('e');
+    await mouseAt(page, heading);
+    await page.getByLabel('Background', { exact: true }).click();
+    await expect(ui(page, 'input:open')).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(heading).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const sample = ui(page, '.colour-sample');
+    await expect(sample).toHaveText('Agent settings', { timeout: 1500 });
+    await expect(sample).toHaveCSS('background-color', await heading.evaluate(el => getComputedStyle(el).backgroundColor));
+  });
+});
+
+test('a mark pin opens in Edit, shows the full note and lets me replace just the arrow', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('e');
+    const tool = page.getByLabel('Selection tool'), field = page.getByLabel('Instruction', { exact: true });
+    await tool.selectOption('Region'); await gesture(page, [80, 105], [340, 220]);
+    await tool.selectOption('Arrow'); await gesture(page, [560, 320], [260, 160]);
+    await field.fill('Align');
+    const saved = await recorded(page, () => field.press('Enter'));
+    const pin = page.getByRole('button', { name: 'Note 1', exact: true });
+    await expect(pin).toBeVisible();
+    const ink = ui(page, '.note-marks path[stroke-width="3"]');
+    await pin.hover();
+    await expect(ink).toHaveCount(2);
+    await pin.click();
+    await expect(ui(page, '.card.focus')).toContainText('Align');
+    await page.getByTitle('Show on page').click();
+    await page.mouse.move(10, 400);
+    await expect(ink.first()).toHaveAttribute('d', 'M80 105h260v115h-260Z');
+    await expect(ink.last()).toHaveAttribute('d', /^M560 320L260 160/);
+    await page.getByTitle('Edit selection and drawings').click();
+    await page.mouse.click(260, 160);
+    const menu = ui(page, '.edit-menu');
+    await menu.getByText('Redraw', { exact: true }).click();
+    await gesture(page, [550, 300], [210, 170]);
+    await page.keyboard.press('Meta+z');
+    await expect(ui(page, '.edit-outlines path').last()).toHaveAttribute('d', /^M560 320L260 160/);
+    await page.keyboard.press('Meta+Shift+z');
+    await menu.getByText('Update note').click();
+    await expect(field).toBeHidden();
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [{
+      id: saved.id, regions: [[80, 105, 260, 115]], drawings: [{ t: 'arrow', x2: 210, y2: 170 }],
+    }] });
+  });
+});
+
+test('Sketch history, page anchoring and pencil revision preserve the remaining coloured mark', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('s');
+    await page.keyboard.press('c');
+    await gesture(page, [130, 190], [310, 270]);
+    await page.keyboard.press('2'); await gesture(page, [490, 340], [240, 230]);
+    const ink = ui(page, '.rl-sketch path[stroke-width="3"]');
+    await page.keyboard.press('Meta+z');
+    await expect(ink).toHaveCount(1);
+    await page.keyboard.press('Meta+Shift+z');
+    await expect(ink).toHaveCount(2);
+    const before = (await ink.first().boundingBox())!;
+    await page.keyboard.press('Space');
+    await page.mouse.wheel(0, 80);
+    await expect.poll(async () => (await ink.first().boundingBox())?.y).toBe(before.y - 80);
+    await page.keyboard.press('Enter');
+    const saved = await recorded(page, () => draft(page).press('Control+Enter'));
+    await openNotes(page);
+    await notes(page).getByTitle('Edit', { exact: true }).click();
+    await page.mouse.click(240, 150);
+    await ui(page, '.edit-menu').getByText('Remove', { exact: true }).click();
+    await page.getByText('Update note', { exact: true }).click();
+    await expect(page.getByText('Update note', { exact: true })).toBeHidden();
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [{
+      id: saved.id, drawings: [{ t: 'rect', y1: 190, y2: 270, c: '#ffb020' }],
+    }] });
+    const svg = await page.request.get(new URL(`/__redline/assets/${saved.sketch!.split('/').pop()}`, page.url()).href);
+    const content = await svg.text();
+    expect(content).toContain('M130 190h180v80h-180Z');
+    expect(content).not.toContain('M490 340');
+  });
+});
+
+test('a viewport-only sketch reopens at its original document position', async ({ page }) => {
+  await review(page, async call => {
+    const r = await page.request.post(new URL('/__redline/notes', page.url()).href, {
+      headers: { 'x-redline': '1' },
+      data: {
+        note: { type: 'sketch', whole: true, scroll: [0, 80], body: 'Old sketch', page: '/', url: page.url() },
+        sketch: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800"><g>
+          <path d="M130 110h180v80h-180Z" stroke="black" stroke-width="8"/>
+          <path d="M130 110h180v80h-180Z" stroke="#ffb020" stroke-width="3"/>
+          <text x="350" y="200" fill="#ff2d55">Label</text></g></svg>`,
+      },
+    });
+    const saved = await r.json();
+    await page.reload();
+    await openNotes(page);
+    await notes(page).getByTitle('Edit', { exact: true }).click();
+    await expect(ui(page, '.edit-outlines text')).toHaveText('Label');
+    await page.keyboard.press('Backspace');
+    await page.getByText('Update note', { exact: true }).click();
+    await expect(page.getByText('Update note', { exact: true })).toBeHidden();
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [{
+      id: saved.id, drawings: [{ t: 'rect', y1: 190, y2: 270, c: '#ffb020' }],
+    }] });
+  });
+});
+
+test('Submit stops at an uncaptioned Edit arrow before delivering any notes', async ({ page }) => {
+  await review(page, async call => {
+    await comment(page, target(page), 'First');
+    await page.keyboard.press('e');
+    await page.getByLabel('Selection tool').selectOption('Arrow');
+    await gesture(page, [630, 435], [520, 370]);
+    const submit = ui(page, '.bar').getByRole('button', { name: /^Submit/ });
+    await submit.click();
+    await expect(ui(page, '.toast')).toContainText('Save or cancel your draft before submitting.');
+    const field = page.getByLabel('Instruction', { exact: true });
+    await expect(field).toBeFocused();
+    await recorded(page, () => field.press('Enter'));
+    await submit.click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({
+      notes: [{ body: 'First' }, { drawings: [{ t: 'arrow', x2: 520, y2: 370 }] }],
+    });
+  });
+});
+
+test('mark history never reaches the earlier reorder, even at the end of the draft history', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('e');
+    const rows = page.locator('.scroller p'), tool = page.getByLabel('Selection tool');
+    const first = (await rows.first().boundingBox())!;
+    await mouseAt(page, rows.first());
+    await tool.selectOption('Reorder');
+    const reorder = await recorded(page, () => gesture(page, [first.x + 20, first.y + 8], [first.x + 20, first.y + 72]));
+    await ui(page, '.edit-menu').getByText('Clear').click();
+    await tool.selectOption('Region'); await gesture(page, [60, 100], [380, 230]);
+    await tool.selectOption('Arrow'); await gesture(page, [600, 270], [280, 160]);
+    const parts = page.getByLabel('Remove target or drawing').locator('option');
+    await page.keyboard.press('Meta+z');
+    await expect(parts).toHaveText(['1 selected', 'Remove: Region']);
+    await page.keyboard.press('Control+y');
+    await ui(page, '.edit-menu').getByRole('button', { name: 'Undo arrow' }).click();
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    await expect(rows.first()).toHaveText('Line 2');
+    await page.keyboard.press('Meta+Shift+z');
+    await expect(parts).toHaveText(['1 selected', 'Remove: Region']);
+    await page.getByLabel('Instruction', { exact: true }).fill('Keep the region');
+    await recorded(page, () => page.keyboard.press('Enter'));
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({
+      notes: [{ id: reorder.id }, { regions: [[60, 100, 320, 130]], drawings: [] }],
+    });
+  });
+});
+
+test('Backspace in a retarget draft removes the arrow and Cancel leaves both buttons and the suspended draft intact', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('e');
+    const save = target(page), remove = page.getByTestId('agent-delete'), tool = page.getByLabel('Selection tool');
+    await mouseAt(page, save);
+    await page.keyboard.down('Shift'); await mouseAt(page, remove); await page.keyboard.up('Shift');
+    const field = page.getByLabel('Instruction', { exact: true });
+    await field.fill('Pair them');
+    const item = await recorded(page, () => field.press('Enter'));
+    await tool.selectOption('Point'); await page.mouse.click(850, 140);
+    await field.fill('In progress');
+    await openNotes(page);
+    await page.getByTitle('Edit selection and drawings').click();
+    await tool.selectOption('Arrow'); await gesture(page, [580, 330], [255, 260]);
+    await page.keyboard.press('Backspace');
+    const parts = page.getByLabel('Remove target or drawing').locator('option');
+    await expect(parts).toHaveText(['2 selected', 'Remove: Save draft', 'Remove: Delete']);
+    await page.keyboard.press('Control+z');
+    await expect(parts.last()).toHaveText('Remove: Arrow');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTitle('Drag to resize')).toBeHidden();
+    await expect(tool.locator('[value=Reorder]')).toHaveCount(0);
+    await tool.selectOption('Select');
+    const b = (await save.boundingBox())!;
+    await gesture(page, [b.x + 5, b.y + 5], [b.x + 50, b.y + 15]);
+    await page.mouse.dblclick(b.x + 5, b.y + 5);
+    await expect(page.getByLabel('Replacement text')).toBeHidden();
+    await ui(page, '.edit-menu').getByText('Cancel').click();
+    await expect(field).toHaveValue('In progress');
+    await expect(parts).toHaveText(['1 selected', 'Remove: Point']);
+    for (const button of [save, remove]) {
+      await expect(button).toBeVisible();
+      await expect(button).toHaveCSS('translate', 'none');
+    }
+    await ui(page, '.edit-menu').getByText('Clear').click();
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [{
+      id: item.id, revision: item.revision, targets: [{ testid: 'agent-save' }, { testid: 'agent-delete' }],
+    }] });
+  });
+});
+
+test('marquee around Actions shows and delivers just the visible component below the clipped Logs', async ({ page }) => {
+  await review(page, async call => {
+    const box = (await page.locator('.menu-wrap').boundingBox())!;
+    await page.evaluate(y => {
+      for (const [i, style] of ['visibility:hidden', 'opacity:0', 'width:0', 'z-index:-1'].entries()) {
+        const el = document.createElement('div');
+        el.textContent = 'Hidden';
+        el.style.cssText = `position:absolute;left:${160 + i * 70}px;top:${y + 10}px;width:60px;height:30px;${style}`;
+        document.body.append(el);
+      }
+    }, box.y);
+    await page.keyboard.press('e');
+    await page.getByLabel('Selection tool').selectOption('Marquee');
+    await gesture(page, [box.x - 4, box.y - 5], [box.x + box.width + 4, box.y + box.height + 5]);
+    await expect(page.getByLabel('Remove target or drawing').locator('option')).toHaveText(['1 selected', /Remove: Actions/]);
+    await page.getByLabel('Instruction', { exact: true }).fill('Change Actions');
+    await recorded(page, () => page.keyboard.press('Enter'));
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({
+      notes: [{ targets: [{ tag: 'section', text: expect.stringContaining('Actions') }] }],
+    });
+  });
+});
+
+test.describe('canvas gestures', () => {
+  test('a marquee around words previews the rows, returns to Select and offers empty boxes as regions', async ({ page }) => {
+    await review(page, async () => {
+      await page.keyboard.press('e');
+      const tool = page.getByLabel('Selection tool'), rows = page.locator('.scroller p');
+      const { x, y } = (await rows.nth(1).boundingBox())!;
+      await tool.selectOption('Marquee');
+      await page.mouse.move(x - 3, y - 2); await page.mouse.down(); await page.mouse.move(x + 70, y + 58);
+      await expect(ui(page, '.edit-workspace')).toContainText('2 items');
+      await page.mouse.up();
+      await expect(tool).toHaveValue('Select');
+      const parts = page.getByLabel('Remove target or drawing').locator('option');
+      await expect(parts).toHaveText(['2 selected', 'Remove: Line 2', 'Remove: Line 3']);
+      await recorded(page, () => gesture(page, [x + 10, y + 8], [x + 20, y + 8]));
+      for (const i of [1, 2]) await expect(rows.nth(i)).toHaveCSS('translate', '10px');
+      await gesture(page, [900, 160], [960, 240]);
+      await page.getByRole('button', { name: 'Use as region' }).click();
+      await expect(parts).toHaveText(['1 selected', 'Remove: Region']);
+    });
+  });
+
+  test('Reorder previews the gap and Shift+Up moves earlier instead of translating', async ({ page }) => {
+    await review(page, async () => {
+      await page.keyboard.press('e');
+      const rows = page.locator('.scroller p'), { x, y } = (await rows.first().boundingBox())!;
+      await mouseAt(page, rows.first());
+      await page.getByLabel('Selection tool').selectOption('Reorder');
+      await page.mouse.move(x + 10, y + 8); await page.mouse.down(); await page.mouse.move(x + 10, y + 60);
+      await expect(ui(page, '.insertion-line')).toBeVisible();
+      await recorded(page, () => page.mouse.up());
+      await expect(rows.nth(1)).toHaveText('Line 1');
+      await page.keyboard.press('Shift+ArrowUp');
+      await expect(rows.first()).toHaveText('Line 1');
+      await expect(rows.first()).toHaveCSS('translate', 'none');
+      await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+      await recorded(page, () => page.getByRole('button', { name: 'Move later' }).click());
+      await expect(rows.nth(1)).toHaveText('Line 1');
+    });
+  });
+
+  test('wheel and a held reorder near the edge scroll Logs rather than the page', async ({ page }) => {
+    await review(page, async () => {
+      await page.keyboard.press('e');
+      const list = page.locator('.scroller'), { x, y, height } = (await list.boundingBox())!;
+      await page.mouse.move(x + 20, y + 22); await page.mouse.wheel(0, 32);
+      const top = () => list.evaluate(el => el.scrollTop);
+      await expect.poll(top).toBeGreaterThan(0);
+      await page.mouse.click(x + 20, y + 22);
+      await page.getByLabel('Selection tool').selectOption('Reorder');
+      await page.mouse.down(); await page.mouse.move(x + 20, y + height - 4);
+      await expect.poll(top).toBeGreaterThan(100);
+      await recorded(page, () => page.mouse.up());
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+    });
+  });
+
+  test('Reorder explains a mixed selection instead of moving a subset', async ({ page }) => {
+    await review(page, async () => {
+      await page.keyboard.press('e');
+      const rows = page.locator('.scroller p'), { x, y } = (await rows.first().boundingBox())!;
+      await mouseAt(page, rows.first());
+      await page.keyboard.down('Shift'); await mouseAt(page, target(page)); await page.keyboard.up('Shift');
+      await page.getByLabel('Selection tool').selectOption('Reorder');
+      await gesture(page, [x + 10, y + 8], [x + 10, y + 40]);
+      await expect(rows.first()).toHaveText('Line 1');
+      await expect(ui(page, '.edit-menu')).toContainText('same group');
+    });
+  });
+
+  test('a small card move persists and Select parent names the card', async ({ page }) => {
+    await review(page, async () => {
+      await page.keyboard.press('e');
+      await mouseAt(page, page.locator('#title'));
+      await page.getByRole('button', { name: 'Select parent' }).click();
+      await page.mouse.move(34, 100);
+      await expect(ui(page, '.edit-surface')).toHaveCSS('cursor', 'move');
+      await expect(page.getByText('Agent settings · Card', { exact: true })).toBeVisible();
+      await page.mouse.down(); await page.mouse.move(37, 100); await page.mouse.up();
+      await expect(page.locator('.card').first()).toHaveCSS('translate', '3px');
+    });
+  });
+
+  test('double-click edits only Delete, blank space clears without a point and bulk edit is explicit', async ({ page }) => {
+    await review(page, async call => {
+      await page.keyboard.press('e');
+      const remove = page.getByTestId('agent-delete'), save = target(page);
+      await mouseAt(page, save);
+      await page.keyboard.down('Shift'); await mouseAt(page, remove); await page.keyboard.up('Shift');
+      const { x, y } = (await remove.boundingBox())!;
+      await page.mouse.dblclick(x + 8, y + 8);
+      const field = page.getByLabel('Replacement text');
+      await expect(field).toHaveValue('Delete');
+      await field.fill('Remove'); await expect(save).toHaveText('Save draft');
+      await recorded(page, () => field.press('Enter'));
+      await page.mouse.click(910, 150);
+      await expect(page.getByLabel('Remove target or drawing')).toBeHidden();
+      await mouseAt(page, save);
+      await page.keyboard.down('Shift'); await mouseAt(page, remove); await page.keyboard.up('Shift');
+      await page.getByRole('button', { name: 'Replace text on 2 items' }).click();
+      await field.fill('Review'); await expect(save).toHaveText('Review'); await expect(remove).toHaveText('Review');
+      await field.press('Escape');
+      await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+      expect((await call('wait_for_batch')).structuredContent).toMatchObject({
+        notes: [{ targets: [{ testid: 'agent-delete' }], changes: [{ before: 'Delete', after: 'Remove' }] }],
+      });
+    });
+  });
+
+  test('resize shows rounded bounds, keyboard resizes both and delivery retains fractions', async ({ page }) => {
+    await review(page, async call => {
+      await page.keyboard.press('e');
+      const save = target(page), remove = page.getByTestId('agent-delete');
+      await save.evaluate(el => { el.style.width = '163.875px'; });
+      await mouseAt(page, save);
+      await page.keyboard.down('Shift'); await mouseAt(page, remove); await page.keyboard.up('Shift');
+      const handle = page.getByTitle('Drag to resize'), { x, y } = (await handle.boundingBox())!;
+      const before = (await remove.boundingBox())!;
+      await page.mouse.move(x + 14, y + 14); await page.mouse.down(); await page.mouse.move(x + 27, y + 14);
+      await expect(ui(page, '.edit-workspace')).toContainText(`177 × ${before.height}`);
+      await recorded(page, () => page.mouse.up());
+      await handle.focus(); await recorded(page, () => page.keyboard.press('Shift+ArrowRight'));
+      expect((await remove.boundingBox())!.width).toBeCloseTo(before.width + 23, 1);
+      await openNotes(page);
+      await expect(notes(page)).toContainText('Width: 164px → 187px');
+      await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+      const batch = (await call('wait_for_batch')).structuredContent as DeliveredBatch;
+      expect(batch.notes[0].changes?.[0]).toMatchObject({ before: '163.875px', after: '186.875px' });
+    });
+  });
+
+  test('Notes identifies an arrow-only instruction', async ({ page }) => {
+    await review(page, async () => {
+      await page.keyboard.press('e');
+      await page.getByLabel('Selection tool').selectOption('Arrow');
+      await gesture(page, [600, 270], [280, 160]);
+      await page.getByLabel('Instruction', { exact: true }).fill('Here');
+      await recorded(page, () => page.keyboard.press('Enter'));
+      await openNotes(page);
+      await expect(notes(page).locator('.loc')).toContainText('Arrow');
+    });
+  });
+});
+
+test('move, resize and nudges undo by gesture and deliver one revisable movement across reload', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('e');
+    const card = page.locator('main section').first();
+    await page.mouse.click(34, 100);
+    const move = await recorded(page, () => gesture(page, [34, 100], [50, 108]));
+    const handle = (await page.getByTitle('Drag to resize').boundingBox())!;
+    const resize = await recorded(page, () => gesture(page, [handle.x + 8, handle.y + 8], [handle.x - 22, handle.y + 20]));
+    for (const key of ['ArrowRight', 'ArrowRight', 'Shift+ArrowDown']) await page.keyboard.press(key);
+    await expect(card).toHaveCSS('translate', '18px 18px');
+    const workspace = ui(page, '.edit-workspace');
+    await expect(workspace).not.toHaveAttribute('aria-busy', 'true');
+    await page.reload();
+    await expect(card).toHaveCSS('translate', '18px 18px');
+    await ui(page, '.edit-surface').focus();
+    for (const [i, value] of ['18px 8px', '17px 8px', '16px 8px', '17px 8px', '18px 8px', '18px 18px'].entries()) {
+      await page.keyboard.press(i < 3 ? 'Control+z' : 'Control+Shift+z');
+      await expect(card).toHaveCSS('translate', value);
+      await expect(workspace).not.toHaveAttribute('aria-busy', 'true');
+    }
+    await openNotes(page);
+    const movement = notes(page).locator(`[data-id="${move.id}"]`);
+    await movement.getByTitle('Edit', { exact: true }).click();
+    await movement.getByLabel('Horizontal (px)').fill('65');
+    await movement.getByRole('button', { name: 'Save changes' }).click();
+    await expect(movement.locator('.revise-edit')).toHaveCount(0);
+    await expect(card).toHaveCSS('translate', '65px 18px');
+    await ui(page, '.edit-surface').press('Control+z');
+    await expect(workspace).not.toHaveAttribute('aria-busy', 'true');
+    await expect(card).toHaveCSS('translate', '18px 18px', { timeout: 1500 });
+    await page.keyboard.press('Control+Shift+z');
+    await expect(workspace).not.toHaveAttribute('aria-busy', 'true');
+    await expect(card).toHaveCSS('translate', '65px 18px');
+    await notes(page).getByRole('button', { name: /^Submit/ }).click();
+    const batch = (await call('wait_for_batch')).structuredContent as DeliveredBatch;
+    expect(batch.notes).toMatchObject([
+      { id: move.id, changes: [{ target: 0, property: 'translate', before: 'none', after: '65px 18px' }] },
+      { id: resize.id, changes: resize.changes },
+    ]);
+    expect(batch.notes[0].revision).not.toBe(move.revision);
+    await notes(page).getByTitle(/^Close panel/).click();
+    await ui(page, '.edit-surface').focus();
+    const next = await recorded(page, () => page.keyboard.press('ArrowRight'));
+    expect(next.id).not.toBe(move.id);
+    expect(next.changes).toMatchObject([{ before: '65px 18px', after: '66px 18px' }]);
+    await call('update_note', { id: move.id, revision: batch.notes[0].revision, done: true });
+    await Promise.all([page.waitForEvent('load'), call('finish_batch', { batchId: batch.id, message: 'Done' })]);
+    await expect(card).toHaveCSS('translate', '66px 18px');
+  });
+});
+
 async function startComment(page: Page, text: string) {
   await page.keyboard.press('c');
   await mouseAt(page, target(page));
@@ -179,7 +739,7 @@ for (const kind of Object.keys(draftFields) as WorkKind[]) {
             await expect(page).toHaveURL(/\/$/);
           }
         } else {
-          await activate(transition === 'close' ? '.bar [aria-label="Close toolbar"]' : '.bar-modes button:first-of-type');
+          await activate(transition === 'close' ? '.bar [aria-label="Close toolbar"]' : '.bar-modes button[title^="Edit "]');
           if (selection || panel || flush) {
             if (transition === 'close') await ui(page, '.launcher').click();
             if (selection) await bar.getByRole('button', { name: /^Edit/ }).click();
@@ -1082,17 +1642,23 @@ test('the Edit swatch follows a Notes colour revision and can select the old col
     await expect(picker).toHaveValue('#0000ff', { timeout: 1500 });
     await notes(page).getByTitle(/^Close panel/).click();
     const again = await recorded(page, () => picker.fill('#ff0000'));
-    expect(again.changes).toEqual([{ target: 0, property: 'background-color', before: 'rgb(0, 0, 255)', after: '#ff0000' }]);
+    expect(again.id).toBe(red.id);
+    expect(again.changes).toEqual([{ target: 0, property: 'background-color', before: 'rgb(255, 255, 255)', after: '#ff0000' }]);
+    await ui(page, '.edit-surface').press('Control+z');
+    await expect(target(page)).toHaveCSS('background-color', 'rgb(0, 0, 255)');
   });
 });
 
-test('a later overlapping edit cannot be mistaken for an earlier revision screenshot', async ({ page }) => {
-  await review(page, async () => {
+test('an overlapping edit after Submit cannot be mistaken for the submitted edit’s revision screenshot', async ({ page }) => {
+  await review(page, async call => {
     await page.keyboard.press('e');
     await mouseAt(page, target(page));
     const picker = page.getByLabel('Background');
     const red = await recorded(page, () => picker.fill('#ff0000'));
-    await recorded(page, () => picker.fill('#00ff00'));
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    const green = await recorded(page, () => picker.fill('#00ff00'));
+    expect(green.id).not.toBe(red.id);
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [{ id: red.id, revision: red.revision }] });
     const bounds = (await target(page).boundingBox())!;
     await openNotes(page);
     const card = notes(page).locator(`[data-id="${red.id}"]`);
@@ -1111,6 +1677,33 @@ test('a later overlapping edit cannot be mistaken for an earlier revision screen
     }, [bounds.x + 8, bounds.y + 6].map(Math.round));
     expect(pixel).toEqual(original ? [255, 0, 0, 255] : [0, 0, 255, 255]);
     await expect(target(page)).toHaveCSS('background-color', 'rgb(0, 255, 0)');
+  });
+});
+
+test('re-picking part of a group revises its own value and undo restores a compacted target', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('e');
+    const a = target(page), b = page.getByTestId('agent-delete');
+    await mouseAt(page, a);
+    await page.keyboard.down('Shift'); await mouseAt(page, b); await page.keyboard.up('Shift');
+    const group = await recorded(page, () => page.keyboard.press('ArrowRight'));
+    await ui(page, '.edit-menu').getByText('Clear').click();
+    await mouseAt(page, a);
+    await page.keyboard.press('ArrowLeft');
+    const idle = () => expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+    await idle();
+    await expect(a).toHaveCSS('translate', 'none');
+    await expect(b).toHaveCSS('translate', '1px');
+    await page.keyboard.press('Control+z');
+    await idle();
+    await expect(a).toHaveCSS('translate', '1px');
+    await page.keyboard.press('ArrowRight');
+    await idle();
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({ notes: [{
+      id: group.id, targets: [{ testid: 'agent-save' }, { testid: 'agent-delete' }],
+      changes: [{ target: 0, before: 'none', after: '2px 0px' }, { target: 1, before: 'none', after: '1px 0px' }],
+    }] });
   });
 });
 

@@ -1,6 +1,6 @@
 // The launcher button, the toolbar, the hover highlight, and the panel's footprint.
 
-import { esc, h } from './dom.ts';
+import { h } from './dom.ts';
 import { closeOpenDisclosure } from './disclosure.ts';
 import { ICON, type Mode, type Part } from './context.ts';
 
@@ -19,13 +19,13 @@ export const barPart: Part<'renderBar' | 'renderLauncher' | 'syncPanel' | 'panel
     el.bar.style.display = state.open && state.mode !== 'sketch' ? '' : 'none';
     if (!state.open) return;
     const { t } = ctx;
-    const brand = h('div', { class: config.draggable ? 'brand grab' : 'brand', title: config.draggable ? t('dragBar') : undefined, html: ICON + `<span>${esc(t('brand'))}</span>` });
+    const brand = h('div', { class: config.draggable ? 'brand grab' : 'brand', title: config.draggable ? t('dragBar') : undefined, html: ICON });
     // No hint line: the buttons show their keys, and the extras live in the tooltips (D18).
     const btn = (m: Mode, label: string, key: string, how: string) =>
       h('button', { class: state.mode === m ? 'on' : '', title: `${label} (${key}): ${how}`, onclick: () => ctx.setMode(m) }, label, h('kbd', {}, key));
     el.bar.replaceChildren(
       h('div', { class: 'bar-modes' },
-        brand,
+        brand, ctx.review.close,
         h('div', { class: 'sep' }),
         btn('edit', 'Edit', 'E', 'Select, annotate or change the page'),
         ...(state.mode === 'edit' ? [] : [

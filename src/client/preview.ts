@@ -124,23 +124,23 @@ function orderPreview(parent: Element) {
   let groups: OrderGroup[] = [];
   let original: Element[] = [], preview: Element[] = [];
   let affected = new Set<Element>();
-  return (wanted: OrderGroup[]) => {
+  function matchesOrder(el: Element, reference: Element[], positions: Map<Element, number>) {
+    const at = positions.get(el), expected = reference.indexOf(el);
+    return at !== undefined && reference.every((peer, index) => {
+      const peerAt = positions.get(peer);
+      return peerAt === undefined || (peerAt < at) === (index < expected);
+    });
+  }
+  function apply(wanted: OrderGroup[]) {
     if (!parent.isConnected) return;
     const current = [...parent.children];
     const positions = new Map(current.map((el, index) => [el, index]));
-    const matchesOrder = (el: Element, reference: Element[]) => {
-      const at = positions.get(el), expected = reference.indexOf(el);
-      return at !== undefined && reference.every((peer, index) => {
-        const peerAt = positions.get(peer);
-        return peerAt === undefined || (peerAt < at) === (index < expected);
-      });
-    };
-    const owned = [...affected].filter(el => matchesOrder(el, preview));
+    const owned = [...affected].filter(el => matchesOrder(el, preview, positions));
     const same = wanted.length === groups.length && wanted.every((group, i) =>
       group.size === groups[i].size && [...group].every(([el, index]) => groups[i].get(el) === index));
     if (same && owned.length === affected.size) return;
 
-    const moved = new Set(owned.filter(el => !matchesOrder(el, original)));
+    const moved = new Set(owned.filter(el => !matchesOrder(el, original, positions)));
     original = restoreOrder(current, original, moved);
     preview = original;
     affected = new Set();
@@ -159,10 +159,17 @@ function orderPreview(parent: Element) {
       next = el;
     }
     groups = wanted;
-  };
+  }
+  function differences(elements: Element[]) {
+    const positions = new Map(preview.map((el, index) => [el, index]));
+    return elements.filter(el => !matchesOrder(el, original, positions))
+      .map(el => ({ el, before: String(original.indexOf(el)), after: String(positions.get(el)) }));
+  }
+  return { apply, differences };
 }
 
 type Snapshot = { kind: 'revision'; note: Note } | { kind: 'queue'; notes: Note[] } |
+  { kind: 'history'; from: Note[]; to: Note[] } |
   { kind: 'current'; sketch?: SVGSVGElement | null };
 
 export function livePreview(ctx: Ctx) {
@@ -172,7 +179,7 @@ export function livePreview(ctx: Ctx) {
   let pending: Note | undefined;
   let queued: Note[] = [];
   let capturingQueue: Note[] | undefined;
-  let revising: Note | undefined;
+  let revising: { from: Note[]; to: Note[] } | undefined;
   // These Next.js boot markers are present in the HTML before the client scripts run.
   const nextRoot = Array.isArray((window as Window & { __next_f?: unknown }).__next_f)
     ? document.documentElement
@@ -186,7 +193,9 @@ export function livePreview(ctx: Ctx) {
     const wantedText = new Map<HTMLElement, string>();
     const orderEdits = new Map<Element, OrderGroup[]>();
     const pageNotes = ctx.pageNotes();
-    const notes = pageNotes.map(n => n.id === revising?.id ? revising : n);
+    const notes: Note[] = pageNotes.flatMap(n => revising?.from.some(old => old.id === n.id)
+      ? revising.to.filter(next => next.id === n.id) : [n]);
+    for (const n of revising?.to ?? []) if (n.page === page && !notes.some(note => note.id === n.id)) notes.push(n);
     if (pending?.page === page && !notes.some(n => n.id === pending!.id)) notes.push(pending);
     const saved = new Set(notes.map(n => n.id));
     notes.push(...(capturingQueue ?? queued).filter(n => n.page === page && !saved.has(n.id)));
@@ -222,9 +231,9 @@ export function livePreview(ctx: Ctx) {
       }
     }
     for (const parent of new Set([...orders.keys(), ...orderEdits.keys()])) {
-      const apply = orders.get(parent) ?? orderPreview(parent), edits = orderEdits.get(parent);
-      apply(edits ?? []);
-      if (edits) orders.set(parent, apply);
+      const order = orders.get(parent) ?? orderPreview(parent), edits = orderEdits.get(parent);
+      order.apply(edits ?? []);
+      if (edits) orders.set(parent, order);
       else orders.delete(parent);
     }
     for (const [el, props] of wanted) {
@@ -274,7 +283,8 @@ export function livePreview(ctx: Ctx) {
     const revision = snapshot.kind === 'revision' ? snapshot.note : undefined;
     if (revision && (!revision.screenshot || revision.done || !ctx.pageNotes().some(n => n.id === revision.id)))
       return captureResult(revision.screenshot);
-    if (revision) revising = revision;
+    if (revision) revising = { from: [revision], to: [revision] };
+    if (snapshot.kind === 'history') revising = snapshot;
     if (snapshot.kind === 'queue') capturingQueue = snapshot.notes;
     try {
       if (snapshot.kind !== 'current') reconcile();
@@ -285,10 +295,11 @@ export function livePreview(ctx: Ctx) {
       if (snapshot.kind === 'current') throw error;
       return captureResult(revision?.screenshot);
     } finally {
-      if (revision) revising = undefined;
+      if (revision || snapshot.kind === 'history') revising = undefined;
       if (snapshot.kind === 'queue') capturingQueue = undefined;
       if (snapshot.kind !== 'current') reconcile();
     }
   }
-  return { reconcile, captureAt, bindings, pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
+  return { reconcile, captureAt, bindings, orderChanges: (parent: Element, elements: Element[]) => orders.get(parent)?.differences(elements),
+    pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
 }

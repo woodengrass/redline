@@ -321,6 +321,16 @@ export function sourceInfo(el: Element) {
   return (isNext() ? nextInfo(el) : null) ?? reactInfo(el) ?? vueInfo(el) ?? angularInfo(el) ?? svelteInfo(el) ?? astroInfo(el) ?? {};
 }
 
+export function editLabel(el: HTMLElement) {
+  const roles: Record<string, string> = { region: 'Card', article: 'Card', textbox: 'Field', combobox: 'Menu',
+    img: 'Image', listitem: 'Item', contentinfo: 'Footer', complementary: 'Sidebar', p: 'Text', span: 'Text' };
+  const role = roleOf(el) ?? el.localName;
+  const kind = roles[role] ?? (roleOf(el) ? role[0].toUpperCase() + role.slice(1) : 'Group');
+  const heading = el.querySelector<HTMLElement>('h1,h2,h3,h4,h5,h6,[role=heading]');
+  const name = nameOf(el) || heading?.innerText || el.innerText;
+  return name?.trim() ? `${clip(name, 36)} · ${kind}` : kind;
+}
+
 /** The short label shown on hover and in pins: test id, else tag#id.class, plus source. */
 export function labelFor(el: Element): string {
   const tid = testIdOf(el);

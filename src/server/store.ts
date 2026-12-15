@@ -6,7 +6,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { Note, NewNoteRequest, NoteCommand, NoteMessage, RevisionChanges, StoredNote } from '../shared/types.ts';
+import type { EditUpdate, Note, NewNoteRequest, NoteCommand, NoteMessage, RevisionChanges, StoredNote } from '../shared/types.ts';
 import { pageFile, parsePage, serializeIndex, serializePage } from './format.ts';
 import { createStoreLock } from './store-lock.ts';
 import { captureResult, reviseValues } from '../shared/changes.ts';
@@ -42,6 +42,7 @@ export function cleanPatch(p: unknown): NotePatch {
   if (Array.isArray(src.drawings)) out.drawings = src.drawings;
   if (Array.isArray(src.afterValues) && src.afterValues.every(v => typeof v === 'string')) out.afterValues = src.afterValues;
   if (typeof src.screenshotData === 'string') out.screenshotData = src.screenshotData;
+  if (typeof src.sketchData === 'string' && src.sketchData.startsWith('<svg')) out.sketchData = src.sketchData;
   if (src.discardEdit === true) out.discardEdit = true;
   if (Array.isArray(src.scroll) && src.scroll.length === 2 && src.scroll.every(Number.isFinite)) out.scroll = [src.scroll[0], src.scroll[1]];
   if (Array.isArray(src.viewport) && src.viewport.length === 3 && src.viewport.every(Number.isFinite)) out.viewport = [src.viewport[0], src.viewport[1], src.viewport[2]];
@@ -245,6 +246,21 @@ export function createStore(opts: StoreOptions) {
       });
     },
 
+    removeDone(app: string) {
+      return write(async () => {
+        let changed = false;
+        for (const file of await pageFiles()) {
+          const notes = await readFile(file);
+          const done = notes.filter(n => n.done && (n.app ?? '') === app);
+          if (!done.length) continue;
+          for (const n of done) await removeAssets(n);
+          await writeFile(file, notes.filter(n => !done.includes(n)));
+          changed = true;
+        }
+        if (changed) await writeIndex();
+      });
+    },
+
     finishPreviews(submitted: StoredNote[]) {
       const edits = new Map(submitted.filter(n => n.type === 'edit').map(n => [n.id, n]));
       return write(async () => {
@@ -294,6 +310,52 @@ export function createStore(opts: StoreOptions) {
         await writeFile(file, notes);
         await writeIndex();
         return stored(note, file);
+      });
+    },
+
+    // A multi-selection can touch several earlier instructions. Check them all before
+    // writing any assets, then publish the gesture in one page replacement.
+    updateEdits(app: string, update: EditUpdate, submitted: () => string[]) {
+      return write(async () => {
+        const { page, before, after, screenshot } = update;
+        const file = pageFile(page, app);
+        const notes = await readFile(file);
+        const touched = new Map<string, Note>();
+        for (const { id, revision } of before) {
+          const n = notes.find(n => n.id === id);
+          if (!n || n.previewFinished || revision !== revisionOf(n) ||
+              submitted().includes(id) || touched.has(id)) throw new RevisionConflict();
+          if (n.type !== 'edit' || n.done) {
+            // Undo can revive the exact discussion left by discardEdit, not
+            // reopen a completed edit or retarget a completed conversation.
+            const restore = after.find(edit => edit.id === id);
+            if (n.type !== 'comment' || !n.done || !(n.reply || n.messages?.length) || !restore ||
+                revisionOf({ ...restore, type: 'comment', changes: undefined }) !== revision) throw new RevisionConflict();
+          }
+          touched.set(id, n);
+        }
+        const next = new Map<string, Note>();
+        for (const edit of after) {
+          const { id, body, url, title, viewport, scroll, changes, targets } = edit;
+          if (!validId(id) || next.has(id)) throw new RevisionConflict();
+          let n = touched.get(id);
+          if (!n) {
+            if (await findNote(id, { file, notes })) throw new RevisionConflict();
+            n = { id, type: 'edit', body, url, title, page, app: app || undefined, at: stamp(), done: false, reply: '' };
+            notes.push(n);
+          }
+          Object.assign(n, { type: 'edit', done: false, changes, targets, viewport, scroll });
+          normalizeEdit(n);
+          next.set(id, n);
+        }
+        for (const n of next.values()) await saveScreenshot(n, screenshot, true);
+        for (const [id, n] of touched) if (!next.has(id)) {
+          await discardEdit(n, notes);
+          if (n.type === 'comment') next.set(id, n);
+        }
+        await writeFile(file, notes);
+        await writeIndex();
+        return [...next.values()].map(n => stored(n, file));
       });
     },
 
@@ -358,6 +420,16 @@ export function createStore(opts: StoreOptions) {
     n.messages = [...(Array.isArray(n.messages) ? n.messages : []), withTime(message)];
   }
 
+  async function discardEdit(n: Note, notes: Note[]) {
+    if (n.reply || n.messages?.length) {
+      n.type = 'comment'; n.done = true; delete n.changes;
+      await saveScreenshot(n, undefined, true);
+    } else {
+      notes.splice(notes.indexOf(n), 1);
+      await removeAssets(n);
+    }
+  }
+
   async function revise(n: Note, notes: Note[], patch: RevisionChanges) {
     const before = instruction(n);
     if (patch.afterValues) {
@@ -366,13 +438,7 @@ export function createStore(opts: StoreOptions) {
       const { changes, changed } = reviseValues(n.changes, patch.afterValues);
       if (!changes.length) {
         if (!patch.discardEdit) throw new Error('Confirm discarding the reverted edit.');
-        if (n.reply || n.messages?.length) {
-          n.type = 'comment'; n.done = true; delete n.changes;
-          await saveScreenshot(n, undefined, true);
-        } else {
-          notes.splice(notes.indexOf(n), 1);
-          await removeAssets(n);
-        }
+        await discardEdit(n, notes);
       } else {
         if (patch.discardEdit) throw new Error('This edit has changes to keep.');
         n.changes = changes;
@@ -382,8 +448,11 @@ export function createStore(opts: StoreOptions) {
     }
     if (typeof patch.body === 'string') n.body = patch.body;
     if (typeof patch.to === 'string' && n.type === 'text') n.to = patch.to;
-    if (n.type === 'comment') {
+    if (n.type === 'comment' || n.type === 'sketch') {
       const original = JSON.stringify(selection(n));
+      if (n.type === 'sketch' && patch.sketchData) {
+        await lock.write(path.join(assetsDir, `${n.id}.svg`), patch.sketchData);
+      }
       if (patch.targets) { n.targets = patch.targets; n.target = patch.targets[0]; delete n.whole; }
       if (patch.regions) n.regions = patch.regions;
       if (patch.drawings) n.drawings = patch.drawings;

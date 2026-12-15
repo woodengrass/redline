@@ -7,7 +7,9 @@ import { pickerColour, reviseValues } from '../shared/changes.ts';
 import { clip } from './anchor.ts';
 import { startTabCapture, stopTabCapture } from './capture.ts';
 import { deferredView, esc, h, inFrame, instructionField } from './dom.ts';
-import { movementDistance, movementPixels, translateTo } from './geometry.ts';
+import { movementDistance, movementPixels, sizeSummary, translateTo } from './geometry.ts';
+import { markName } from './marks.ts';
+import { markBounds } from './pins.ts';
 import type { Ctx, Part } from './context.ts';
 import type { StoredNote } from '../shared/types.ts';
 
@@ -39,7 +41,7 @@ function summary(c: Change, el?: Element) {
     case 'color': case 'background-color':
       return [c.property === 'color' ? 'Text colour: ' : 'Background colour: ', colourSwatch(c.before), ' → ', colourSwatch(c.after)];
     case 'display': return [c.after === 'none' ? 'Remove element' : 'Show element'];
-    case 'width': case 'height': return [`${c.property === 'width' ? 'Width' : 'Height'}: ${c.before} → ${c.after}`];
+    case 'width': case 'height': return [`${c.property === 'width' ? 'Width' : 'Height'}: ${sizeSummary(c.property, c.before, c.after, el)}`];
     case 'text': return [`Text: “${c.before}” → “${c.after}”`];
   }
 }
@@ -108,7 +110,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
   })));
 
   function togglePanel(v = !state.panel) {
-    if (!v) closeZoom();
+    if (!v) { closeZoom(); ctx.focusId = null; }
     state.panel = v; if (v) state.open = true; ctx.persist(); ctx.renderAll();
   }
 
@@ -124,12 +126,14 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       return;
     }
     const target = ctx.targetOf(n);
-    const region = !target && n.regions?.[0];
+    const region = markBounds(n);
     if (region) {
+      ctx.focusId = n.id;
+      ctx.previewMarks(n);
       const [x, y, width, height] = region;
       window.scrollTo({ left: Math.max(0, x - (innerWidth - width) / 2), top: Math.max(0, y - (innerHeight - height) / 2), behavior: 'instant' });
       ctx.hideHl();
-      Object.assign(el.hl.style, { display: '', left: `${x - scrollX}px`, top: `${y - scrollY}px`,
+      if (n.regions?.length === 1 && !n.drawings?.length) Object.assign(el.hl.style, { display: '', left: `${x - scrollX}px`, top: `${y - scrollY}px`,
         width: `${Math.max(8, width)}px`, height: `${Math.max(8, height)}px` });
       el.hl.className = 'hl';
       clearTimeout(highlightTimer);
@@ -138,7 +142,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
     }
     if (!target) { ctx.toast(t('elementNotFound'), true); return; }
     target.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    setTimeout(() => ctx.showHl(target, null), 350);
+    setTimeout(() => { if (ctx.pageNotes().some(note => note.id === n.id && !note.done)) ctx.showHl(target, null); }, 350);
     clearTimeout(highlightTimer);
     highlightTimer = setTimeout(() => { if (!ctx.draft) ctx.hideHl(); }, 1800);
   }
@@ -188,19 +192,19 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
 
   function cardTop(c: () => HTMLElement, n: StoredNote, here: boolean) {
     const tg = n.target;
-    const loc = n.whole || !tg ? n.regions?.length ? 'Page region' : t('wholePage')
+    const loc = n.whole || !tg ? n.regions?.length ? 'Page region' : n.drawings?.length ? n.drawings.map(markName).join(', ') : t('wholePage')
       : `${tg.tag ?? ''}${tg.text ? ` “${clip(tg.text, 28)}”` : ''}${tg.source ? ` · ${tg.source.file.split('/').pop()}:${tg.source.line ?? ''}` : ''}`;
     return h('div', { class: 'top' },
       h('span', { class: 'num', title: n.type }, String(ctx.numberOf(n))),
       h('span', { class: 'loc', title: tg?.selector ?? '' }, `${TYPE_ICON[n.type]}  ${loc}`),
       h('span', { class: 'acts' },
-        here && n.type === 'comment' ? action('Edit selection and drawings', '⌖', () => ctx.editSelection(n)) : null,
-        !here || (!n.whole && tg) || n.regions?.length
+        here && (n.type === 'comment' || n.type === 'sketch' && (n.drawings?.length || n.regions?.length)) ? action('Edit selection and drawings', '⌖', () => ctx.editSelection(n)) : null,
+        !here || !n.done && ((!n.whole && tg) || n.regions?.length || n.drawings?.length)
           ? action(here ? t('showOnPage') : t('openPage'), here ? '◎' : '↗', () => goTo(n, here)) : null,
         action(n.done ? t('reopen') : t('markDone'), n.done ? '↺' : '✓', () => {
           void ctx.notes.setDone(n, !n.done);
         }),
-        action(t('edit'), '✎', () => editCard(c(), n)),
+        action(t('edit'), '✎', () => here && n.type === 'sketch' && (n.drawings?.length || n.regions?.length) ? ctx.editSelection(n) : editCard(c(), n)),
         deleteButton(n),
       ),
     );
@@ -258,7 +262,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       cardTop(() => c, n, here),
       ...(n.changes ?? []).map(c => h('div', { class: 'diff change-summary' },
         (n.targets?.[c.target]?.name || n.targets?.[c.target]?.text) ? `${clip(n.targets[c.target].name || n.targets[c.target].text!, 28)} · ` : null,
-        ...summary(c, c.property === 'translate' && here && n.targets?.[c.target]
+        ...summary(c, ['translate', 'width', 'height'].includes(c.property) && here && n.targets?.[c.target]
           ? ctx.bindings.resolve(ctx.bindings.ref(n, c.target)) : undefined))),
       n.type === 'text' ? h('div', { class: 'diff', html: `<div class="del">${esc(n.from ?? '')}</div><div class="ins">${esc(n.to ?? '')}</div>` }) : null,
       editor ? editor.form : n.body ? h('div', { class: 'body' }, n.body)
@@ -270,8 +274,15 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       cardMeta(n, here),
     );
     if (editor?.saving) for (const button of c.querySelectorAll<HTMLButtonElement>('.acts button')) button.disabled = true;
-    c.addEventListener('mouseenter', () => { const target = here ? ctx.targetOf(n) : null; if (target && !ctx.draft) ctx.showHl(target, null); });
-    c.addEventListener('mouseleave', () => { if (!ctx.draft) ctx.hideHl(); });
+    c.addEventListener('mouseenter', () => { const target = here && !n.done ? ctx.targetOf(n) : null; if (target && !ctx.draft) ctx.showHl(target, null); });
+    c.addEventListener('mouseenter', () => { if (here) ctx.previewMarks(n); });
+    c.addEventListener('mouseleave', () => { ctx.previewMarks(); if (!ctx.draft) ctx.hideHl(); });
+    c.addEventListener('click', e => {
+      if (!here || n.done || (e.target as Element).closest('button,input,textarea')) return;
+      ctx.focusId = n.id;
+      panel.querySelector('.card.focus')?.classList.remove('focus');
+      c.classList.add('focus'); ctx.previewMarks(n);
+    });
     return c;
   }
 

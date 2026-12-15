@@ -22,19 +22,38 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .edit-surface, .edit-outlines { position:fixed; inset:0; }
 .edit-surface { pointer-events:auto; touch-action:none; cursor:crosshair; outline:none; }
 .edit-outlines, .edit-outlines svg { width:100%; height:100%; pointer-events:none; fill:none; }
-.edit-outlines svg { stroke-linejoin:round; stroke-linecap:round; }
+.edit-outlines svg, .note-marks { stroke-linejoin:round; stroke-linecap:round; }
+.note-marks { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; fill:none; }
+.selected-mark { filter:drop-shadow(0 0 4px var(--ink)); }
+.gesture-feedback { position:fixed; background:var(--bg); color:var(--fg); border-radius:5px; padding:4px 8px; z-index:1; }
+button.gesture-feedback { pointer-events:auto; }
+.insertion-line { position:fixed; background:var(--ink-on-white); box-shadow:0 0 0 1px white; }
+.move-badge { position:fixed; pointer-events:auto; cursor:move; touch-action:none; transform:translate(-50%,-50%); background:var(--ink-on-white); color:white;
+  border-radius:5px; font:16px/20px system-ui; text-align:center; width:20px; }
 .edit-workspace[aria-busy=true] .edit-surface { cursor:progress; }
 .edit-menu, .edit-text { pointer-events:auto; position:fixed; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px; }
 .edit-menu { width:max-content; max-width:calc(100vw - 12px); overflow:auto; box-shadow:0 3px 16px #0005; }
+.edit-menu .edit-row { max-width:354px; }
 .edit-row { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+.edit-row:has(textarea) { flex-wrap:nowrap; }
+.edit-menu .edit-row:has(textarea:not(:placeholder-shown)) { width:326px; max-width:100%; }
 .edit-row[hidden], .edit-menu [hidden], .edit-row:empty { display:none; }
 .edit-row + .edit-row:not(:empty) { margin-top:4px; }
 .edit-grip { flex:none; padding:0 3px; color:var(--fg-2); font-weight:bold; cursor:grab; touch-action:none; user-select:none; }
 .edit-grip:active { cursor:grabbing; }
 .edit-menu input, .edit-menu select { min-width:0; max-width:165px; font:inherit; }
-.edit-menu textarea { width:165px; max-width:100%; min-width:0; font:inherit; resize:vertical; }
+.edit-menu textarea { flex:1 1 210px; min-width:0; font:inherit; resize:none; max-height:calc(4lh + 6px); padding:2px; border:1px solid var(--line); }
 .edit-menu input[type=color] { width:25px; height:20px; vertical-align:middle; padding:0; }
+.colour-sample { position:fixed; max-width:140px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  pointer-events:none; padding:6px 10px; border-radius:6px; box-shadow:0 0 0 2px var(--fg), 0 2px 8px #0005; }
 .edit-colour { display:inline-flex; align-items:center; gap:3px; font-size:11px; line-height:1.2; }
+.edit-colour label { display:inline-flex; align-items:center; gap:3px; cursor:pointer; }
+@media (max-width:500px) {
+  .edit-colour { flex-wrap:wrap; width:102px; }
+  .edit-colour label { width:100%; }
+}
+.quick-colour { width:20px; height:20px; padding:0; border-radius:4px; border:1px solid #ffffff55; }
+.quick-colour:hover, .quick-colour:focus-visible { outline:2px solid var(--fg); }
 .edit-colour small { display:block; color:var(--fg-2); }
 .edit-colour-chip { position:relative; flex:none; border-radius:3px; outline:1px solid var(--line);
   background:repeating-conic-gradient(#ddd 0% 25%, #888 0% 50%) 0 0 / 10px 10px; }
@@ -93,7 +112,12 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .bar-modes { min-width: 0; flex-wrap: wrap; }
 .bar-actions { min-width: 0; }
 .bar-actions > button { flex: none; }
-.bar .brand { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; font-weight: 650; letter-spacing: .01em; }
+.bar .brand { display: flex; align-items: center; padding: 6px; }
+.bar .brand + button { font-weight: 650; padding-left: 4px; }
+.end-review { pointer-events: auto; width: min(360px, 92vw); padding: 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+.end-review::backdrop { background: #0006; }
+.end-review strong { font-size: 16px; }
+.end-review footer { display: flex; justify-content: end; gap: 8px; }
 .bar .brand svg { width: 15px; height: 15px; }
 .bar .sep { flex: none; width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 .bar button { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; color: var(--fg-2); }
@@ -122,7 +146,6 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
   padding: 6px 8px; overflow-wrap: anywhere; border-radius: 6px; }
 .pin-picker button:hover, .pin-picker button:focus-visible { background: var(--bg-3); }
 .pin-number { color: var(--ink-2); font-weight: 650; }
-.pin.done { background: var(--done); color: var(--on-done); }
 .pin.resolved { background: var(--ok); color: #0b2a1c; }
 .pin.text::after, .pin.sketch::after { position: absolute; right: -7px; bottom: -6px; font-size: 9px;
   background: #fff; color: var(--ink-on-white); border-radius: 4px; padding: 0 3px; pointer-events: none; }
@@ -159,10 +182,10 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 .btn:disabled { opacity: .5; cursor: default; }
 
 /* sketch */
-.rl-sketch { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: auto; cursor: crosshair; touch-action: none; }
+.edit-menu[hidden] { display:none; }
 .rl-sketch-input { position: fixed; min-width: 160px; padding: 4px 8px; border-radius: 6px; border: 2px solid var(--ink); outline: 0;
   background: #fff; color: #111; font: 600 16px system-ui, sans-serif; pointer-events: auto; }
-.tools { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; white-space: nowrap; width: max-content; max-width: calc(100vw - 16px); padding: 4px; border-radius: 12px;
+.tools { position: fixed; left: calc((100vw - var(--panel-w, 0px)) / 2); top: 16px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; white-space: nowrap; width: max-content; max-width: calc(100vw - var(--panel-w, 0px) - 16px); padding: 4px; border-radius: 12px;
   background: var(--bg); border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0,0,0,.35); pointer-events: auto; }
 .tools button { padding: 6px 10px; border-radius: 8px; color: var(--fg-2); display: flex; gap: 6px; align-items: center; }
 .tools button:hover { background: var(--bg-3); color: var(--fg); }
@@ -291,8 +314,7 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px
 /* phones: fit everything inside the viewport */
 @media (max-width: 560px) {
   .bar { bottom: calc(max(12px, env(safe-area-inset-bottom)) + var(--lift, 0px)); }
-  .bar .brand span, .bar .brand + .sep { display: none; }
-  .bar .brand { padding: 0 6px; }
+  .bar .brand + button + .sep { display: none; }
   .bar kbd { display: none; }
   .bar button.back.named { padding: 6px 8px; }
   .bar button.back.named span:not(.arrow) { display: none; }   /* "← Agent" is ← on a phone; its label says where */

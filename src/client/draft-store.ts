@@ -1,10 +1,17 @@
-import type { Drawing, Opened, Rect, StoredNote, Target } from '../shared/types.ts';
+import type { Note, Opened, StoredNote, Target } from '../shared/types.ts';
 import type { Draft, ViewState } from './context.ts';
+import { marksFrom, type Marks } from './marks.ts';
+import type { EditStep } from './edit-history.ts';
 
 export type Selection = {
-  targets: Target[]; regions: Rect[]; drawings: Drawing[]; body: string; anchor: [number, number];
+  sketch?: boolean;
+  targets: Target[]; marks: Marks; body: string; anchor: [number, number];
+  tool?: string;
   menuPosition?: [number, number];
 } & (Opened | { id?: never; revision?: never });
+export function hasInstruction(draft: Selection) {
+  return !!(draft.id || draft.body.trim() || draft.marks.items.length);
+}
 type SavedSelection = Selection & { suspended?: Selection; url: string };
 export type CommentSnapshot = {
   draft: Pick<Draft, 'x' | 'y' | 'pos' | 'whole' | 'origin'>;
@@ -32,6 +39,10 @@ export function draftStore(ns: string, app: string) {
   const commentKey = `${ns}:comment:${app}`;
   const returnKey = `${ns}:selection-return:${app}`;
   const selections = new Map<string, SavedSelection>();
+  const history = new Map<string, EditStep[]>();
+  const historyKey = (page: string) => `${ns}:edits:${app}:${page}`;
+  const coloursKey = `${ns}:colours:${app}`;
+  const recentColours = read<string[]>(coloursKey) ?? [];
   const replies = new Map<string, string>();
   try {
     for (const [id, body] of read<[string, string][]>(repliesKey) ?? []) replies.set(id, body);
@@ -40,7 +51,12 @@ export function draftStore(ns: string, app: string) {
       const saved = read<SavedSelection>(key);
       const fresh = saved && saved.id === undefined && saved.revision === undefined;
       const revising = saved && typeof saved.id === 'string' && saved.id && typeof saved.revision === 'string' && saved.revision;
-      if (saved && typeof saved.body === 'string' && (fresh || revising)) selections.set(key.slice(prefix.length), saved);
+      if (saved && typeof saved.body === 'string' && (fresh || revising)) {
+        for (const draft of [saved, saved.suspended]) {
+          if (draft) draft.marks ??= marksFrom(draft as Selection & Pick<Note, 'regions' | 'drawings'>);
+        }
+        selections.set(key.slice(prefix.length), saved);
+      }
       else remove(key);
     }
   } catch { /* Keep the in-memory drafts when storage is unavailable. */ }
@@ -56,6 +72,17 @@ export function draftStore(ns: string, app: string) {
   const saveReplies = () => write(repliesKey, [...replies]);
   const replyKey = (note: StoredNote) => (note.app ?? '') === app ? note.id : `${note.app ?? ''}:${note.id}`;
   return {
+    recentColours,
+    rememberColour(hex: string) {
+      recentColours.splice(0, recentColours.length, ...new Set([hex, ...recentColours]));
+      recentColours.splice(2);
+      write(coloursKey, recentColours);
+    },
+    editSteps(page: string) {
+      if (!history.has(page)) history.set(page, read<EditStep[]>(historyKey(page)) ?? []);
+      return history.get(page)!;
+    },
+    saveSteps: (page: string) => write(historyKey(page), history.get(page)),
     viewStore: {
       read: () => read<ViewState>(`${ns}:state`),
       write: (state: ViewState) => write(`${ns}:state`, state),

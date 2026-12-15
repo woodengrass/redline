@@ -30,7 +30,9 @@ export const PAGE_PREAMBLE = `<!--
   Apply changes to source in order: each changes[].target indexes targets; before/after
   describe text, deletion (display:none), movement, dimensions, colours or sibling index.
   Interpret regions and drawings in document coordinates together with the instruction.
+  Drawing colour (c) belongs to the annotation, not the page style.
   Complete submitted notes with update_note and their delivered revision token. Leave later revisions open.
+  If wait_for_batch returns closed: true, the reviewer ended the review. Stop; do not wait again.
   Ask via ask_user if intent is ambiguous in a live review.
   When working by hand, check only matching headings and add a one-line "> " reply.
   Never edit or delete the <!-- redline … --> comment; never reorder notes.
@@ -45,7 +47,7 @@ export function headingFor(n: Note): string {
   const t = n.target;
   if (n.targets || n.regions || n.drawings) {
     const count = (items: unknown[] = [], name: string) => `${items.length} ${name}${items.length === 1 ? '' : 's'}`;
-    parts.push([count(n.targets, 'element'), count(n.regions, 'region'), count(n.drawings, 'drawing')].join(', '));
+    parts.push([count(n.targets ?? (t ? [t] : []), 'element'), count(n.regions, 'region'), count(n.drawings, 'drawing')].join(', '));
   }
   else if (n.whole || !t) parts.push('whole page');
   else {

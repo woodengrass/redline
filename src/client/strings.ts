@@ -1,14 +1,14 @@
 
 export const STRINGS = {
   // toolbar
-  brand: 'Redline',
+  closeReview: 'Close Redline',
   launcherTitle: 'Redline ({hotkey})',
   comment: 'Comment',
   commentHow: 'click an element. Alt+click picks its parent, Shift+click the whole page.',
   text: 'Text',
   textHow: 'click any text and rewrite it in place; Enter keeps it.',
   sketch: 'Sketch',
-  sketchHow: 'draw boxes, arrows, lines and labels. Ctrl+Z undoes, Enter finishes.',
+  sketchHow: 'draw boxes, arrows, lines and labels. Ctrl/Cmd+Z undoes, Enter finishes.',
   notes: 'Notes',
   notesTitle: 'Notes (N)',
   close: 'Close ({hotkey})',
@@ -76,12 +76,11 @@ export const STRINGS = {
   colourTitle: 'Colour: {name} (C cycles)',
   colorRed: 'Red', colorAmber: 'Amber', colorBlue: 'Blue', colorGreen: 'Green', colorBlack: 'Black', colorWhite: 'White',
   undo: '↶ Undo',
-  undoTitle: 'Undo (Ctrl+Z)',
+  undoTitle: 'Undo (Ctrl/Cmd+Z)',
   clear: 'Clear',
   cancelTitle: 'Cancel (Esc)',
   done: 'Done',
   nothingDrawn: 'Nothing drawn',
-  sketchLabel: 'Label…',
 };
 
 export type RedlineStrings = typeof STRINGS;

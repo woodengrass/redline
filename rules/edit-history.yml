@@ -1,0 +1,9 @@
+id: edit-history
+language: TypeScript
+severity: error
+message: "Use editHistory: pending edits and gesture undo must share one owner."
+files: ["**/src/client/**/*.ts"]
+ignores: ["**/src/client/edit-history.ts", "**/src/client/transport.ts"]
+rule:
+  matches: browser-capability-reference
+  regex: "^[\"'`]?(createEdit|updateEdits)[\"'`]?$"

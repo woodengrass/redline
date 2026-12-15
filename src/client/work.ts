@@ -1,5 +1,5 @@
 import type { StoredNote } from '../shared/types.ts';
-import type { DraftStore } from './draft-store.ts';
+import { hasInstruction, type DraftStore } from './draft-store.ts';
 import type { Ctx } from './context.ts';
 
 export function currentPageUrl(): URL {
@@ -17,10 +17,10 @@ type Work = { reveal(): void } & (
   | { kind: 'colour' | 'nudge'; flush(): Promise<boolean> | undefined }
 );
 export type WorkKind = Work['kind'];
-type Transition = 'submit' | 'reload' | 'navigate' | 'openPage' | 'switchMode' | 'close';
+type Transition = 'submit' | 'reload' | 'navigate' | 'openPage' | 'switchMode' | 'close' | 'endReview';
 type Policy = 'allow' | 'flush' | 'stash' | 'block';
-const live = { submit: 'block', reload: 'block', navigate: 'allow', openPage: 'block', switchMode: 'block', close: 'block' } as const;
-const persisted = { submit: 'block', reload: 'block', navigate: 'stash', openPage: 'stash', switchMode: 'stash', close: 'stash' } as const;
+const live = { submit: 'block', reload: 'block', navigate: 'allow', openPage: 'block', switchMode: 'block', close: 'block', endReview: 'block' } as const;
+const persisted = { submit: 'block', reload: 'block', navigate: 'stash', openPage: 'stash', switchMode: 'stash', close: 'stash', endReview: 'block' } as const;
 const policies = {
   comment: { ...live, reload: 'stash' },
   text: live,
@@ -36,14 +36,16 @@ const policies = {
   nudge: { ...live, navigate: 'flush', switchMode: 'flush', close: 'flush' },
 } satisfies Record<WorkKind, Record<Transition, Policy>>;
 
-export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], busy: () => boolean, page: () => string) {
+export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], busy: () => boolean,
+  page: () => string, revealSelection: () => void) {
   const sources: (() => Work[])[] = [];
   function current(allPages: boolean) {
     const work = sources.flatMap(source => source());
     if (!allPages) return work;
     for (const [route, saved] of store.selections) {
-      if (route === page() || !saved.id && !saved.body.trim()) continue;
-      const reveal = () => toast(`Return to ${route} to save or cancel the selection draft.`, true, undefined, [{
+      // Sketch can occupy the canvas while this route's Edit draft is stashed.
+      if (!hasInstruction(saved) || work.some(item => 'page' in item && item.page === route)) continue;
+      const reveal = route === page() ? revealSelection : () => toast(`Return to ${route} to save or cancel the selection draft.`, true, undefined, [{
         label: 'Return to draft', primary: true, onClick: () => navigate(saved.url || route, true, route),
       }]);
       const state = { page: route, reveal, stash: () => store.saveSelection(route, saved) };
@@ -53,7 +55,7 @@ export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], 
   }
 
   function before(transition: Transition, retry?: () => void): boolean {
-    const work = current(transition === 'submit').filter(item =>
+    const work = current(transition === 'submit' || transition === 'endReview').filter(item =>
       transition !== 'submit' || !('note' in item) || (item.note.app ?? '') === app);
     const policy = (item: Work) => policies[item.kind][transition];
     // SPA navigation was already committed. Settle the old page before swapping selections.
@@ -67,6 +69,7 @@ export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], 
     }
     if (transition !== 'navigate' && busy()) {
       if (transition === 'submit') toast('Saving the current edit. Submit when it finishes.');
+      if (transition === 'endReview') toast('Saving the current edit. Close Redline when it finishes.');
       return false;
     }
     let discard: (() => void) | undefined;
@@ -78,7 +81,7 @@ export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], 
         discard = item.discard;
         continue;
       }
-      const action = transition === 'submit' ? 'submitting' : transition === 'close' ? 'closing Redline'
+      const action = transition === 'submit' ? 'submitting' : transition === 'close' || transition === 'endReview' ? 'closing Redline'
         : transition === 'switchMode' ? 'switching modes' : 'opening another page';
       toast(`Save or cancel your draft before ${action}.`, true);
       item.reveal();
@@ -104,6 +107,9 @@ export function createWork(app: string, store: DraftStore, toast: Ctx['toast'], 
 
   return {
     before, navigate,
+    returnToApp(origin: string) {
+      location.replace(origin + location.pathname + location.search + location.hash);
+    },
     origin: (page: string) => ({ page, url: location.href, title: document.title }),
     track(source: () => Work[]) { sources.push(source); },
     openRevision(note: StoredNote, editor: 'pencil' | 'retarget') {

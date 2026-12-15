@@ -3,7 +3,8 @@
 
 import { describe, labelFor } from './anchor.ts';
 import { startTabCapture, tabCaptureActive } from './capture.ts';
-import { bboxOf, sketchFile } from './sketch.ts';
+import { bboxOf, shape, sketchFile } from './sketch.ts';
+import { splitMarks } from './marks.ts';
 import { esc, h, inFrame, instructionField } from './dom.ts';
 import { themeOf } from './page-dom.ts';
 import type { Ctx, Draft, Part } from './context.ts';
@@ -19,16 +20,14 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
   const popLayer = el.popLayer;
   ctx.work.track(() => {
     const d = ctx.draft, field = popLayer.querySelector('textarea');
-    const label = d?.sketch?.unsavedLabel;
-    const drawing = d?.sketch?.drawing;
-    if (!d || !(drawing || label || field?.value.trim() || d.sketch?.shapes.length || d.to !== undefined ||
+    if (!d || !(field?.value.trim() || d.sketch || d.to !== undefined ||
       d.editor && d.editor.innerText.trim() !== d.from)) return [];
     const reveal = () => {
       if (ctx.panelState().width >= innerWidth - 240) ctx.togglePanel(false);
-      (label ?? field ?? d.editor ?? ctx.ui.querySelector<HTMLElement>('.tools .done'))?.focus();
+      (field ?? d.editor)?.focus();
     };
     return d.type === 'comment' ? [{ kind: 'comment', reveal, stash: stashDraft }]
-      : [{ kind: drawing ? 'sketchGesture' : d.type, reveal }];
+      : [{ kind: d.type, reveal }];
   });
 
   // Completion can reload immediately for comments, including their active selection.
@@ -69,9 +68,8 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
     const d = ctx.draft;
     if (!d || ctx.busy) return;
     d.editor?.remove();
-    if (d.sketch) { d.sketch.destroy(); state.mode = 'idle'; ctx.persist(); }
+    if (d.sketch) { state.mode = 'idle'; ctx.persist(); }
     ctx.draft = null;
-    ctx.renderTools();   // takes the sketch toolbar away
     popLayer.replaceChildren();
     ctx.hideHl();
     ctx.renderAll();
@@ -201,7 +199,7 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
       const req = await buildRequest(ctx, d, body, wantShot);
       const saved = await ctx.transport.create(req);
       stopNotice();
-      d.editor?.remove(); d.sketch?.destroy();
+      d.editor?.remove();
       ctx.draft = null;
       popLayer.replaceChildren();
       ctx.hideHl();   // a scroll while saving may have redrawn it (L36)
@@ -235,29 +233,32 @@ async function buildRequest(ctx: Ctx, d: Draft, body: string, wantShot: boolean)
   if (wantShot && canCapture() && ctx.store.get('tabcapture', '0') === '1' && !tabCaptureActive() && !inFrame()) await startTabCapture();
   const el = d.whole ? null : d.el ?? null;
   const target = el && (d.type !== 'comment' || d.origin.page === ctx.page) ? describe(el, d.x, d.y) : d.target;
-  if (target && d.type === 'sketch' && d.sketch) {
+  const shapes = d.sketch?.items.map(shape);
+  if (target && shapes) {
     // pin at the sketch's top-right corner, relative to the anchor element
-    const b = bboxOf(d.sketch.shapes)!, r = el!.getBoundingClientRect();
-    target.fx = +(((b[0] + b[2]) - r.x) / (r.width || 1)).toFixed(3);
-    target.fy = +((b[1] - r.y) / (r.height || 1)).toFixed(3);
+    const b = bboxOf(shapes)!, r = el!.getBoundingClientRect();
+    target.fx = +(((b[0] + b[2]) - scrollX - r.x) / (r.width || 1)).toFixed(3);
+    target.fy = +((b[1] - scrollY - r.y) / (r.height || 1)).toFixed(3);
   }
   if (target && d.type === 'text') { target.fx = 1; target.fy = 0; }
   let png: string | undefined;
   if (wantShot && canCapture()) {
     const vr = el?.getBoundingClientRect();
-    png = await ctx.shoot({ box: vr && d.type !== 'sketch' ? [vr.x, vr.y, vr.width, vr.height] : undefined, sketch: d.sketch?.snapshot(), crop: d.type !== 'sketch' });
+    png = await ctx.shoot({ box: vr && d.type !== 'sketch' ? [vr.x, vr.y, vr.width, vr.height] : undefined,
+      sketch: d.sketch ? ctx.ui.querySelector<SVGSVGElement>('.edit-outlines svg') : undefined, crop: d.type !== 'sketch' });
     if (!canCapture()) png = undefined;
   }
   const errors = ctx.errors();
   return {
     note: {
       type: d.type, ...d.origin,
+      ...d.sketch && splitMarks(d.sketch),
       whole: !target || undefined, target,
       viewport: [innerWidth, innerHeight, Math.round(devicePixelRatio * 100) / 100] as [number, number, number],
       scroll: [Math.round(scrollX), Math.round(scrollY)] as [number, number], theme: themeOf(),
       from: d.from, to: d.to, errors: errors.length ? errors.slice(-5) : undefined, body,
     },
     screenshot: png,
-    sketch: d.sketch ? sketchFile(d.sketch.shapes, innerWidth, innerHeight, document.title) : undefined,
+    sketch: shapes ? sketchFile(shapes, document.title) : undefined,
   };
 }

@@ -1,6 +1,6 @@
 # Decisions
 
-Last updated: 2026-12-12
+Last updated: 2026-12-15
 
 Active decisions retained below. Earlier framework, hosting, source-writer, package and agent-management decisions are superseded by D73–D75; their original text is in Git history.
 
@@ -149,3 +149,51 @@ Publish a nonempty lock directory and its unique PID-bearing owner in one rename
 Keep the in-process queue, but don't take the filesystem lock on polls or MCP reads. Each read sees complete files; the snapshot hashes the bytes and metadata of the same open file. A page and the generated index can be at different versions after an interrupted write. An identical create retry regenerates the index under the same lock. Hand edits and proxies on other hosts aren't participants in the lock.
 
 The UUID distinguishes lock paths, not process lifetimes. A recycled live PID prevents cleanup; no process-start identity is checked. A later acquisition can reap a stale candidate once the PID is absent; a stale holder with a live PID can make an acquisition time out. Windows behavior for directory-lock and file-replacement renames is unverified; there is no Windows-specific fallback.
+
+## D96 — The reviewer can end the review (2026-12-14)
+Source: user
+
+Hide completed notes from the page and default list. Show done is a panel filter only. D92 still protects later work. Replace the toolbar name with **Close Redline** and keep the logo as the drag handle. Confirm in the page with the open count. While a batch is queued or active, refuse close; while closing, refuse submission.
+
+On confirmation remove this app’s done notes and assets under the store lock, keep open work, return the tab to the upstream app and stop the proxy. The outstanding or next `wait_for_batch` returns `closed: true` instead of a batch or retry. The agent stops waiting. Agent-side `close_review` still keeps saved notes.
+
+## D97 — The annotation draft owns its gestures (2026-12-15)
+
+Keep marks in drawing order with reversible insertions and removals in the tab’s selection. Split regions and drawings only for rendering and the existing note format. A saved note starts with regions followed by drawings; its existing marks are the revision baseline. Suspend the whole prior selection, including tool and history, while retargeting.
+
+Use one context for the Undo label, shortcuts and available page tools. A drawing tool, draft instruction, mark history or retarget owns the canvas even when the last mark is undone. Exhausting this history never falls through to page edits. Text fields keep native undo.
+
+## D98 — Marquee picks exposed components (2026-12-15)
+
+Check positive, enclosed HTML boxes in document order. Require CSS visibility and a browser hit on the component or its descendants below the overlay. Try the centre and four inset points; this can miss narrow exposed strips and follows browser pointer hit testing. Skip the entire subtree of a selected component. Bind these picks once for the outlines, removal menu and saved targets.
+
+## D99 — Save the instruction, undo the gesture (2026-12-15)
+
+`editHistory` owns live edit creation and adjustment. A gesture updates the pending change for the same pick or proven live element and property, even across unrelated edits. Keep the original before, latest after and note identity. Drop reverted changes, compact targets and preserve discussion. When moving a sibling again, use the preview’s relative order to express the resulting group together; individually overwriting a position earlier in the stack can produce the wrong order.
+
+Keep reversible instructions by app and page in the tab, outside Markdown and MCP. Include pencil value changes. Check saved revisions before replay; when history is unavailable, undo a saved edit as one step. D86 still captures each queued position; the latest image belongs to the combined note.
+Keep sibling moves in order instead of collapsing a group with a custom instruction. A caption-only revision relinks matching history snapshots without adding a gesture. A discussed revert leaves a completed comment in history; Undo checks its revision and restores the edit in place.
+
+The overlay sends all affected edits in one page update. The store checks observed revisions under the write lock and rejects changes to queued, active, finished or done edits. The submitting tab reserves the submitted IDs from the click through the status refresh. Subsequent gestures start another instruction; explicit pencil revisions still use D92. Types exclude live edits from ordinary draft creation. Ast-grep reserves `createEdit` and `updateEdits` for transport and the history owner.
+
+## D100 — Preview the gesture that release will commit (2026-12-15)
+
+Extend D98: accept enclosed text ranges in exposed rows and controls. Keep viewport boxes for one drag, invalidating on scroll. Use the same candidate calculation for outlines and release. A marquee returns to Select; an empty box becomes a region only on request. Only Point adds a point. Blank Select clears element picks without discarding annotation history.
+
+Commit even small nonzero move previews. Double-click narrows to the hit element before creating the text preview; replacing several targets requires the explicit action. Click or tab to focus the resize handle for held arrows; a drag returns focus to the canvas. Round the visible size for display only.
+
+Reorder requires one parent for the entire selection. Show the insertion edge and destination label without mutating app order during drag. Use the same sibling insertion for gaps, direct drops, arrows and earlier/later actions. Preserve direct drops past a sibling in the direction of travel.
+
+## D101 — Select the ink, replace one mark (2026-12-15)
+
+Use document-space mark bounds when there is no element to pin. Render the complete note on hover and keep the selected preview while Notes is open. Hit-test strokes and labels on click, leaving the canvas in charge of drags. Redraw replaces the mark in place as one D97 step; no vector handles.
+
+## D102 — One drawing canvas, two entry points (2026-12-15)
+
+Keep S as the quick sketch entry with Done, optional capture and a containing-element hint. Use Edit’s document coordinates, palette, gestures and D97 history for both. Retain D93’s live protection through the sketch caption. In either mode a drawing is enough to save without prose, but Submit blocks on unsaved ink, including on another route. Bare element picks still need instructions.
+
+Save structured drawings with optional ink colour `c` alongside sketch assets. Reopen them in the selection editor and regenerate the SVG on revision. Read older Redline SVG ink paths and labels with the saved scroll offset; materialize those marks in Markdown only on revision. Never inject an asset as live markup.
+
+## D103 — Keep the selection visible during colour adjustment (2026-12-15)
+
+Extend D87 to reserve both vertical and horizontal alignments from the actual input anchors, preferring a free side. The browser controls the final popup position. When space runs out, sample the first potentially obscured target’s text and colours while adjusting. Keep D84 for the full picker. Offer up to three direct choices per property from the last two accepted colours in this tab for this app and a bounded sample of page text and background colours. A shortcut commits through D99 without opening the picker.

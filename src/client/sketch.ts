@@ -1,12 +1,13 @@
-// Whiteboard layer over the viewport: box, arrow, pen, text. Shapes are kept in
-// viewport coordinates; the saved SVG has viewBox = viewport size, and the note
-// also records scroll + viewport so the drawing can be placed on the page.
+// Marks use document coordinates. Only the SVG viewBox moves when the page scrolls.
 
 import type { Drawing } from '../shared/types.ts';
-export type Shape = Drawing & { c?: string };
+import type { Mark } from './marks.ts';
 
-export type Tool = 'rect' | 'arrow' | 'pen' | 'text';
-
+export function shape(mark: Mark): Drawing {
+  if (!Array.isArray(mark)) return mark;
+  const [x1, y1, w, h] = mark;
+  return { t: 'rect', x1, y1, x2: x1 + Math.max(4, w), y2: y1 + Math.max(4, h) };
+}
 
 const NS = 'http://www.w3.org/2000/svg';
 const INK = '#ff2d55';
@@ -29,7 +30,7 @@ function arrowPath(x1: number, y1: number, x2: number, y2: number) {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
-export function shapeSvg(s: Shape): string {
+export function shapeSvg(s: Drawing): string {
   const c = COLORS.find(({ c }) => c === s.c)?.c ?? INK, halo = haloOf(c);
   if (s.t === 'text')
     return `<text x="${r1(s.x)}" y="${r1(s.y)}" font-family="system-ui,sans-serif" font-size="20" font-weight="600" fill="${c}" stroke="${halo}" stroke-width="4" paint-order="stroke">${esc(s.s)}</text>`;
@@ -43,7 +44,7 @@ export function shapeSvg(s: Shape): string {
   return `<path d="${d}" stroke="${halo}" stroke-width="8"/><path d="${d}" stroke="${c}" stroke-width="3"/>`;
 }
 
-export function bboxOf(shapes: Shape[]): [number, number, number, number] | null {
+export function bboxOf(shapes: Drawing[]): [number, number, number, number] | null {
   const xs: number[] = [], ys: number[] = [];
   for (const s of shapes) {
     if (s.t === 'pen') s.pts.forEach(p => { xs.push(p[0]); ys.push(p[1]); });
@@ -55,115 +56,41 @@ export function bboxOf(shapes: Shape[]): [number, number, number, number] | null
   return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
 }
 
-export function sketchFile(shapes: Shape[], w: number, h: number, title: string): string {
-  return `<svg xmlns="${NS}" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">\n<title>Redline sketch — ${esc(title)}</title>\n` +
-    `<g fill="none" stroke-linecap="round" stroke-linejoin="round">${shapes.map(shapeSvg).join('')}</g>\n</svg>\n`;
+// Old Redline SVGs paired a halo and ink path. Read only the ink we emitted;
+// never mount the file or offer a partial drawing for destructive revision.
+export function legacyDrawings(svg: string, [dx, dy]: [number, number] = [0, 0]) {
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const result: Drawing[] = [];
+  for (const el of doc.querySelectorAll('svg > g > *')) {
+    if (el.localName === 'text') {
+      result.push({ t: 'text', x: Number(el.getAttribute('x')) + dx, y: Number(el.getAttribute('y')) + dy,
+        s: el.textContent ?? '', c: el.getAttribute('fill') ?? INK });
+      continue;
+    }
+    if (el.localName !== 'path') return;
+    if (el.getAttribute('stroke-width') === '8') continue;
+    const c = el.getAttribute('stroke') ?? INK;
+    const d = el.getAttribute('d') ?? '';
+    const values = d.match(/-?\d+(?:\.\d+)?/g)?.map(Number);
+    if (!values || values.length < 4) return;
+    const [x, y, a, b] = values, x1 = x + dx, y1 = y + dy;
+    const commands = d.replace(/[-.\d ]/g, '');
+    if (commands === 'MhvhZ') result.push({ t: 'rect', x1, y1, x2: x1 + a, y2: y1 + b, c });
+    else if (commands === 'MLMLL') result.push({ t: 'arrow', x1, y1, x2: a + dx, y2: b + dy, c });
+    else if (/^ML+$/.test(commands)) {
+      const pts: [number, number][] = [];
+      for (let i = 0; i < values.length; i += 2) pts.push([values[i] + dx, values[i + 1] + dy]);
+      result.push({ t: 'pen', pts, c });
+    } else return;
+  }
+  return result.length ? result : undefined;
 }
 
-
-export class SketchLayer {
-  readonly el: SVGSVGElement;
-  readonly shapes: Shape[] = [];
-  tool: Tool = 'rect';
-  color = INK;
-  /** The text tool's input placeholder (the overlay passes its translation). */
-  labelPlaceholder = 'Label…';
-  private live: Shape | null = null;
-  private input: HTMLInputElement | null = null;
-
-  get drawing() { return this.live !== null; }
-  get unsavedLabel() { return this.input?.value.trim() ? this.input : undefined; }
-
-  /** `before`: mount the drawing surface under the overlay's toolbars, or it eats their taps (L16). */
-  constructor(private root: HTMLElement, private onChange: () => void, before: Node | null = null) {
-    this.el = document.createElementNS(NS, 'svg');
-    this.el.setAttribute('class', 'rl-sketch');
-    this.el.addEventListener('pointerdown', this.down);
-    this.el.addEventListener('wheel', e => e.preventDefault(), { passive: false });
-    root.insertBefore(this.el, before);
-    this.render();
-  }
-
-  private down = (e: PointerEvent) => {
-    if (e.button !== 0 || !e.isPrimary || this.live) return;
-    e.preventDefault();
-    const x = e.clientX, y = e.clientY;
-    // On touch, focusing an input only opens the keyboard from pointerup (user activation).
-    if (this.tool === 'text') {
-      if (e.pointerType === 'mouse') this.textAt(x, y);
-      else this.el.addEventListener('pointerup', () => this.textAt(x, y), { once: true });
-      return;
-    }
-    const tool = this.tool;
-    this.live = tool === 'pen' ? { t: 'pen', pts: [[x, y]], c: this.color }
-      : { t: tool as 'rect' | 'arrow', x1: x, y1: y, x2: x, y2: y, c: this.color };
-    this.el.setPointerCapture(e.pointerId);
-    const move = (m: PointerEvent) => {
-      if (m.pointerId !== e.pointerId) return;
-      const s = this.live!;
-      if (s.t === 'pen') s.pts.push([m.clientX, m.clientY]);
-      else if (s.t !== 'text') { s.x2 = m.clientX; s.y2 = m.clientY; }
-      this.render();
-    };
-    const up = (u: PointerEvent) => {
-      if (u.pointerId !== e.pointerId) return;
-      this.el.removeEventListener('pointermove', move);
-      this.el.removeEventListener('pointerup', up);
-      this.el.removeEventListener('pointercancel', up);
-      const s = this.live!;
-      this.live = null;
-      const b = bboxOf([s]);
-      if (b && Math.max(b[2], b[3]) >= 8) { this.shapes.push(s); this.onChange(); } // ignore slips
-      this.render();
-    };
-    this.el.addEventListener('pointermove', move);
-    this.el.addEventListener('pointerup', up);
-    this.el.addEventListener('pointercancel', up);
-  };
-
-  private textAt(x: number, y: number) {
-    this.input?.remove();
-    const inp = document.createElement('input');
-    inp.className = 'rl-sketch-input';
-    const color = this.color;   // the colour when the label was started
-    inp.style.borderColor = color;
-    inp.style.top = `${y - 16}px`;
-    inp.placeholder = this.labelPlaceholder;
-    // Removing a focused input fires `blur` synchronously, so Enter/Escape would run this twice.
-    let closed = false;
-    const close = (keep: boolean) => {
-      if (closed) return;
-      closed = true;
-      if (keep && inp.value.trim()) { this.shapes.push({ t: 'text', x, y: y + 4, s: inp.value.trim(), c: color }); this.onChange(); }
-      inp.remove(); this.input = null; this.render();
-    };
-    const commit = () => close(true);
-    inp.addEventListener('keydown', e => {
-      e.stopPropagation();
-      if (e.key === 'Enter') commit();
-      if (e.key === 'Escape') close(false);
-    });
-    inp.addEventListener('blur', commit);
-    this.root.appendChild(inp);
-    inp.style.left = `${Math.max(4, Math.min(x, innerWidth - inp.offsetWidth - 4))}px`;   // keep it on a narrow screen
-    this.input = inp;
-    setTimeout(() => inp.focus());
-  }
-
-  undo() { this.shapes.pop(); this.render(); this.onChange(); }
-  clear() { this.shapes.length = 0; this.render(); this.onChange(); }
-
-  render() {
-    const all = this.live ? [...this.shapes, this.live] : this.shapes;
-    this.el.setAttribute('viewBox', `0 0 ${innerWidth} ${innerHeight}`);
-    this.el.innerHTML = `<g fill="none" stroke-linecap="round" stroke-linejoin="round">${all.map(shapeSvg).join('')}</g>`;
-  }
-
-  /** A detached copy for compositing onto a screenshot. */
-  snapshot(): SVGSVGElement {
-    const doc = new DOMParser().parseFromString(sketchFile(this.shapes, innerWidth, innerHeight, ''), 'image/svg+xml');
-    return doc.documentElement as unknown as SVGSVGElement;
-  }
-
-  destroy() { this.input?.remove(); this.el.remove(); }
+export function sketchFile(shapes: Drawing[], title: string): string {
+  const [x, y, w, h] = bboxOf(shapes)!;
+  const left = Math.min(scrollX, x - 20), top = Math.min(scrollY, y - 20);
+  const width = Math.max(scrollX + innerWidth, x + w + 20) - left;
+  const height = Math.max(scrollY + innerHeight, y + h + 20) - top;
+  return `<svg xmlns="${NS}" viewBox="${left} ${top} ${width} ${height}" width="${width}" height="${height}">\n<title>Redline sketch — ${esc(title)}</title>\n` +
+    `<g fill="none" stroke-linecap="round" stroke-linejoin="round">${shapes.map(shapeSvg).join('')}</g>\n</svg>\n`;
 }
