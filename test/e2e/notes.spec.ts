@@ -21,6 +21,69 @@ const target = (page: Page) => page.getByTestId('agent-save');
 const draft = (page: Page) => ui(page, '.pop textarea');
 const openNotes = (page: Page) => ui(page, '.bar').getByRole('button', { name: /^Notes/ }).click();
 
+test('replacement stays visible while typing and Notes previews a revision until Escape', async ({ page }) => {
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    const button = target(page), { x, y } = (await button.boundingBox())!;
+    await page.mouse.dblclick(x + 10, y + 10);
+    const field = page.getByLabel('Replacement text');
+    await field.fill('儲存');
+    await expect(button).toHaveText('儲存');
+    const a = (await button.boundingBox())!, b = (await field.boundingBox())!;
+    expect.soft(b.y + b.height <= a.y || b.y >= a.y + a.height || b.x + b.width <= a.x || b.x >= a.x + a.width).toBe(true);
+    await recorded(page, () => field.press('Enter'));
+    await openNotes(page);
+    await notes(page).getByTitle('Edit', { exact: true }).click();
+    const revision = notes(page).locator('.revise-edit input[type=text]');
+    await revision.fill('變更');
+    expect(await button.innerText()).toBe('變更');
+    await revision.press('Escape');
+    await expect(button).toHaveText('儲存');
+  });
+});
+
+test('IME Enter confirms the replacement before a separate Enter delivers the Chinese text', async ({ page }) => {
+  await review(page, async call => {
+    await page.keyboard.press('e');
+    const { x, y } = (await target(page).boundingBox())!;
+    await page.mouse.dblclick(x + 10, y + 10);
+    const field = page.getByLabel('Replacement text');
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: 'ㄔㄨ', selectionStart: 2, selectionEnd: 2 });
+    const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...enter });
+    expect(await field.isVisible()).toBe(true);
+    await cdp.send('Input.insertText', { text: '儲存草稿' });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
+    await expect(target(page)).toHaveText('儲存草稿');
+    await recorded(page, () => field.press('Enter'));
+    await ui(page, '.bar').getByRole('button', { name: /^Submit/ }).click();
+    expect((await call('wait_for_batch')).structuredContent).toMatchObject({
+      notes: [{ changes: [{ before: 'Save draft', after: '儲存草稿' }] }],
+    });
+  });
+});
+
+test('Instruction ignores IME keyCode 229 and Safari compositionend before Enter', async ({ page }) => {
+  await review(page, async () => {
+    await page.keyboard.press('e');
+    await mouseAt(page, target(page));
+    const field = page.getByLabel('Instruction', { exact: true });
+    await field.fill('繁體中文');
+    await field.evaluate(el => {
+      const enter = { key: 'Enter', bubbles: true, composed: true, cancelable: true };
+      el.dispatchEvent(new KeyboardEvent('keydown', { ...enter, keyCode: 229 }));
+      el.dispatchEvent(new KeyboardEvent('keyup', enter));
+      el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, composed: true }));
+      el.dispatchEvent(new KeyboardEvent('keydown', enter));
+      el.dispatchEvent(new KeyboardEvent('keyup', enter));
+    });
+    await expect(ui(page, '.edit-workspace')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(field).toHaveValue('繁體中文');
+    expect((await recorded(page, () => field.press('Enter'))).body).toBe('繁體中文');
+  });
+});
+
 async function rewrite(page: Page, id: string, text: string) {
   await openNotes(page);
   const card = notes(page).locator(`[data-id="${id}"]`);
