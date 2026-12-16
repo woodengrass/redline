@@ -48,6 +48,7 @@ function redispatch(e: Event, host: HTMLElement, shadow?: ShadowRoot) {
 }
 
 export interface Shield {
+  isEnter(e: KeyboardEvent): boolean;
   /** Runs `fn` (a blur) without the app hearing about the focus leaving. */
   quietly(fn: () => void): void;
 }
@@ -58,6 +59,15 @@ export function shieldApp(host: HTMLElement, life = new Life(), shadow?: ShadowR
   for (const t of BUBBLE_CUT) life.on(host, t, e => e.stopPropagation());
   let pressedAt = 0;
   const ours = (e: Event) => e.composedPath().includes(host);
+  // Safari can finish composition just before the confirming keydown. Scope
+  // that signal to the same field and key stroke, not the next deliberate Enter.
+  let ended: { target: EventTarget; at: number } | undefined;
+  let confirming = false;
+  life.on(shadow, 'compositionend', e => { ended = { target: e.composedPath()[0], at: e.timeStamp }; }, true);
+  function isEnter(e: KeyboardEvent) {
+    return e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 &&
+      !(ended && ended.target === innerTarget(e, host, shadow) && e.timeStamp - ended.at < 50);
+  }
   // The editing canvas is the hit target, including over disabled app controls. Deliver
   // its gestures only inside the shadow tree, before document capture listeners run.
   for (const t of ['pointermove', 'pointercancel', 'mousemove', 'touchmove', 'dblclick', 'contextmenu', 'input', 'beforeinput', 'change', 'click']) {
@@ -74,6 +84,19 @@ export function shieldApp(host: HTMLElement, life = new Life(), shadow?: ShadowR
       if (!ours(e) || copies.has(e)) return;
       if (t === 'pointerdown' || t === 'mousedown') pressedAt = Date.now();
       e.stopPropagation();   // not Immediate: the overlay's own window listeners still run
+      if (e instanceof KeyboardEvent) {
+        // Check the original before copying: keyCode 229 can be lost in the
+        // constructor. Native form submission (Notes, Answer) bypasses copies.
+        if (t === 'keydown') confirming = e.key === 'Enter' && !isEnter(e);
+        const ime = confirming && e.key === 'Enter';
+        if (t !== 'keypress') ended = undefined;
+        if (t === 'keyup') confirming = false;
+        if (ime) {
+          if (t === 'keypress' || !e.isComposing) e.preventDefault();
+          e.stopImmediatePropagation();
+          return;
+        }
+      }
       if (CAPTURE_COPY.includes(t)) redispatch(e, host, shadow);
     }, true);
   }
@@ -85,5 +108,5 @@ export function shieldApp(host: HTMLElement, life = new Life(), shadow?: ShadowR
       if (to === host || quietBlur || (to === null && t !== 'mouseout' && t !== 'pointerout' && Date.now() - pressedAt < 400)) e.stopPropagation();
     }, true);
   }
-  return { quietly(fn) { quietBlur = true; try { fn(); } finally { quietBlur = false; } } };
+  return { isEnter, quietly(fn) { quietBlur = true; try { fn(); } finally { quietBlur = false; } } };
 }

@@ -235,7 +235,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       renderPanel();
     };
     const send = h('button', { class: 'btn', disabled: sending.has(n.id), onclick: go }, t('send'));
-    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void go(); } });
+    ta.addEventListener('keydown', e => { if (ctx.shield.isEnter(e) && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void go(); } });
     return h('div', { class: 'reply-row' }, ta, send);
   }
 
@@ -356,7 +356,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
     form.addEventListener('submit', e => { e.preventDefault(); void saveRevision(); });
     form.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-      else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      else if (ctx.shield.isEnter(e) && (e.ctrlKey || e.metaKey)) {
         e.preventDefault(); e.stopPropagation(); form.requestSubmit();
       }
     });

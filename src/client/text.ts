@@ -48,7 +48,7 @@ export const textPart: Part<'startTextEdit'> = ctx => {
       ctx.el.popLayer.prepend(ed);   // keep the new text showing under the popover
     };
     ed.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(); }
+      if (ctx.shield.isEnter(e) && !e.shiftKey) { e.preventDefault(); commit(); }
       else if (e.key === 'Escape') { e.preventDefault(); ctx.cancelDraft(); }
     });
     ed.addEventListener('blur', () => setTimeout(() => { if (ctx.draft?.editor === ed && ed.isContentEditable) commit(); }, 120));

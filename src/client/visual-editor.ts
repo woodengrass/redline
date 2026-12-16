@@ -583,7 +583,7 @@ export function visualEditor(ctx: Ctx) {
   instruction.onkeydown = e => {
     if (e.isComposing) return;
     if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) surface.focus(); }
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void saveAnnotation(); }
+    if (ctx.shield.isEnter(e) && !e.shiftKey) { e.preventDefault(); void saveAnnotation(); }
   };
   ctx.life.on(window, 'keydown', event => {
     const e = event as KeyboardEvent;
@@ -783,7 +783,7 @@ export function visualEditor(ctx: Ctx) {
     const e = event as KeyboardEvent;
     if (!colour || pickerOpen(colour.input)) return;
     if (e.key === 'Escape') void finishColour(false);
-    else if (e.key === 'Enter' && colour.native) void finishColour(true, true);
+    else if (ctx.shield.isEnter(e) && colour.native) void finishColour(true, true);
     else return;
     e.stopImmediatePropagation();
   }, true);
@@ -915,7 +915,10 @@ export function visualEditor(ctx: Ctx) {
       if (keep && !label && changes.length) void commitEdit({ ...n, changes });
       surface.focus(); render(); syncEditor();
     }
-    field.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); finish(e.key === 'Enter'); } };
+    field.onkeydown = e => {
+      const enter = ctx.shield.isEnter(e);
+      if (enter || e.key === 'Escape') { e.preventDefault(); finish(enter); }
+    };
     field.onblur = () => finish(true);
     if (label) layer.append(field);
     else { menu.prepend(field); draw(); place(); }
@@ -1096,7 +1099,7 @@ export function visualEditor(ctx: Ctx) {
       if (picker.value === 'Reorder') stepOrder(e.key === 'ArrowRight' || e.key === 'ArrowDown');
       else if (!annotating()) stepNudge(e, arrows[e.key]!);
     }
-    else if (e.key === 'Enter' && !quick) instruction.focus();
+    else if (ctx.shield.isEnter(e) && !quick) instruction.focus();
     else return;
     e.preventDefault();
   };

@@ -139,9 +139,10 @@ export const draftPart: Part<'openDraft' | 'cancelDraft' | 'renderPop' | 'placeP
     shot.addEventListener('change', () => ctx.store.set('shot', shot.checked ? '1' : '0'));
     const save = h('button', { class: 'btn primary', onclick: () => saveDraft(ta.value) }, t('save'));
     ta.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveDraft(ta.value); }
-      else if (e.key === 'Enter' && !e.shiftKey && d.type !== 'comment' && !ta.value.trim()) { e.preventDefault(); saveDraft(''); }
-      else if (e.key === 'Escape') { e.preventDefault(); cancelDraft(); }
+      if (e.key === 'Escape') { e.preventDefault(); cancelDraft(); return; }
+      if (!ctx.shield.isEnter(e)) return;
+      if (e.ctrlKey || e.metaKey) { e.preventDefault(); saveDraft(ta.value); }
+      else if (!e.shiftKey && d.type !== 'comment' && !ta.value.trim()) { e.preventDefault(); saveDraft(''); }
     });
     const pop: Pop = h('div', { class: 'pop' },
       popHeader(d, targetLabel(d)),
