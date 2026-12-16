@@ -1,11 +1,12 @@
 # State
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 The coding agent starts Redline's local reverse proxy with `open_review` over stdio MCP. Historical framework integrations describe a different launch model.
 
 | Working flow | Coverage |
 |---|---|
+| Replacement fields leave the target visible. Notes previews replacement text on input and restores the saved value on Escape. | `test/e2e/notes.spec.ts` |
 | Static HTML injection; element and page comments, text suggestions, sketches, screenshots, mobile input and notes panel | `test/e2e/overlay.spec.ts`, `mobile.spec.ts`, `capture.spec.ts` |
 | React/Vite HMR through the proxy WebSocket without losing the app counter | `test/e2e/review.spec.ts` |
 | Next.js 16 HMR through a loopback IP URL without losing the app counter; dev-overlay font loads | `test/e2e/review.spec.ts`; Chrome 158 on a Next.js 16 dev site |

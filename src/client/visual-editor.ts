@@ -407,7 +407,7 @@ export function visualEditor(ctx: Ctx) {
       }
       context ??= slots.map(keepOnScreen).find(pos => clear(pos, avoid));
     }
-    const manual = selection.menuPosition && keepOnScreen(selection.menuPosition);
+    const manual = !textInput && selection.menuPosition && keepOnScreen(selection.menuPosition);
     const dock = [...adjacent(bar), [panel.left - w - gap, bar.top - h - gap],
       [view.left + edge, bar.top - h - gap], [view.left + edge, view.top + edge]] as Point[];
     const [x, y] = (manual && clear(manual, obstacles) ? manual : undefined)
@@ -896,14 +896,17 @@ export function visualEditor(ctx: Ctx) {
     textInput?.remove();
     const field = h('input', { class: label ? 'rl-sketch-input' : 'edit-text', 'aria-label': label ? 'Drawing label' : 'Replacement text' });
     textInput = field;
-    const bounds = first?.getBoundingClientRect(), [x, y] = selection.anchor;
-    Object.assign(field.style, { left: `${label ? clamp(x - scrollX, 4, innerWidth - 164) : bounds!.left}px`, top: `${label ? y - scrollY : bounds!.top}px`,
-      width: `${Math.min(innerWidth - 12, Math.max(120, label ? 160 : bounds!.width))}px` });
+    const [x, y] = selection.anchor;
+    if (label) Object.assign(field.style, { left: `${clamp(x - scrollX, 4, innerWidth - 164)}px`, top: `${y - scrollY}px`,
+      width: `${Math.min(innerWidth - 12, 160)}px` });
     field.value = label ? '' : currentValue(first!, 'text');
     const original = changes('text', () => '\u0000');
     const make = () => original.map(c => ({ ...c, after: field.value }));
     const n = note('edit', 'Replace text');
-    if (!label) field.oninput = () => preview.pending({ ...n, changes: make() });
+    if (!label) field.oninput = () => {
+      preview.pending({ ...n, changes: make() });
+      draw(); place();
+    };
     function finish(keep: boolean) {
       if (textInput !== field) return;
       textInput = undefined; field.remove(); preview.pending();
@@ -914,7 +917,9 @@ export function visualEditor(ctx: Ctx) {
     }
     field.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); finish(e.key === 'Enter'); } };
     field.onblur = () => finish(true);
-    layer.append(field); field.focus(); field.select();
+    if (label) layer.append(field);
+    else { menu.prepend(field); draw(); place(); }
+    field.focus(); field.select();
   }
   function begin(e: PointerEvent, tool: Tool | 'Resize' | 'Move') {
     finishNudge();

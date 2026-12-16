@@ -1,6 +1,6 @@
 # Review the running app
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 1. Ask the connected agent to open a local app URL. Use the browser tab opened on the proxy address.
 2. Open the toolbar with the launcher or **Alt+Shift+R**. Press **C**, hover, then click to comment. Alt+click picks a parent; Shift+click picks the whole page. **Parent** and **Page** in the draft change its target without clearing your writing. Type the instruction and press Ctrl/Cmd+Enter to save. Save or cancel a nonempty draft before switching modes.
@@ -25,7 +25,7 @@ Press **E** or click **Edit** to work on the page; press **E** again to browse. 
 | Drag on blank space, or choose **Marquee** and drag | Box the visible words or controls. Watch the outlines and item count. A fully enclosed card counts once. Release to return to Select. Hold Shift while dragging to add more. If nothing matches, choose **Use as region** to keep the box. |
 | Choose **Point**, **Region**, **Arrow**, **Line**, **Pen** or **Label** | Click or drag on the page. Type a label and press Enter. Drawings and regions join the current selection. |
 | Type in **Instruction**, Enter or **Save** | One note for the entire selection. The field wraps and grows to four lines, then scrolls. Shift+Enter inserts a line break. Save needs a selected part and, without marks, an instruction. Removing the last part keeps your instruction visible; select a new part or choose **Clear**. |
-| Double-click an element, type, Enter | Replace only that element’s text. To replace several, select them and choose **Replace text on … items**. Escape cancels. |
+| Double-click an element, type, Enter | Type in the menu and watch the clicked element change on the page. To replace several, select them and choose **Replace text on … items**. Escape cancels. |
 | Drag the selection or its top grip; arrow keys; Shift+arrow | Move the selection; nudge 1 px or 10 px. Hold to repeat and release to save the whole movement as one edit. With nothing selected you can also drag a card by its background. |
 | Drag the corner square, or click or Tab to it and press arrows | Resize all selected items by the same screen distance. Arrows resize by 1 px, Shift+arrow by 10 px. The readout shows the first item’s visible width × height. Notes rounds visible sizes; the agent receives precise values. |
 | **Text colour**, **Background** | Click a small swatch to apply a recent colour from this tab or a colour from the page in one edit. Click the current colour or its label for the full picker. If the picker might cover the selection, look for a live sample of the first affected item in a corner as you adjust. |
@@ -42,7 +42,7 @@ Switching to Sketch puts an unfinished Edit draft aside. Submit brings you back 
 Changes appear on the real page immediately but do not write source. Adjust the same property on the same element before Submit and the note keeps the original and latest values. For example, moving a card, resizing it and nudging it three times leaves one Move and one Resize. Undo still steps back one gesture at a time in this tab, including after a reload. Moving back to the original position cancels that movement. Adjustments after Submit start new notes.
 Changing only the wording keeps those Undo steps. Undoing a move back to the original position also restores the note with its discussion. Reordering keeps moves separate if you’ve written a custom instruction for one of them.
 
-**Notes** describes movement, position and colour in everyday terms. Use the pencil to revise an item, the target button to extend or retarget a comment, or the delete button twice to discard one item and its preview. In a revision, **Escape** cancels and **Ctrl/Cmd+Enter** saves. Saving a revised value updates the live page. If you return an edit to its original values, **Discard edit** restores the preview and keeps any discussion under **Show done**. Its screenshot is refreshed when the revised preview can be captured; an older screenshot is labelled **Original capture**.
+**Notes** describes movement, position and colour in everyday terms. Use the pencil to revise an item, the target button to extend or retarget a comment, or the delete button twice to discard one item and its preview. Revising replacement text previews it as you type on the original page. **Escape** restores the saved preview and **Ctrl/Cmd+Enter** saves. Other revised values update the page on save. If you return an edit to its original values, **Discard edit** restores the preview and keeps any discussion under **Show done**. Its screenshot is refreshed when the revised preview can be captured; an older screenshot is labelled **Original capture**.
 
 Retarget a note on its own page. **Update note** and **Cancel** both bring back your previous unfinished selection and instruction. The pencil and selection controls return to the active editor for that note. If you navigate away in the app, a pencil draft stays in Notes, and the pencil offers to return to a selection draft on another route. **Open page** in Notes asks before discarding a pencil draft. Completion waits for held arrow keys to be released and saved.
 

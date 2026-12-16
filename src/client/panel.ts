@@ -309,6 +309,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
     function close() {
       if (editor.saving) return;
       revision = undefined;
+      ctx.preview.textRevision();
       renderPanel();
       panel.querySelector<HTMLElement>(`[data-id="${CSS.escape(n.id)}"] button[title="${CSS.escape(t('edit'))}"]`)?.focus();
     }
@@ -345,7 +346,13 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
       }
     }
 
-    form.addEventListener('input', () => { confirmation.hidden = true; });
+    form.addEventListener('input', e => {
+      confirmation.hidden = true;
+      if (changes && fields && e.target instanceof HTMLInputElement && e.target.type === 'text') {
+        const values = changes.map((c, i) => c.property === 'text' ? fields[i]() : c.after);
+        ctx.preview.textRevision({ ...n, changes: reviseValues(changes, values).changes });
+      }
+    });
     form.addEventListener('submit', e => { e.preventDefault(); void saveRevision(); });
     form.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
@@ -431,7 +438,7 @@ export const panelPart: Part<'renderPanel' | 'togglePanel' | 'closeZoom'> = ctx 
   function renderPanel() {
     if (revision) {
       const note = ctx.savedNotes.find(revising);
-      if (!note) revision = undefined;
+      if (!note) { revision = undefined; ctx.preview.textRevision(); }
       else if (state.scope === 'page' && !ctx.pageNotes().includes(note)) {
         state.scope = 'all';
         ctx.persist();

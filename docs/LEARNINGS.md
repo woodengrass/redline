@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -195,5 +195,6 @@ Place the canvas before pins. Pointer capture keeps a drag crossing one on the c
 
 Checking only instruction text or assuming Edit owns the current route let Submit skip ink and revisions behind Sketch. Deduplicate saved drafts by live editor ownership, not location. The old sketch shortcut filter rejected Meta before Undo and its viewport paths stayed fixed during scroll. `notes.spec.ts` checks blocked batches and delivery from Notes over Sketch, Meta undo/redo, wheel displacement after Space, revised SVG and coordinates for new and legacy sketches.
 
-## L94 — A fitting menu can hide the work (2026-12-15)
+## L94 — A fitting menu can hide the work (2026-12-16)
+An opaque replacement input at the button origin hid a correct DOM preview. `notes.spec.ts` checks both rectangles, then checks the actual button while typing and cancelling in Notes. The pencil previously applied values only at save; match its temporary preview to the opened revision so a concurrent update wins.
 Explicit newlines missed soft wraps. `overlay.spec.ts` checks actual textarea overflow, both popup anchors at 1150 and 390 px and one-click colour saves. Chrome 159 opened a 234 × 252 panel above the phone button and heading, and left of the input’s right edge over Delete. `notes.spec.ts` checks both flips and a viewport-sized target’s live sample. Reserve the extra space at window click capture, before Chrome measures the field: the shield cuts native field clicks and reserving it permanently displaced the instruction over canvas targets. Rebuilding an open picker breaks L56.
