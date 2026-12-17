@@ -1,0 +1,12 @@
+id: ime-enter
+language: TypeScript
+severity: error
+message: "Use ctx.shield.isEnter(event): confirming IME text must not trigger an overlay action."
+files: ["**/src/client/**/*.ts"]
+ignores: ["**/src/client/shield.ts"]
+rule:
+  any:
+    - kind: string_fragment
+      regex: '(?i)^(numpad)?enter$'
+    - pattern: $EVENT.keyCode === 13
+    - pattern: $EVENT.which === 13

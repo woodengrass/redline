@@ -31,7 +31,9 @@ button.gesture-feedback { pointer-events:auto; }
 .move-badge { position:fixed; pointer-events:auto; cursor:move; touch-action:none; transform:translate(-50%,-50%); background:var(--ink-on-white); color:white;
   border-radius:5px; font:16px/20px system-ui; text-align:center; width:20px; }
 .edit-workspace[aria-busy=true] .edit-surface { cursor:progress; }
-.edit-menu, .edit-text { pointer-events:auto; position:fixed; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px; }
+.edit-menu { pointer-events:auto; position:fixed; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px; }
+.edit-menu .edit-text ~ * { display:none; }
+.edit-menu input.edit-text { width:320px; max-width:100%; }
 .edit-menu { width:max-content; max-width:calc(100vw - 12px); overflow:auto; box-shadow:0 3px 16px #0005; }
 .edit-menu .edit-row { max-width:354px; }
 .edit-row { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }

@@ -1,4 +1,4 @@
-import type { EditProperty, Note } from '../shared/types.ts';
+import type { EditProperty, Note, StoredNote } from '../shared/types.ts';
 import { captureResult, equivalent } from '../shared/changes.ts';
 import { canEditReactDom, createBindings } from './anchor.ts';
 import type { Ctx } from './context.ts';
@@ -177,6 +177,7 @@ export function livePreview(ctx: Ctx) {
   const applied = new Map<HTMLElement, Map<EditProperty, Layer>>();
   const orders = new Map<Element, ReturnType<typeof orderPreview>>();
   let pending: Note | undefined;
+  let pencil: StoredNote | undefined;
   let queued: Note[] = [];
   let capturingQueue: Note[] | undefined;
   let revising: { from: Note[]; to: Note[] } | undefined;
@@ -194,7 +195,8 @@ export function livePreview(ctx: Ctx) {
     const orderEdits = new Map<Element, OrderGroup[]>();
     const pageNotes = ctx.pageNotes();
     const notes: Note[] = pageNotes.flatMap(n => revising?.from.some(old => old.id === n.id)
-      ? revising.to.filter(next => next.id === n.id) : [n]);
+      ? revising.to.filter(next => next.id === n.id)
+      : [pencil?.id === n.id && pencil.revision === n.revision ? { ...n, changes: pencil.changes } : n]);
     for (const n of revising?.to ?? []) if (n.page === page && !notes.some(note => note.id === n.id)) notes.push(n);
     if (pending?.page === page && !notes.some(n => n.id === pending!.id)) notes.push(pending);
     const saved = new Set(notes.map(n => n.id));
@@ -301,5 +303,6 @@ export function livePreview(ctx: Ctx) {
     }
   }
   return { reconcile, captureAt, bindings, orderChanges: (parent: Element, elements: Element[]) => orders.get(parent)?.differences(elements),
+    textRevision(n?: StoredNote) { pencil = n; reconcile(); },
     pending(n?: Note) { pending = n; reconcile(); }, queue(notes: Note[]) { queued = notes; reconcile(); } };
 }

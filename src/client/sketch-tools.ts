@@ -72,7 +72,7 @@ export function drawingPalette(ctx: Ctx, actions: {
     else if (k === 'c') setColor(COLORS[(COLORS.indexOf(color) + (e.shiftKey ? COLORS.length - 1 : 1)) % COLORS.length]);
     else if (k === 'escape' && palette.isConnected) fold();
     else if (k === 'escape' && ctx.state.mode === 'sketch') actions.cancel();
-    else if (k === 'enter' && ctx.state.mode === 'sketch') actions.done();
+    else if (ctx.shield.isEnter(e) && ctx.state.mode === 'sketch') actions.done();
     else if (k !== ' ' || ctx.shadow.activeElement?.matches('button')) return false;
     e.preventDefault(); e.stopImmediatePropagation();
     return true;

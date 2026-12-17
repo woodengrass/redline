@@ -1,6 +1,6 @@
 # Decisions
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 Active decisions retained below. Earlier framework, hosting, source-writer, package and agent-management decisions are superseded by D73–D75; their original text is in Git history.
 
@@ -185,15 +185,15 @@ Commit even small nonzero move previews. Double-click narrows to the hit element
 Reorder requires one parent for the entire selection. Show the insertion edge and destination label without mutating app order during drag. Use the same sibling insertion for gaps, direct drops, arrows and earlier/later actions. Preserve direct drops past a sibling in the direction of travel.
 
 ## D101 — Select the ink, replace one mark (2026-12-15)
-
 Use document-space mark bounds when there is no element to pin. Render the complete note on hover and keep the selected preview while Notes is open. Hit-test strokes and labels on click, leaving the canvas in charge of drags. Redraw replaces the mark in place as one D97 step; no vector handles.
 
 ## D102 — One drawing canvas, two entry points (2026-12-15)
-
 Keep S as the quick sketch entry with Done, optional capture and a containing-element hint. Use Edit’s document coordinates, palette, gestures and D97 history for both. Retain D93’s live protection through the sketch caption. In either mode a drawing is enough to save without prose, but Submit blocks on unsaved ink, including on another route. Bare element picks still need instructions.
 
 Save structured drawings with optional ink colour `c` alongside sketch assets. Reopen them in the selection editor and regenerate the SVG on revision. Read older Redline SVG ink paths and labels with the saved scroll offset; materialize those marks in Markdown only on revision. Never inject an asset as live markup.
 
 ## D103 — Keep the selection visible during colour adjustment (2026-12-15)
-
 Extend D87 to reserve both vertical and horizontal alignments from the actual input anchors, preferring a free side. The browser controls the final popup position. When space runs out, sample the first potentially obscured target’s text and colours while adjusting. Keep D84 for the full picker. Offer up to three direct choices per property from the last two accepted colours in this tab for this app and a bounded sample of page text and background colours. A shortcut commits through D99 without opening the picker.
+
+## D104 — Enter belongs to the input method first (2026-12-16)
+Use `ctx.shield.isEnter` for overlay shortcuts. D14 sees the original key before the shadow copy and can also intercept implicit form submission. The `ime-enter` ast-grep rule reserves raw Enter checks for the shield.

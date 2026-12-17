@@ -85,7 +85,7 @@ export interface UiParts {
   syncLoop(hasPins: boolean): void;
   syncEditor(invalidate?: boolean): void;
   editRevised(original: StoredNote, saved: StoredNote): void;
-  preview: Pick<ReturnType<typeof import('./preview.ts').livePreview>, 'captureAt'>;
+  preview: Pick<ReturnType<typeof import('./preview.ts').livePreview>, 'captureAt' | 'textRevision'>;
   bindings: ReturnType<typeof import('./anchor.ts').createBindings>;
   editSelection(note: StoredNote): void;
   revealSelection(): void;

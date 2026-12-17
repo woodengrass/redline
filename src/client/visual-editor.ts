@@ -407,7 +407,7 @@ export function visualEditor(ctx: Ctx) {
       }
       context ??= slots.map(keepOnScreen).find(pos => clear(pos, avoid));
     }
-    const manual = selection.menuPosition && keepOnScreen(selection.menuPosition);
+    const manual = !textInput && selection.menuPosition && keepOnScreen(selection.menuPosition);
     const dock = [...adjacent(bar), [panel.left - w - gap, bar.top - h - gap],
       [view.left + edge, bar.top - h - gap], [view.left + edge, view.top + edge]] as Point[];
     const [x, y] = (manual && clear(manual, obstacles) ? manual : undefined)
@@ -583,7 +583,7 @@ export function visualEditor(ctx: Ctx) {
   instruction.onkeydown = e => {
     if (e.isComposing) return;
     if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) surface.focus(); }
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void saveAnnotation(); }
+    if (ctx.shield.isEnter(e) && !e.shiftKey) { e.preventDefault(); void saveAnnotation(); }
   };
   ctx.life.on(window, 'keydown', event => {
     const e = event as KeyboardEvent;
@@ -783,7 +783,7 @@ export function visualEditor(ctx: Ctx) {
     const e = event as KeyboardEvent;
     if (!colour || pickerOpen(colour.input)) return;
     if (e.key === 'Escape') void finishColour(false);
-    else if (e.key === 'Enter' && colour.native) void finishColour(true, true);
+    else if (ctx.shield.isEnter(e) && colour.native) void finishColour(true, true);
     else return;
     e.stopImmediatePropagation();
   }, true);
@@ -896,14 +896,17 @@ export function visualEditor(ctx: Ctx) {
     textInput?.remove();
     const field = h('input', { class: label ? 'rl-sketch-input' : 'edit-text', 'aria-label': label ? 'Drawing label' : 'Replacement text' });
     textInput = field;
-    const bounds = first?.getBoundingClientRect(), [x, y] = selection.anchor;
-    Object.assign(field.style, { left: `${label ? clamp(x - scrollX, 4, innerWidth - 164) : bounds!.left}px`, top: `${label ? y - scrollY : bounds!.top}px`,
-      width: `${Math.min(innerWidth - 12, Math.max(120, label ? 160 : bounds!.width))}px` });
+    const [x, y] = selection.anchor;
+    if (label) Object.assign(field.style, { left: `${clamp(x - scrollX, 4, innerWidth - 164)}px`, top: `${y - scrollY}px`,
+      width: `${Math.min(innerWidth - 12, 160)}px` });
     field.value = label ? '' : currentValue(first!, 'text');
     const original = changes('text', () => '\u0000');
     const make = () => original.map(c => ({ ...c, after: field.value }));
     const n = note('edit', 'Replace text');
-    if (!label) field.oninput = () => preview.pending({ ...n, changes: make() });
+    if (!label) field.oninput = () => {
+      preview.pending({ ...n, changes: make() });
+      draw(); place();
+    };
     function finish(keep: boolean) {
       if (textInput !== field) return;
       textInput = undefined; field.remove(); preview.pending();
@@ -912,9 +915,14 @@ export function visualEditor(ctx: Ctx) {
       if (keep && !label && changes.length) void commitEdit({ ...n, changes });
       surface.focus(); render(); syncEditor();
     }
-    field.onkeydown = e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); finish(e.key === 'Enter'); } };
+    field.onkeydown = e => {
+      const enter = ctx.shield.isEnter(e);
+      if (enter || e.key === 'Escape') { e.preventDefault(); finish(enter); }
+    };
     field.onblur = () => finish(true);
-    layer.append(field); field.focus(); field.select();
+    if (label) layer.append(field);
+    else { menu.prepend(field); draw(); place(); }
+    field.focus(); field.select();
   }
   function begin(e: PointerEvent, tool: Tool | 'Resize' | 'Move') {
     finishNudge();
@@ -1091,7 +1099,7 @@ export function visualEditor(ctx: Ctx) {
       if (picker.value === 'Reorder') stepOrder(e.key === 'ArrowRight' || e.key === 'ArrowDown');
       else if (!annotating()) stepNudge(e, arrows[e.key]!);
     }
-    else if (e.key === 'Enter' && !quick) instruction.focus();
+    else if (ctx.shield.isEnter(e) && !quick) instruction.focus();
     else return;
     e.preventDefault();
   };

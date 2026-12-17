@@ -1,0 +1,11 @@
+id: ime-enter
+invalid:
+  - if (e.key === 'Enter') save()
+  - if (key === "enter") done()
+  - if (e.code === `NumpadEnter`) send()
+  - if (event.keyCode === 13) save()
+  - if (event.which === 13) save()
+valid:
+  - if (ctx.shield.isEnter(e)) save()
+  - if (e.key === 'Escape') cancel()
+  - const help = 'Enter confirms the edit'

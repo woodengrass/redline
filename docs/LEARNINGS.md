@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -180,7 +180,6 @@ After drag, resize and three nudges the first Move could say 65px while the last
 `preview.spec.ts` moves Second, First, then Second again. Editing the first index in isolation let First’s later move win. Save the final group and keep the prior instructions for Undo. The separate app-append case still checks ownership of moved siblings. `notes.spec.ts` checks the exception: combining into the first note lost a sibling’s revised instruction. It also checks that caption changes and completed discussion comments don’t invalidate the latest gesture and send Undo to an older edit.
 
 ## L91 — The canvas receives events for many different targets (2026-12-15)
-
 A row’s text is much narrower than its block. Measure a text range and hit-test there, still skipping covered rows. Reuse viewport boxes during a marquee. The canvas also intercepts wheel events, so resolve the scrolling ancestor below it. Filtering a mixed selection by the drop parent silently moved just one group; validate the whole group first. `notes.spec.ts` covers the word box, gap preview, nested scrolling and mixed selection.
 
 Double-click previously used the first pick for the field and all picks for changes. A blank click appended a point. A small move preview fell below the release threshold. The canvas gesture cases check the actual text preview and batch, deselection and final position. They also check arrow-only labels and compare rounded resize output to fractional MCP values. Pointer capture sends the handle release to the canvas: `notes.spec.ts` clicks before resizing rather than assuming keyboard focus.
@@ -188,12 +187,13 @@ Double-click previously used the first pick for the field and all picks for chan
 The taller menu over a wide heading covered Delete. Control-click then lost focus and the app saw Control keyup. Prefer a free side beside wide picks when the menu cannot fit above. `overlay.spec.ts` checks both the compound targets and app event isolation.
 
 ## L92 — A visible pin can still be under the canvas (2026-12-15)
-
 Place the canvas before pins. Pointer capture keeps a drag crossing one on the canvas. The previous target-only filter discarded even a complete region and arrow. `notes.spec.ts` opens that pin in Edit, checks both paths, replaces the arrow, undoes and redoes it and checks the delivered batch.
 
 ## L93 — A drawing is work before it has a caption (2026-12-15)
-
 Checking only instruction text or assuming Edit owns the current route let Submit skip ink and revisions behind Sketch. Deduplicate saved drafts by live editor ownership, not location. The old sketch shortcut filter rejected Meta before Undo and its viewport paths stayed fixed during scroll. `notes.spec.ts` checks blocked batches and delivery from Notes over Sketch, Meta undo/redo, wheel displacement after Space, revised SVG and coordinates for new and legacy sketches.
 
-## L94 — A fitting menu can hide the work (2026-12-15)
+## L94 — A fitting menu can hide the work (2026-12-16)
+An opaque replacement input at the button origin hid a correct DOM preview. `notes.spec.ts` checks both rectangles, then checks the actual button while typing and cancelling in Notes. The pencil previously applied values only at save; match its temporary preview to the opened revision so a concurrent update wins.
 Explicit newlines missed soft wraps. `overlay.spec.ts` checks actual textarea overflow, both popup anchors at 1150 and 390 px and one-click colour saves. Chrome 159 opened a 234 × 252 panel above the phone button and heading, and left of the input’s right edge over Delete. `notes.spec.ts` checks both flips and a viewport-sized target’s live sample. Reserve the extra space at window click capture, before Chrome measures the field: the shield cuts native field clicks and reserving it permanently displaced the instruction over canvas targets. Rebuilding an open picker breaks L56.
+## L95 — Enter can precede the confirmed characters (2026-12-16)
+Chrome removed the field with phonetic input still pending. `notes.spec.ts` drives CDP composition through batch delivery and checks keyCode 229 and Safari’s compositionend-before-keydown order. Check the original key: copies can lose 229, and Safari can already report `isComposing: false`.
