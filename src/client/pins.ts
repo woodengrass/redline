@@ -2,13 +2,14 @@
 
 import type { Note } from '../shared/types.ts';
 import { clip } from './anchor.ts';
-import { containsPopover, disclosure } from './disclosure.ts';
+import { disclosure } from './disclosure.ts';
 import { esc, h } from './dom.ts';
 import type { Part } from './context.ts';
 import { marksFrom } from './marks.ts';
 import { bboxOf, shape, shapeSvg } from './sketch.ts';
 
 export const markBounds = (n: Note) => bboxOf(marksFrom(n).items.map(shape));
+export const PIN_LAYOUT_INTERVAL_MS = 500;
 
 type Point = { x: number; y: number };
 type Anchor = { note: Note; rect: DOMRect };
@@ -43,16 +44,15 @@ function pinPoints(rect: DOMRect, fx: number, fy: number, { width, height, size 
   }));
 }
 
-function layout(anchors: Anchor[], viewport: Viewport, scrollHits?: Map<string, boolean>): Marker[] {
+function layout(anchors: Anchor[], viewport: Viewport, hits: Map<string, boolean>): Marker[] {
   if (!anchors.length) return [];
   const { size } = viewport;
   const pitch = size + 2 * GAP;
   const nearby = (a: Point, b: Point) => Math.abs(a.x - b.x) < pitch && Math.abs(a.y - b.y) < pitch;
   const clear = (p: Point, rect: DOMRect) =>
     p.x + size <= rect.left || p.x >= rect.right || p.y + size <= rect.top || p.y >= rect.bottom;
-  const hits = scrollHits ?? new Map<string, boolean>();
   const controls = new Map<Element, boolean>();
-  const originX = scrollHits ? scrollX : 0, originY = scrollHits ? scrollY : 0;
+  const originX = scrollX, originY = scrollY;
   const offsets = [0.5, size / 2, size - 0.5];
   function isControl(element: Element) {
     const cached = controls.get(element);
@@ -120,27 +120,6 @@ function scrollOffset(previous: Placement, anchors: Anchor[], viewport: Viewport
   if (previous.markers.every(({ point }) => onScreen({ x: point.x + x, y: point.y + y }, viewport))) return { x, y };
 }
 
-// Don't translate neighbor samples on pages where author styles can pin a
-// control (or any of its ancestors) to the viewport instead of the document.
-function mayHaveViewportControls(host: Element) {
-  const fixed = /(?:^|[;{])\s*position\s*:\s*(?:fixed|sticky|-[\w]+-sticky|var\(|attr\()/i;
-  if (document.querySelector('dialog[open]') || containsPopover(document)) return true;
-  for (const element of document.querySelectorAll<HTMLElement | SVGElement>('[style]')) {
-    if (element !== host && fixed.test(element.style?.cssText ?? '')) return true;
-  }
-  try {
-    for (const sheet of [...document.styleSheets, ...(document.adoptedStyleSheets ?? [])]) {
-      for (const rule of sheet.cssRules) {
-        if (rule.type === CSSRule.IMPORT_RULE || fixed.test(rule.cssText)) return true;
-      }
-    }
-  } catch {
-    // Cross-origin stylesheets cannot be inspected.
-    return true;
-  }
-  return false;
-}
-
 export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx => {
   const { el, state, config } = ctx;
   const pinEls = new Map<string, HTMLButtonElement>();
@@ -164,16 +143,9 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
   let pickerId: string | undefined;
   let pickerContent = '';
   let placement: Placement | undefined;
-  const scrollHits = new Map<string, boolean>();
-  let scrollSampling: boolean | undefined;
-  function stopScrollSampling() {
-    scrollSampling = false;
-    scrollHits.clear();
-    pageChanges.disconnect();
-  }
-  const pageChanges = new MutationObserver(stopScrollSampling);
-  ctx.life.on(document, 'load', stopScrollSampling, true);
-  ctx.life.add(() => pageChanges.disconnect());
+  const neighborHits = new Map<string, boolean>();
+  let sampledAt = -Infinity;
+  let scrollRefreshAt = Infinity;
   let targets: { note: Note; element?: Element | null }[] = [];
   let bindingRevision = -1;
   let bindingPage: string | undefined;
@@ -264,10 +236,6 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
       bindingPage = ctx.page;
       placement = undefined;
     }
-    if (mode !== 'scroll' || !placement) {
-      stopScrollSampling();
-      scrollSampling = undefined;
-    }
     if (mode !== 'scroll' || !placement)
       size = targets.length ? Number.parseFloat(getComputedStyle(el.pins).getPropertyValue('--pin-size')) : 0;
     const width = innerWidth, height = innerHeight;
@@ -285,7 +253,14 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
       if ((!r.width && !r.height) || r.bottom < 0 || r.top > height || r.right < 0 || r.left > width) continue;
       anchors.push({ note, rect: r });
     }
-    const offset = mode === 'scroll' && placement && scrollOffset(placement, anchors, viewport);
+    const now = performance.now();
+    // Keep the steady-scroll path, but recheck its placement at least once
+    // per interval in an ongoing scroll. The sample cache has its own age:
+    // a fresh layout at a viewport crossing must not read expired samples.
+    if (mode !== 'scroll') scrollRefreshAt = Infinity;
+    else if (scrollRefreshAt === Infinity) scrollRefreshAt = now + PIN_LAYOUT_INTERVAL_MS;
+    const needsRefresh = mode !== 'scroll' || !placement || now >= scrollRefreshAt;
+    const offset = !needsRefresh && placement && scrollOffset(placement, anchors, viewport);
     if (placement && offset) {
       for (const { point, notes } of placement.markers) {
         const pin = pinEls.get(notes[0]!.id)!;
@@ -295,18 +270,12 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
       if (pickerId && menu.isOpen()) positionPicker(pinEls.get(pickerId)!);
       return targets.length > 0;
     }
-    // A root scroll exposes new candidates at the edges. Sample those without
-    // discarding the other document-space samples until a stationary layout.
-    if (mode === 'scroll' && placement && scrollSampling !== false) {
-      if (document.fonts?.status === 'loading' || document.getAnimations?.().length !== 0) stopScrollSampling();
-      else if (scrollSampling === undefined) {
-        scrollSampling = !mayHaveViewportControls(ctx.host);
-        if (scrollSampling)
-          pageChanges.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
-      }
+    if (needsRefresh || now - sampledAt >= PIN_LAYOUT_INTERVAL_MS || neighborHits.size > MAX_SCROLL_SAMPLES) {
+      neighborHits.clear();
+      sampledAt = now;
+      if (mode === 'scroll') scrollRefreshAt = now + PIN_LAYOUT_INTERVAL_MS;
     }
-    if (scrollHits.size > MAX_SCROLL_SAMPLES) scrollHits.clear();
-    const markers = layout(anchors, viewport, scrollSampling ? scrollHits : undefined);
+    const markers = layout(anchors, viewport, neighborHits);
     placement = { anchors, markers, ...viewport };
     const nextMarked = new Map<string, Note[]>();
     for (const { point, notes } of markers) {
