@@ -2,7 +2,7 @@
 
 import type { Note } from '../shared/types.ts';
 import { clip } from './anchor.ts';
-import { disclosure } from './disclosure.ts';
+import { containsPopover, disclosure } from './disclosure.ts';
 import { esc, h } from './dom.ts';
 import type { Part } from './context.ts';
 import { marksFrom } from './marks.ts';
@@ -124,7 +124,7 @@ function scrollOffset(previous: Placement, anchors: Anchor[], viewport: Viewport
 // control (or any of its ancestors) to the viewport instead of the document.
 function mayHaveViewportControls(host: Element) {
   const fixed = /(?:^|[;{])\s*position\s*:\s*(?:fixed|sticky|-[\w]+-sticky|var\(|attr\()/i;
-  if (document.querySelector('dialog[open], [popover]')) return true;
+  if (document.querySelector('dialog[open]') || containsPopover(document)) return true;
   for (const element of document.querySelectorAll<HTMLElement | SVGElement>('[style]')) {
     if (element !== host && fixed.test(element.style?.cssText ?? '')) return true;
   }

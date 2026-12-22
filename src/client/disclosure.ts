@@ -6,6 +6,10 @@ const native = typeof HTMLElement.prototype.showPopover === 'function' &&
   CSS.supports('selector(:popover-open)');
 const triggers = new WeakMap<HTMLElement, HTMLButtonElement>();
 
+export function containsPopover(root: ParentNode) {
+  return root.querySelector('[popover]') !== null;
+}
+
 export function disclosure(panel: HTMLElement, life: Life) {
   initDisclosure(panel, life);
   return {
