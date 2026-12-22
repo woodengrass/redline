@@ -129,7 +129,7 @@ Three additions to main’s (`b7c6270`) comment resolution failed:
 
 ## L79 — A scroll frame need not rebind targets or hit-test their neighbors (2026-12-12)
 
-On scroll, unambiguous pin positions can translate with their anchors. Run preview reconciliation before building the edit-pin snapshot so the first scroll frame can reuse it too; comment pins use main’s short locator cache. `pins.spec.ts` counts hit tests and locator queries during real scrolling over dense sibling and offscreen controls; `accessibility.spec.ts` still checks that sampled placement keeps Delete clear at 320px.
+On scroll, unambiguous pin positions can translate with their anchors. Run preview reconciliation before building the edit-pin snapshot; comments use main’s short locator cache. **2026-12-22:** a pin crossing the viewport used to make every visible pin retest the same neighbors. `pins.spec.ts` checks a crossing with and without a fixed control, and a CSSOM-only neighbor change at 320 px without a target move or DOM notification. `accessibility.spec.ts` checks that Delete stays clear at 320 px.
 
 ## L80 — A failed redo response can hide a committed note (2026-12-12)
 
