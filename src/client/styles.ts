@@ -138,7 +138,6 @@ button.gesture-feedback { pointer-events:auto; }
   font: 600 11px ui-monospace, SFMono-Regular, Consolas, monospace; white-space: nowrap; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; }
 
 /* pins */
-.pin-layer { position: fixed; inset: 0; pointer-events: none; }
 .pin { position: fixed; width: var(--pin-size); height: var(--pin-size); padding: 0; border-radius: 12px 12px 12px 2px;
   background: var(--ink); color: var(--on-ink); font-size: 11px; font-weight: 750; display: grid; place-items: center;
   box-shadow: 0 2px 8px rgba(0,0,0,.35), 0 0 0 2px #fff; pointer-events: auto; cursor: pointer; transition: transform .12s; }
