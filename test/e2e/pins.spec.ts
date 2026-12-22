@@ -1,8 +1,89 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { upstreamFixtures } from './fixtures.ts';
 import { ui, withClient } from './helpers.ts';
+
+async function withScrollCluster(page: Page, run: () => Promise<void>) {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await withClient(async (client, dir) => {
+    const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
+    const { url } = opened.structuredContent as { url: string };
+    const pages = path.join(dir, '.redline/pages');
+    await mkdir(pages, { recursive: true });
+    const markdown = ['Foo', 'Foo', 'Bar', 'Bar'].map((text, i) => {
+      const note = {
+        id: `note${i}`, type: 'comment', page: '/', url, at: '2026-12-22 12:00',
+        target: { selector: `#${text.toLowerCase()}`, tag: 'button', text, fx: .5 },
+        drawings: i === 2 ? [{ t: 'line', x1: 270, y1: 280, x2: 310, y2: 320 }] : undefined,
+      };
+      return `### [ ] Comment\n<!-- redline ${JSON.stringify(note)} -->\n\n${text} ${i + 1}\n`;
+    }).join('\n');
+    await writeFile(path.join(pages, 'index.md'), `# Redline — /\n\n${markdown}`);
+    await page.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        document.querySelector('style')?.remove();
+        document.body.innerHTML = '<button id="foo">Foo</button><button id="bar">Bar</button><button id="go" hidden>Go</button>';
+        const style = document.createElement('style');
+        style.textContent = 'body{min-height:2400px}button{position:fixed;height:24px;padding:0;width:32px;top:200px}' +
+          '#foo{position:absolute;left:216px}#bar{left:248px}#go{top:225px;left:220px;width:38px}';
+        document.head.append(style);
+        const neighbor = document.querySelector<HTMLButtonElement>('#go')!;
+        document.addEventListener('scroll', () => { neighbor.hidden = !scrollY; });
+      });
+    });
+    await page.goto(url);
+    await expect(ui(page, '.pin.cluster')).toHaveText('4');
+    await run();
+  });
+}
+
+async function scrollCluster(page: Page) {
+  await Promise.all([
+    page.evaluate(() => new Promise<void>(resolve => {
+      document.addEventListener('scroll', () => requestAnimationFrame(() => resolve()), { once: true });
+    })),
+    page.mouse.wheel(0, 6),
+  ]);
+}
+
+test('an open cluster list keeps its notes and keyboard focus while scrolling', async ({ page }) => {
+  await withScrollCluster(page, async () => {
+    const cluster = ui(page, '.pin.cluster');
+    const list = ui(page, '.pin-picker');
+    await cluster.press('Enter');
+    const entry = list.getByRole('button', { name: '3 Bar 3', exact: true });
+    await entry.focus();
+    await page.mouse.move(600, 500);
+    await scrollCluster(page);
+    await expect.poll(async () => (await cluster.boundingBox())?.x).toBe(260);
+    await expect(list, 'the list remains open after the pins regroup').toBeVisible({ timeout: 1000 });
+    await expect(list.getByRole('button')).toHaveText(['1Foo 1', '2Foo 2', '3Bar 3', '4Bar 4']);
+    await expect(entry).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(ui(page, '.card.focus')).toContainText('Bar 3');
+  });
+});
+
+test('a removed pin clears its hover tooltip, outline and drawing preview', async ({ page }) => {
+  await withScrollCluster(page, async () => {
+    const tip = ui(page, '.tip');
+    const outline = ui(page, '.hl');
+    const ink = ui(page, '.note-marks path[stroke-width="3"]');
+    await page.mouse.move(304, 244);
+    await expect(tip).toBeHidden();
+    await scrollCluster(page);
+    await expect(tip).toHaveText('Bar 3');
+    await expect(tip).toBeVisible();
+    await expect(outline).toBeVisible();
+    await expect(ink).toHaveCount(1);
+    await expect(ui(page, '.pin.cluster')).toHaveText('4');
+    await page.mouse.move(640, 560);
+    expect(await tip.isVisible(), 'the regrouped pin no longer owns a tooltip').toBe(false);
+    await expect(outline).toBeHidden();
+    await expect(ink).toHaveCount(0);
+  });
+});
 
 for (const { pins, buttons, offscreen } of [
   { pins: 6, buttons: 5000, offscreen: false },
