@@ -226,9 +226,8 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
   function renderPins(mode: 'refresh' | 'scroll' | 'layout' = 'refresh') {
     if (mode === 'refresh') previewMarks();
     else positionMarks();
-    if (mode === 'refresh' || bindingRevision !== ctx.bindings.revision || bindingPage !== ctx.page) {
-      // Reconciliation invalidates the target snapshot. The new anchor
-      // rectangles below decide whether the placement still translates.
+    const readTargets = mode === 'refresh' || bindingRevision !== ctx.bindings.revision || bindingPage !== ctx.page;
+    if (readTargets) {
       if (bindingPage !== ctx.page) placement = undefined;
       const show = state.open || config.launcher;
       const list = show ? ctx.pageNotes().filter(n => !n.done && ((!n.whole && n.target) || n.regions?.length || n.drawings?.length)) : [];
@@ -262,7 +261,9 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
     if (mode !== 'scroll') scrollRefreshAt = Infinity;
     else if (scrollRefreshAt === Infinity) scrollRefreshAt = now + PIN_LAYOUT_INTERVAL_MS;
     const needsRefresh = mode !== 'scroll' || !placement || now >= scrollRefreshAt;
-    const offset = !needsRefresh && placement && scrollOffset(placement, anchors, viewport);
+    // A reconciled target snapshot needs a new placement, but can still use
+    // the recent neighbor samples on the same page.
+    const offset = !needsRefresh && !readTargets && placement && scrollOffset(placement, anchors, viewport);
     if (placement && offset) {
       for (const { point, notes } of placement.markers) {
         const pin = pinEls.get(notes[0]!.id)!;
