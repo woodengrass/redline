@@ -227,6 +227,9 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
     if (mode === 'refresh') previewMarks();
     else positionMarks();
     if (mode === 'refresh' || bindingRevision !== ctx.bindings.revision || bindingPage !== ctx.page) {
+      // Reconciliation invalidates the target snapshot. The new anchor
+      // rectangles below decide whether the placement still translates.
+      if (bindingPage !== ctx.page) placement = undefined;
       const show = state.open || config.launcher;
       const list = show ? ctx.pageNotes().filter(n => !n.done && ((!n.whole && n.target) || n.regions?.length || n.drawings?.length)) : [];
       targets = list.map(note => ({
@@ -234,7 +237,6 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
       }));
       bindingRevision = ctx.bindings.revision;
       bindingPage = ctx.page;
-      placement = undefined;
     }
     if (mode !== 'scroll' || !placement)
       size = targets.length ? Number.parseFloat(getComputedStyle(el.pins).getPropertyValue('--pin-size')) : 0;

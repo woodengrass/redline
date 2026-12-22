@@ -97,7 +97,7 @@ for (const { pins, buttons, offscreen } of [
 }
 
 for (const fixed of [false, true]) test(fixed
-  ? 'root scrolling reuses neighbor samples even with a fixed control'
+  ? 'root scrolling reuses neighbor samples with a fixed control and DOM changes'
   : 'root scrolling reuses neighbor samples when a pin enters the viewport', async ({ page }) => {
   await withClient(async (client, dir) => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
@@ -138,7 +138,7 @@ for (const fixed of [false, true]) test(fixed
     }, fixed);
     await page.goto(url);
     await expect(ui(page, '.pin')).toHaveCount(2);
-    const result = await page.evaluate(async () => {
+    const result = await page.evaluate(async fixed => {
       const original = document.elementsFromPoint;
       let steadySamples = 0;
       try {
@@ -146,6 +146,7 @@ for (const fixed of [false, true]) test(fixed
         const labels = () => [...root.querySelectorAll('.pin')].map(pin => pin.getAttribute('aria-label'));
         const move = (top: number) => new Promise<void>(resolve => {
           document.addEventListener('scroll', () => requestAnimationFrame(() => resolve()), { once: true });
+          if (fixed) document.body.dataset.scrollStep = String(top);
           scrollTo(0, top);
         });
         document.elementsFromPoint = function (x, y) {
@@ -165,7 +166,7 @@ for (const fixed of [false, true]) test(fixed
       } finally {
         document.elementsFromPoint = original;
       }
-    });
+    }, fixed);
     expect(result.entering).toEqual(['Note 1', 'Note 2', 'Note 3']);
     expect(result.pins).toEqual(['Note 1', 'Note 2', 'Note 3', 'Note 4']);
     expect(result.leaving).toEqual(['Note 1', 'Note 2']);
