@@ -142,6 +142,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
   el.pins.append(picker);
   let pickerId: string | undefined;
   let pickerContent = '';
+  let hoveredId: string | undefined;
   let placement: Placement | undefined;
   const neighborHits = new Map<string, boolean>();
   let sampledAt = -Infinity;
@@ -155,7 +156,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
 
   function openNote(id: string) {
     menu.close(true);
-    onPinHover(id, false);
+    clearPinHover();
     ctx.focusId = id; state.open = true; state.panel = true;
     ctx.persist(); ctx.renderAll();
     const card = el.panel.querySelector('.card.focus');
@@ -207,8 +208,11 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
     const pin = pinEls.get(id);
     if (pin) return pin;
     const button = h('button', { class: 'pin', type: 'button' });
-    button.addEventListener('mouseenter', () => onPinHover(id, marked.get(id)?.length === 1));
-    button.addEventListener('mouseleave', () => onPinHover(id, false));
+    button.addEventListener('mouseenter', () => {
+      const notes = marked.get(id);
+      if (notes?.length === 1) showPinHover(button, notes[0]!);
+    });
+    button.addEventListener('mouseleave', () => { if (hoveredId === id) clearPinHover(); });
     button.addEventListener('click', () => {
       const notes = marked.get(id)!;
       if (notes.length === 1) { openNote(id); return; }
@@ -257,17 +261,20 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
     // A reconciled target snapshot needs a new placement, but can still use
     // the recent neighbor samples on the same page.
     const offset = !needsRefresh && !readTargets && placement && scrollOffset(placement, anchors, viewport);
+    const pickerOpen = pickerId !== undefined && menu.isOpen();
     if (placement && offset) {
       for (const { point, notes } of placement.markers) {
         const pin = pinEls.get(notes[0]!.id)!;
         pin.style.left = `${point.x + offset.x}px`;
         pin.style.top = `${point.y + offset.y}px`;
       }
-      if (pickerId && menu.isOpen()) positionPicker(pinEls.get(pickerId)!);
+      if (pickerId && pickerOpen) positionPicker(pinEls.get(pickerId)!);
       return targets.length > 0;
     }
     const now = performance.now();
-    if (needsRefresh || now - sampledAt >= PIN_LAYOUT_INTERVAL_MS || neighborHits.size > MAX_SCROLL_SAMPLES) {
+    // A stale grouping must not dismiss a list or change what a focused pin opens.
+    const focusedPin = ctx.shadow.activeElement?.matches('.pin:focus-visible');
+    if (needsRefresh || pickerOpen || focusedPin || now - sampledAt >= PIN_LAYOUT_INTERVAL_MS || neighborHits.size > MAX_SCROLL_SAMPLES) {
       neighborHits.clear();
       sampledAt = now;
     }
@@ -291,8 +298,10 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
       if (pin.style.top !== top) pin.style.top = top;
     }
     marked = nextMarked;
+    // Removing a hovered button (or turning it into a cluster) need not fire mouseleave.
+    if (hoveredId && marked.get(hoveredId)?.length !== 1) clearPinHover();
     for (const [id, pin] of pinEls) if (!marked.has(id)) { pin.remove(); pinEls.delete(id); }
-    if (pickerId && menu.isOpen()) {
+    if (pickerId && pickerOpen) {
       const notes = marked.get(pickerId);
       if (!notes || notes.length < 2) menu.close();
       else {
@@ -303,13 +312,19 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
     return targets.length > 0;
   }
 
-  function onPinHover(id: string, on: boolean) {
-    const n = ctx.savedNotes.find(x => x.id === id);
-    previewMarks(on ? n : undefined);
-    if (!on || !n) { el.tip.style.display = 'none'; if (!ctx.draft) ctx.hideHl(); return; }
+  function clearPinHover() {
+    hoveredId = undefined;
+    previewMarks();
+    el.tip.style.display = 'none';
+    if (!ctx.draft) ctx.hideHl();
+  }
+
+  function showPinHover(button: HTMLButtonElement, n: Note) {
+    hoveredId = n.id;
+    previewMarks(n);
     const target = targetOf(n);
     if (target && !ctx.draft) ctx.showHl(target, null);
-    const pin = pinEls.get(id)!.getBoundingClientRect();
+    const pin = button.getBoundingClientRect();
     el.tip.innerHTML = tipHtml(n, ctx.t('seeSketch'));
     el.tip.style.display = '';
     el.tip.style.left = `${Math.max(GAP, Math.min(pin.right + GAP, innerWidth - el.tip.offsetWidth - GAP))}px`;

@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -130,6 +130,8 @@ Three additions to main’s (`b7c6270`) comment resolution failed:
 ## L79 — A scroll frame need not rebind targets or hit-test their neighbors (2026-12-12)
 
 On scroll, unambiguous pin positions can translate with their anchors. Run preview reconciliation before building the edit-pin snapshot; comments use main’s short locator cache. **2026-12-22:** reconcile the target snapshot and rerun placement as main does, keeping unexpired samples across reconciliation. Apply the age limit only when placing pins; on steady root scroll, translation can continue without hit testing until a new placement is needed or scrolling settles. `pins.spec.ts` checks crossings during mutations, that a crossing resamples an expired slot, CSSOM-only changes at rest, and steady scrolling without hit tests. `accessibility.spec.ts` checks that Delete stays clear.
+
+**2026-12-23:** A cached placement can split a cluster that fresh hit tests keep together. Sample afresh when recomputing placement with a cluster list open or a pin keyboard-focused, so a temporary split cannot close the list or change the focused action. A pin that disappears or becomes a cluster may not dispatch `mouseleave`; clear its hover preview in pin reconciliation as well. `pins.spec.ts` exercises both cases with a fixed control revealed during scrolling.
 
 ## L80 — A failed redo response can hide a committed note (2026-12-12)
 
