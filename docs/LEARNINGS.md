@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-16
+Last updated: 2026-12-22
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -129,7 +129,7 @@ Three additions to main’s (`b7c6270`) comment resolution failed:
 
 ## L79 — A scroll frame need not rebind targets or hit-test their neighbors (2026-12-12)
 
-On scroll, unambiguous pin positions can translate with their anchors. Run preview reconciliation before building the edit-pin snapshot; comments use main’s short locator cache. **2026-12-22:** disabling reuse for sticky/fixed controls, animation or DOM mutations left essentially the same browser hit-test rate as main on a 5,000-element dashboard. Reconcile the target snapshot and rerun placement as main does, keeping fresh samples across reconciliation. Translating the old placement after mutations differed from main even when controls did not move. Both a shared transform layer and individual CSS translations cost more in Chrome pilots, so retain individual `left`/`top` positions. `pins.spec.ts` checks crossings during mutations, CSSOM-only changes during sustained scroll and at rest, and the unchanged short-scroll path. `accessibility.spec.ts` checks that Delete stays clear.
+On scroll, unambiguous pin positions can translate with their anchors. Run preview reconciliation before building the edit-pin snapshot; comments use main’s short locator cache. **2026-12-22:** reconcile the target snapshot and rerun placement as main does, keeping unexpired samples across reconciliation. Apply the age limit only when placing pins; on steady root scroll, translation can continue without hit testing until a new placement is needed or scrolling settles. `pins.spec.ts` checks crossings during mutations, that a crossing resamples an expired slot, CSSOM-only changes at rest, and steady scrolling without hit tests. `accessibility.spec.ts` checks that Delete stays clear.
 
 ## L80 — A failed redo response can hide a committed note (2026-12-12)
 

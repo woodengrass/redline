@@ -176,31 +176,40 @@ for (const fixed of [false, true]) test(fixed
   });
 });
 
-test('continuous scrolling refreshes neighbors even when the pins are stationary', async ({ page }) => {
+test('a viewport crossing rejects expired neighbor samples during continuous scroll', async ({ page }) => {
   await withClient(async (client, dir) => {
     const opened = await client.callTool({ name: 'open_review', arguments: { url: upstreamFixtures.vanilla.url } });
     const { url } = opened.structuredContent as { url: string };
     const pages = path.join(dir, '.redline/pages');
     await mkdir(pages, { recursive: true });
-    const note = {
-      id: 'fixed', type: 'comment', page: '/', url, at: '2026-12-22 12:00',
-      target: { selector: '#fixed-target', tag: 'button', text: 'Pinned', fx: .5 },
-    };
-    await writeFile(path.join(pages, 'index.md'), `# Redline — /\n\n### [ ] Comment\n<!-- redline ${JSON.stringify(note)} -->\n\nPinned\n`);
+    const markdown = ['Pinned', 'Entering'].map(text => {
+      const id = text.toLowerCase();
+      const note = {
+        id, type: 'comment', page: '/', url, at: '2026-12-22 12:00',
+        target: { selector: `#${id}`, tag: 'button', text, fx: .5 },
+      };
+      return `### [ ] Comment\n<!-- redline ${JSON.stringify(note)} -->\n\n${text}\n`;
+    }).join('\n');
+    await writeFile(path.join(pages, 'index.md'), `# Redline — /\n\n${markdown}`);
     await page.addInitScript(() => {
       document.addEventListener('DOMContentLoaded', () => {
         document.querySelector('style')?.remove();
         document.body.replaceChildren();
         document.body.style.minHeight = '2000px';
         const target = document.createElement('button');
-        target.id = 'fixed-target';
+        target.id = 'pinned';
         target.textContent = 'Pinned';
-        target.style.cssText = 'position:fixed;top:380px;left:240px;width:84px;height:24px';
+        target.style.cssText = 'position:absolute;top:380px;left:240px;width:84px;height:24px';
+        const entering = document.createElement('button');
+        entering.id = 'entering';
+        entering.textContent = 'Entering';
+        entering.style.cssText = 'position:absolute;top:900px;left:420px;width:84px;height:24px';
         const control = document.createElement('button');
         control.id = 'fixed-neighbor';
         control.textContent = 'Neighbor';
-        control.style.cssText = 'position:fixed;top:412px;left:270px;width:24px;height:24px';
-        document.body.append(target, control);
+        // The same document-coordinate slot at scrollY=120 is at viewport y=292.
+        control.style.cssText = 'position:fixed;top:292px;left:270px;width:24px;height:24px';
+        document.body.append(target, entering, control);
         const style = document.createElement('style');
         style.id = 'fixed-neighbor-style';
         style.textContent = '#fixed-neighbor { display: none }';
@@ -222,39 +231,31 @@ test('continuous scrolling refreshes neighbors even when the pins are stationary
           return hit.call(this, x, y);
         };
       });
-      const original = pin.style.left;
+      const before = pin.style.left;
       const next = (top: number) => new Promise<void>(resolve => {
         document.addEventListener('scroll', () => requestAnimationFrame(() => resolve()), { once: true });
         scrollTo(0, top);
       });
-      let top = 70;
-      await next(top);
-      const reveal = performance.now();
       visibility.display = 'block';
-      let cleared: number | undefined;
-      let restored: number | undefined;
-      let previous = reveal;
-      let largestGap = 0;
-      while (performance.now() - reveal < 1300) {
-        await next(++top);
-        const now = performance.now();
-        largestGap = Math.max(largestGap, now - previous);
-        previous = now;
-        if (cleared === undefined && pin.style.left !== original) {
-          cleared = now;
-          visibility.display = 'none';
-        } else if (cleared !== undefined && pin.style.left === original) {
-          restored = now;
-          break;
-        }
-      }
-      return { whenShown: cleared === undefined ? null : cleared - reveal,
-        whenHidden: restored === undefined ? null : restored - cleared!, largestGap };
+      const started = performance.now();
+      let top = 0;
+      do {
+        top = top === 1 ? 2 : 1;
+        await next(top);
+      } while (performance.now() - started < 550);
+      const steady = pin.style.left;
+      await next(120);
+      const blocker = document.querySelector('#fixed-neighbor')!.getBoundingClientRect();
+      const placed = pin.getBoundingClientRect();
+      return {
+        before, steady, labels: [...root.querySelectorAll('.pin')].map(marker => marker.getAttribute('aria-label')),
+        overlaps: placed.x < blocker.right && placed.right > blocker.x &&
+          placed.y < blocker.bottom && placed.bottom > blocker.y,
+      };
     });
-    expect(result.whenShown, 'blocking a pin updates it during the same uninterrupted scroll').not.toBeNull();
-    expect(result.whenHidden, 'clearing the slot is also detected during that scroll').not.toBeNull();
-    expect(result.whenShown!).toBeLessThanOrEqual(500 + result.largestGap);
-    expect(result.whenHidden!).toBeLessThanOrEqual(500 + result.largestGap);
+    expect(result.steady).toBe(result.before);
+    expect(result.labels).toEqual(['Note 1', 'Note 2']);
+    expect(result.overlaps, 'the crossing must place the pin clear of the newly visible control').toBe(false);
   });
 });
 

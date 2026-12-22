@@ -145,7 +145,6 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
   let placement: Placement | undefined;
   const neighborHits = new Map<string, boolean>();
   let sampledAt = -Infinity;
-  let scrollRefreshAt = Infinity;
   let targets: { note: Note; element?: Element | null }[] = [];
   let bindingRevision = -1;
   let bindingPage: string | undefined;
@@ -254,13 +253,7 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
       if ((!r.width && !r.height) || r.bottom < 0 || r.top > height || r.right < 0 || r.left > width) continue;
       anchors.push({ note, rect: r });
     }
-    const now = performance.now();
-    // Keep the steady-scroll path, but recheck its placement at least once
-    // per interval in an ongoing scroll. The sample cache has its own age:
-    // a fresh layout at a viewport crossing must not read expired samples.
-    if (mode !== 'scroll') scrollRefreshAt = Infinity;
-    else if (scrollRefreshAt === Infinity) scrollRefreshAt = now + PIN_LAYOUT_INTERVAL_MS;
-    const needsRefresh = mode !== 'scroll' || !placement || now >= scrollRefreshAt;
+    const needsRefresh = mode !== 'scroll' || !placement;
     // A reconciled target snapshot needs a new placement, but can still use
     // the recent neighbor samples on the same page.
     const offset = !needsRefresh && !readTargets && placement && scrollOffset(placement, anchors, viewport);
@@ -273,10 +266,10 @@ export const pinsPart: Part<'renderPins' | 'targetOf' | 'previewMarks'> = ctx =>
       if (pickerId && menu.isOpen()) positionPicker(pinEls.get(pickerId)!);
       return targets.length > 0;
     }
+    const now = performance.now();
     if (needsRefresh || now - sampledAt >= PIN_LAYOUT_INTERVAL_MS || neighborHits.size > MAX_SCROLL_SAMPLES) {
       neighborHits.clear();
       sampledAt = now;
-      if (mode === 'scroll') scrollRefreshAt = now + PIN_LAYOUT_INTERVAL_MS;
     }
     const markers = layout(anchors, viewport, neighborHits);
     placement = { anchors, markers, ...viewport };
