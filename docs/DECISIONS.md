@@ -1,6 +1,6 @@
 # Decisions
 
-Last updated: 2026-12-16
+Last updated: 2026-12-22
 
 Active decisions retained below. Earlier framework, hosting, source-writer, package and agent-management decisions are superseded by D73–D75; their original text is in Git history.
 
@@ -140,7 +140,7 @@ Normalize changed targets at both store entry points. Capture a requested previe
 
 Use multiline instruction fields and compare picker choices against each target’s original colour, never a mixed or transparent stand-in. Native Popover access belongs to `disclosure.ts`; ast-grep checks method and property names (including destructuring), literal attribute names and selectors. It cannot trace methods supplied under different names, dynamically computed strings, or attributes in raw HTML.
 
-Pin placement hit-tests candidate positions near visible anchors. Ordinary page scroll frames reuse the edit target snapshot and translate the sampled layout while anchors move together and pins still fit. Page reconciliation invalidates the edit target snapshot; layout refreshes resample nearby controls, including fixed controls after scrolling settles. Sampling can miss small or narrowly intersecting hit areas; when no clear slot is found, keep the pin or cluster reachable at its fallback position.
+Pin placement hit-tests candidate positions near visible anchors. Ordinary page scroll frames reuse the edit target snapshot and translate the sampled layout while anchors move together and pins still fit. Page reconciliation invalidates the edit target snapshot. **2026-12-22:** when scrolling needs a new placement, reuse document-space samples younger than 500 ms on the same page, including after a viewport crossing or target reconciliation. Sample expiry is checked only when placing pins, so steady translation does not force placement. Use fresh samples after scrolling settles and on stationary refreshes, inner scroll and resize: a control can move without its pin target moving. Sampling can miss small hit areas; if no slot clears, keep the marker reachable at its fallback.
 
 ## D95 — Serialize shared-store writes across local processes (2026-12-12)
 

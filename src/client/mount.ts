@@ -16,7 +16,7 @@ import { translator, type Translate } from './strings.ts';
 import { toastPart } from './toast.ts';
 import { reviewPart } from './review.ts';
 import { barPart } from './bar.ts';
-import { pinsPart } from './pins.ts';
+import { PIN_LAYOUT_INTERVAL_MS, pinsPart } from './pins.ts';
 import { panelPart } from './panel.ts';
 import { draftPart } from './draft.ts';
 import { textPart } from './text.ts';
@@ -308,7 +308,7 @@ function startLoop(ctx: Ctx) {
         // Scrolling already positions pins. Resample stationary neighbors once
         // it settles, including controls that did not scroll with the page.
         if (hasPins && performance.now() - lastScroll > 100) ctx.renderPins('layout');
-      }, 500);
+      }, PIN_LAYOUT_INTERVAL_MS);
     } else {
       clearInterval(pinsTimer);
       pinsTimer = undefined;

@@ -1,6 +1,6 @@
 # Learnings
 
-Last updated: 2026-12-16
+Last updated: 2026-12-23
 
 ## L3 — Clicking some buttons opened no popover
 - **Cause:** browsers fire no `click` on disabled form controls. Pointer events still fire. **Fix:** pick on `pointerup` (button 0); keep blocking `click` and the rest. **Guard:** `overlay.spec.ts` "disabled buttons can be picked".
@@ -129,7 +129,9 @@ Three additions to main’s (`b7c6270`) comment resolution failed:
 
 ## L79 — A scroll frame need not rebind targets or hit-test their neighbors (2026-12-12)
 
-On scroll, unambiguous pin positions can translate with their anchors. Run preview reconciliation before building the edit-pin snapshot so the first scroll frame can reuse it too; comment pins use main’s short locator cache. `pins.spec.ts` counts hit tests and locator queries during real scrolling over dense sibling and offscreen controls; `accessibility.spec.ts` still checks that sampled placement keeps Delete clear at 320px.
+On scroll, unambiguous pin positions can translate with their anchors. Run preview reconciliation before building the edit-pin snapshot; comments use main’s short locator cache. **2026-12-22:** reconcile the target snapshot and rerun placement as main does, keeping unexpired samples across reconciliation. Apply the age limit only when placing pins; on steady root scroll, translation can continue without hit testing until a new placement is needed or scrolling settles. `pins.spec.ts` checks crossings during mutations, that a crossing resamples an expired slot, CSSOM-only changes at rest, and steady scrolling without hit tests. `accessibility.spec.ts` checks that Delete stays clear.
+
+**2026-12-23:** A cached placement can split a cluster that fresh hit tests keep together. Sample afresh when recomputing placement with a cluster list open or a pin keyboard-focused, so a temporary split cannot close the list or change the focused action. Removing hovered UI may not dispatch `mouseleave`: clear pin hover in pin reconciliation, including when a pin becomes a cluster, and clear card hover on a new note snapshot. `pins.spec.ts` exercises scrolling past a newly revealed fixed control; `review.spec.ts` completes a note under the pointer before reload.
 
 ## L80 — A failed redo response can hide a committed note (2026-12-12)
 
@@ -162,8 +164,6 @@ The batch proves the server received Submit, but the browser request event arriv
 ## L87 — Shutdown must deliver the last response (2026-12-14)
 
 Proxy shutdown destroys every socket. Let the close response carrying the upstream origin finish first. Keep the terminal result in the review session even after the listener stops: the agent may be between waits. `review.spec.ts` checks navigation and a pending wait; `mcp.test.ts` checks a later wait and the stopped listener.
-
-Removing a hovered pin or card does not fire `mouseleave`. Clear transient highlights and tooltips when applying a new snapshot; `review.spec.ts` completes a note under the pointer before reload.
 
 ## L88 — A selection can be a comment, not an edit target (2026-12-15)
 
